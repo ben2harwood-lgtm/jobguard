@@ -15,6 +15,8 @@ type Fact = {
 // Written by V2's forwarded-file filing (packages/db/src/v2-inbound-mail.ts).
 const forwardedFileRegion = "Whole forwarded file";
 const forwardedFileIssue = "Forwarded file: type the figures from the file";
+export const FORWARDED_FILE_COPY = "Forwarded file. Download this file to check it, then type its figures here.";
+export const forwardedFileHref = (documentId: string) => `/api/v2/inbound-mail?document=${encodeURIComponent(documentId)}`;
 const pounds = (p: number | null) => p === null ? "—" : new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" }).format(p / 100);
 const inputPounds = (p: string | number | null) => {
   if (p === null) return "";
@@ -60,8 +62,10 @@ export function SupplierFactEditor({ jobId, fact }: { jobId: string; fact: Fact 
       });
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not confirm supplier document"); }
   }
-  return <article className="supplier-facts" aria-busy={busy}>
-    <div><h3>Original source</h3><pre>{forwarded ? "Forwarded file. Download it from the mail tray to check it, then type its figures here." : fact.source_text}</pre><details><summary>Open source citation</summary>
+  // Outside review (V7): each forwarded document's editor has its own download, by document id, and its own anchor
+  // (the mail tray links to it), so the figures typed here are always from this document's file.
+  return <article className="supplier-facts" aria-busy={busy} id={`supplier-document-${fact.document_id}`}>
+    <div><h3>Original source</h3>{forwarded ? <p>{FORWARDED_FILE_COPY} <a href={forwardedFileHref(fact.document_id)} download>Download this file</a></p> : <pre>{fact.source_text}</pre>}<details><summary>Open source citation</summary>
       <p>Version {fact.version_id} · page {fact.source_page} · span {fact.span_start}–{fact.span_end} · region {fact.source_region}</p><code>{fact.source_hash}</code>
     </details></div>
     <div><h3>Editable facts</h3>

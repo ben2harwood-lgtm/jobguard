@@ -249,11 +249,14 @@ export class V2InboundMailRepository {
     return result.documentId;
   }
   /** K6B: the builder opens a kept file to type its figures. Read only: no audit, no state change. */
-  async download(principal: Principal, rawItemId: unknown) {
-    const itemId = z.guid().parse(rawItemId);
+  async download(principal: Principal, rawItemId: unknown, by: "item" | "document" = "item") {
+    const id = z.guid().parse(rawItemId);
     return this.transaction(principal, async db => {
-      const row = (await db.$client.query(`SELECT name,media_type,object_key,object_version,wrapped_key,sha256 FROM app.v2_inbound_attachment
-        WHERE item_id=$1 AND check_result='kept'`, [itemId])).rows[0];
+      // Outside review (V7): the supplier document's own editor downloads its file by document id, so the file checked
+      // is always the one whose figures are typed there. The filed item names its document (one item, one document).
+      const row = (await db.$client.query(`SELECT a.name,a.media_type,a.object_key,a.object_version,a.wrapped_key,a.sha256
+        FROM app.v2_inbound_attachment a JOIN app.v2_inbound_item i ON i.id=a.item_id
+        WHERE ${by === "document" ? "i.document_id=$1 AND i.state='filed'" : "a.item_id=$1"} AND a.check_result='kept'`, [id])).rows[0];
       if (!row || !this.files) throw new InboundMailError("NOT_FOUND");
       const bytes = await this.files.read({ objectKey: row.object_key, versionId: row.object_version, wrappedKey: row.wrapped_key,
         mediaType: row.media_type, sha256: row.sha256 });

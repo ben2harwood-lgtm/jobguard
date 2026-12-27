@@ -30,13 +30,27 @@ const activeNames = new Set(["JavaScript", "JS", "Launch", "EmbeddedFile", "Embe
   "XFA", "SubmitForm", "ImportData", "GoToR", "GoToE"]);
 const nameToken = /\/([^\s/<>[\](){}%]+)/gu;
 const decodeName = (raw: string) => raw.replace(/#([0-9a-f]{2})/giu, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+// Outside review (V7, P1): only name tokens are decoded, never whole streams, and only short ones: a PDF name is at most
+// 127 bytes, and every name compared here is far shorter. Across the whole file at most maxNameTokens names are read;
+// a file with more is refused as more than can be checked, so dense escapes can't stall the server or fill its memory.
+const maxNameLength = 127 * 3;
+const maxNameTokens = 2_000_000;
+type NameBudget = { left: number };
+type NameScan = { encrypt: boolean; active: string | null; pages: number } | "too_many";
+const nameOf = (raw: string) => raw.length > maxNameLength ? null : raw.includes("#") ? decodeName(raw) : raw;
 
-function activeName(text: string): string | null {
-  for (const match of text.matchAll(nameToken)) {
-    const name = decodeName(match[1]!);
-    if (activeNames.has(name)) return name;
+/** One pass over a part's name tokens: /Encrypt, the first active name, and /Type /Page entries (pages). */
+function scanNames(part: string, budget: NameBudget): NameScan {
+  let encrypt = false, pages = 0, previous: { name: string | null; end: number } | null = null;
+  for (const match of part.matchAll(nameToken)) {
+    if (--budget.left < 0) return "too_many";
+    const name = nameOf(match[1]!);
+    if (name !== null && activeNames.has(name)) return { encrypt, active: name, pages };
+    if (name === "Encrypt") encrypt = true;
+    if (name === "Page" && previous?.name === "Type" && /^\s*$/u.test(part.slice(previous.end, match.index))) pages += 1;
+    previous = { name, end: match.index + match[0].length };
   }
-  return null;
+  return { encrypt, active: null, pages };
 }
 
 // A stream's dictionary is read back to its own "N G obj" header, within a bounded window, so nested
@@ -51,8 +65,8 @@ function streamDictionary(text: string, streamAt: number): string {
   // Search only inside the window: lastIndexOf on the whole text would walk back to the start when there is no header.
   const window = text.slice(Math.max(0, streamAt - dictionaryWindow), streamAt);
   const header = window.lastIndexOf("obj");
-  // Names are compared decoded, so /F#69lter is /Filter and /Obj#53tm is /ObjStm.
-  return decodeName(header >= 0 ? window.slice(header) : window);
+  // Names are compared decoded, so /F#69lter is /Filter and /Obj#53tm is /ObjStm. Only its name tokens are decoded.
+  return (header >= 0 ? window.slice(header) : window).replace(nameToken, (token, raw: string) => `/${nameOf(raw) ?? raw}`);
 }
 
 const filterNames = (dictionary: string): string[] | null => {
@@ -121,16 +135,21 @@ function pdfText(raw: Buffer, owned = false): string {
 function checkPdf(bytes: Buffer): ForwardedFileCheck {
   const text = pdfText(bytes);
   if (!/%%EOF\s*$/u.test(text.slice(-1024))) return refuse("This PDF is incomplete");
-  if (/\/Encrypt\b/u.test(decodeName(text))) return refuse("This PDF is password protected");
+  const budget: NameBudget = { left: maxNameTokens };
+  const outer = scanNames(text, budget);
+  if (outer === "too_many") return refuse("This PDF expands to more than we can check");
+  if (outer.encrypt) return refuse("This PDF is password protected");
   const streams = inflatedStreams(text, bytes);
   if (streams.tooLarge) return refuse("This PDF expands to more than we can check");
   if (streams.unreadableObjectStream) return refuse("Part of this PDF could not be checked");
-  for (const part of [text, ...streams.texts]) {
-    if (/\/Encrypt\b/u.test(decodeName(part))) return refuse("This PDF is password protected");
-    const name = activeName(part);
-    if (name) return refuse(`This PDF has active content (/${name}), so it was not kept`);
+  let pages = 0;
+  for (const [index, part] of [text, ...streams.texts].entries()) {
+    const scan = index === 0 ? outer : scanNames(part, budget);
+    if (scan === "too_many") return refuse("This PDF expands to more than we can check");
+    if (scan.encrypt) return refuse("This PDF is password protected");
+    if (scan.active) return refuse(`This PDF has active content (/${scan.active}), so it was not kept`);
+    pages += scan.pages;
   }
-  const pages = [text, ...streams.texts].reduce((sum, part) => sum + (decodeName(part).match(/\/Type\s*\/Page(?![a-zA-Z])/gu)?.length ?? 0), 0);
   return { ok: true, mediaType: "application/pdf", pages: Math.max(1, pages) };
 }
 

@@ -55,7 +55,7 @@ function TrayContents() {
       <button className="btn" disabled={busy||!tray.jobs.length}>File to job</button>
      </form>}
      {["needs_job","needs_k6b"].includes(item.state)&&<button className="btn" disabled={busy} onClick={()=>void command("item",{action:"dismiss",itemId:item.id,expectedVersion:item.revision})}>Dismiss</button>}
-     {item.state==="filed"&&<Link href={`/jobs/${item.job_id}/work`}>{item.attachment?.kept?"Type the figures from this file":"Open supplier documents and three-way check"}</Link>}
+     {item.state==="filed"&&<Link href={item.attachment?.kept&&item.document_id?`/jobs/${item.job_id}/work#supplier-document-${item.document_id}`:`/jobs/${item.job_id}/work`}>{item.attachment?.kept?"Type the figures from this file":"Open supplier documents and three-way check"}</Link>}
     </article>)}
    </div></Card>
    <Card title="Try a practice forward"><div className="card-body">

@@ -154,15 +154,36 @@ for(const width of [360,1280])test(`K6A tray, K6B files and manual dismissal at 
   await expect(kept.getByText("Filed",{exact:true})).toBeVisible();
   await expect(kept.getByRole("link",{name:"Type the figures from this file"})).toBeVisible();
   assert.equal(await main.evaluate(element=>element.scrollWidth<=element.clientWidth && element.getBoundingClientRect().right<=innerWidth),true);
-  // The link leads to the job's supplier documents, where the builder types the figures and confirms them.
-  await kept.getByRole("link",{name:"Type the figures from this file"}).click();
-  const forwardedFacts=page.locator("article.supplier-facts").filter({hasText:"Forwarded file. Download it from the mail tray"});
+  // Outside review (V7): a second file filed to the same job afterwards, so the first is no longer the newest. Its link
+  // must still lead to its own editor, whose own download is the first file, not the second.
+  const secondSubject=subject+" second file";
+  await main.getByLabel("Subject",{exact:true}).fill(secondSubject);
+  const secondPdf=Buffer.from(`%PDF-1.4\n1 0 obj << /Type /Page >> endobj\n% K6B browser second ${width} ${Date.now()}\n%%EOF\n`);
+  await fileInput.setInputFiles({name:"merchant-credit.pdf",mimeType:"application/pdf",buffer:secondPdf});
+  await expect(catchInvoice).toBeEnabled({timeout:15000});
+  await catchInvoice.click();
+  const secondKept=main.getByRole("article").filter({has:page.getByRole("heading",{name:secondSubject,exact:true})});
+  const secondChoose=secondKept.getByLabel("Choose a job");
+  await secondChoose.selectOption({label:(await secondChoose.locator("option",{hasText:seededJobTitle}).textContent()).trim()});
+  await secondKept.getByRole("button",{name:"File to job",exact:true}).click();
+  await expect(secondKept.getByText("Filed",{exact:true})).toBeVisible();
+  // The link leads to this file's own editor on the job's supplier documents, where the builder types its figures.
+  const link=kept.getByRole("link",{name:"Type the figures from this file"});
+  const anchor=new URL(await link.getAttribute("href"),"https://fictional.invalid").hash.slice(1);
+  assert.match(anchor,/^supplier-document-[0-9a-f-]{36}$/u);
+  const secondAnchor=new URL(await secondKept.getByRole("link",{name:"Type the figures from this file"}).getAttribute("href"),"https://fictional.invalid").hash.slice(1);
+  assert.notEqual(secondAnchor,anchor);
+  await link.click();
+  const forwardedFacts=page.locator("article.supplier-facts").filter({hasText:"Forwarded file. Download this file"});
   const confirmedFacts=forwardedFacts.filter({has:page.getByTestId("supplier-confirmed-revision")});
   const open=forwardedFacts.filter({hasNot:page.getByTestId("supplier-confirmed-revision")});
-  // The job may hold other forwarded files still waiting; the one just filed is the newest, so it is listed last.
-  await expect(open.last()).toBeVisible({timeout:60000});
+  const typing=page.locator(`article.supplier-facts[id="${anchor}"]`);
+  await expect(typing).toBeVisible({timeout:60000});
+  await expect(page.locator(`article.supplier-facts[id="${secondAnchor}"]`)).toBeVisible();
   const openBefore=await open.count(), confirmedBefore=await confirmedFacts.count();
-  const typing=open.last();
+  const [own]=await Promise.all([page.waitForEvent("download"),typing.getByRole("link",{name:"Download this file"}).click()]);
+  assert.equal(own.suggestedFilename(),"merchant-invoice.pdf");
+  assert.deepEqual(Buffer.from(await (await own.createReadStream()).toArray().then(chunks=>Buffer.concat(chunks))),pdf);
   const confirmButton=typing.getByRole("button",{name:"Confirm supplier document"});
   await expect(confirmButton).toBeDisabled();
   await typing.getByLabel("Quantity").fill("2");
@@ -174,7 +195,8 @@ for(const width of [360,1280])test(`K6A tray, K6B files and manual dismissal at 
   await page.reload();
   await expect(confirmedFacts).toHaveCount(confirmedBefore+1,{timeout:60000});
   await expect(open).toHaveCount(openBefore-1);
-  await expect(confirmedFacts.last().getByText("Entered by you",{exact:true})).toBeVisible();
-  await expect(confirmedFacts.last().getByTestId("supplier-invoice-net")).toHaveText("£90.00");
+  await expect(typing.getByText("Entered by you",{exact:true})).toBeVisible();
+  await expect(typing.getByTestId("supplier-invoice-net")).toHaveText("£90.00");
+  await expect(page.locator(`article.supplier-facts[id="${secondAnchor}"]`).getByTestId("supplier-confirmed-revision")).toHaveCount(0);
  }finally{await context.close();}
 });

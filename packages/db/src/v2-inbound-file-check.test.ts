@@ -127,6 +127,26 @@ describe("K6B forwarded file checks", () => {
     // A few ordinary streams are still kept.
     expect(checkForwardedFile("application/pdf", many(deflateSync(Buffer.from("BT /F1 12 Tf (Invoice) Tj ET")), 50))).toMatchObject({ ok: true });
   });
+  // Outside review (V7, P1): a small file whose stream inflates to dense #xx escapes or a flood of names took ~19 s and
+  // several GB to check, since whole streams were decoded. Only short name tokens are decoded now, under a budget.
+  it("checks a stream of dense #xx escapes or of millions of names quickly, refusing a flood of names", () => {
+    const one = (inner: string) => {
+      const packed = deflateSync(Buffer.from(inner, "latin1"));
+      return Buffer.concat([Buffer.from(`%PDF-1.5\n9 0 obj << /Filter /FlateDecode /Length ${packed.length} >> stream\n`, "latin1"),
+        packed, Buffer.from(`\nendstream endobj\n${page}\n%%EOF`, "latin1")]);
+    };
+    const size = 60 * 1024 * 1024;
+    for (const [unit, expected] of [["#41", { ok: true, pages: 1 }], ["/#41", { ok: false, reason: /more than we can check/u }],
+      ["/A ", { ok: false, reason: /more than we can check/u }]] as const) {
+      const file = one(unit.repeat(Math.floor(size / unit.length)));
+      expect(file.length).toBeLessThan(100 * 1024);
+      const started = performance.now();
+      expect(checkForwardedFile("application/pdf", file)).toMatchObject(expected);
+      expect(performance.now() - started).toBeLessThan(5000);
+    }
+    // An escaped active name inside a long stream of other names is still found.
+    expect(checkForwardedFile("application/pdf", one(`${"/A ".repeat(100000)}/J#61vaScript (x)`))).toMatchObject({ ok: false, reason: /active content \(\/JavaScript\)/u });
+  }, 60000);
   // Desktop Codex P2: an image must have real structure, not only its first and last bytes.
   it("keeps a structurally whole JPEG and WebP and refuses ones with no image in them", () => {
     const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 1, 0, 1, 1, 1, 0x11, 0, 0xff, 0xda, 0, 8, 1, 1, 0, 0, 0x3f, 0, 0x12, 0x34, 0xff, 0xd9]);

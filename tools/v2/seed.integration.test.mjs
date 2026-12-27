@@ -10258,6 +10258,16 @@ test("K6B keeps a forwarded file encrypted, files it held with no figures, count
   const file = command({ action: "file", itemId: received.itemId, jobId, documentType: "invoice" });
   const { documentId } = await repo.command(auth, file);
   assert.deepEqual(await repo.command(auth, file), { itemId: received.itemId, documentId }, "an exact retry replays");
+  // Outside review (V7): each supplier document's own editor downloads its own file by document id. A second file filed
+  // to the same job downloads as itself, not as the first; firm B gets neither.
+  const otherBytes = pdf();
+  const other = await forward(otherBytes);
+  const { documentId: otherDocument } = await repo.command(auth, command({ action: "file", itemId: other.itemId, jobId, documentType: "invoice" }));
+  assert.notEqual(otherDocument, documentId);
+  assert.deepEqual(Buffer.from((await repo.download(auth, documentId, "document")).bytes), bytes, "the first document's file");
+  assert.deepEqual(Buffer.from((await repo.download(auth, otherDocument, "document")).bytes), otherBytes, "the second document's file");
+  await assert.rejects(repo.download(second, documentId, "document"), /NOT_FOUND/);
+  await assert.rejects(repo.download(auth, randomUUID(), "document"), /NOT_FOUND/);
   const { rows: [document] } = await admin.query("SELECT * FROM app.supplier_document WHERE id=$1", [documentId]);
   assert.deepEqual([document.job_id, document.status, document.hold_reason, document.supplier_context, document.document_type, document.content_hash, document.document_number],
     [jobId, "held", "Forwarded file: check and type the figures", "forwarded-mail", "invoice", sha(bytes), null]);

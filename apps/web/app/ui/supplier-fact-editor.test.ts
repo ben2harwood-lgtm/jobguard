@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { SupplierFactEditor } from "./supplier-fact-editor";
+import { FORWARDED_FILE_COPY, forwardedFileHref, SupplierFactEditor } from "./supplier-fact-editor";
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -35,10 +35,23 @@ describe("SupplierFactEditor forwarded files", () => {
   const button = (html: string) => /<button[^>]*>Confirm supplier document<\/button>/u.exec(html)![0];
   it("asks for the figures and waits for them, without the check-the-source block", () => {
     const html = render(forwarded);
-    expect(html).toContain("Forwarded file. Download it from the mail tray");
+    // Outside review (V7): the file is downloaded from this document's own editor, not found again in the mail tray.
+    expect(html).toContain(FORWARDED_FILE_COPY);
     expect(html).not.toContain("10 x 25.00");
     expect(html).toContain("Entered by you");
     expect(button(html)).toContain("disabled");
+  });
+  it("outside review (V7): two forwarded documents on one job each download their own file and have their own anchor", () => {
+    const first = render({ ...forwarded, document_id: "19000000-0000-4000-8000-00000000000a" });
+    const second = render({ ...forwarded, document_id: "19000000-0000-4000-8000-00000000000b" });
+    for (const [html, id, other] of [[first, "a", "b"], [second, "b", "a"]] as const) {
+      expect(html).toContain(`id="supplier-document-19000000-0000-4000-8000-00000000000${id}"`);
+      expect(html).toContain(`href="${forwardedFileHref(`19000000-0000-4000-8000-00000000000${id}`)}" download="">Download this file</a>`);
+      expect(html).not.toContain(`19000000-0000-4000-8000-00000000000${other}`);
+    }
+    expect(forwardedFileHref("a b")).toBe("/api/v2/inbound-mail?document=a%20b");
+    // A document read from its own text has no forwarded-file download.
+    expect(render({ ...proposal, confirmed: null })).not.toContain("Download this file");
   });
   it("can confirm once typed figures add up", () => {
     const html = render({ ...forwarded, confirmed: { revision: 1, quantity_decimal: 2, unit_price_pence: 4500, net_pence: 9000, origin: "entered_by_you" } });
