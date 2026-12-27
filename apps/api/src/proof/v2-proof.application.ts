@@ -8,7 +8,7 @@ import {
 } from "@jobguard/db";
 import { PracticeAccess } from "../practice-access.js";
 import { proofQueryV1, v2ProofCommandV1, V2_PILOT_PROOF_MAX_BYTES } from "./contracts.js";
-import { DatabaseSyntheticStorage, finalizeFailure, generatePracticePng, ProofApplicationError, ProofNotStartedError } from "./proof.application.js";
+import { DatabaseSyntheticStorage, finalizeFailure, generatePracticePng, ProofApplicationError, proofNotStarted } from "./proof.application.js";
 
 /** The answer on V2 when the builder says the job has no electrical work (Q81 option A). */
 export const V2_PROOF_STATEMENT_REFUSED = "On the practice V2 stack, record an electrical certificate photo instead.";
@@ -270,9 +270,9 @@ export class V2ProofApplication {
     const statement = await readV2JobProofStatement(db, this.linkedSession(), jobId).catch(proofReadFailure);
     const requiredType = statement.requiredEvidenceType, stage = statement.stage;
     const job = (await db.$client.query("SELECT 1 FROM app.job j WHERE j.tenant_id=$1 AND j.id=$2", [DEMO_TENANT_ID, jobId])).rows[0];
-    if (!job) throw new ProofNotStartedError();
+    if (!job) throw proofNotStarted();
     const scope = (await listConfirmedPracticeScopes(db, DEMO_TENANT_ID, jobId, 1))[0];
-    if (!scope) throw new ProofNotStartedError();
+    if (!scope) throw proofNotStarted();
     // H1 PR-04/BL-05: an upload that was refused, or that ran past its expiry before its check finished, can never be
     // checked again, so the builder may attach a new image instead of being stuck behind it.
     const uploads = (await db.$client.query<{ id: string; state: string; object_version_id: string; evidence_id: string | null; expected_sha256: string; replaceable: boolean; declared_type: string | null }>(

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { generatePracticePng, ProofApplicationError, ProofNotStartedError } from "./proof.application.js";
+import { generatePracticePng, ProofApplicationError, proofNotStarted } from "./proof.application.js";
 import { pilotExample, V2PilotProofError, v2ProofRequestHash } from "./v2-proof.application.js";
 
 const jobId = "18000000-0000-4000-8000-000000000001";
@@ -70,7 +70,7 @@ describe("PILOT-PROOF: the example pictures are refused in pilot", () => {
 // Outside review B1.2: "no proof record yet" is its own answer on the read route; every other caller still sees NOT_FOUND.
 describe("PILOT-PROOF: a proof record that doesn't exist yet", () => {
   it("is a NOT_FOUND to every caller, marked so only the read route can say 'not yet'", () => {
-    const error = new ProofNotStartedError();
+    const error = proofNotStarted();
     expect(error).toBeInstanceOf(ProofApplicationError);
     expect(error.code).toBe("NOT_FOUND");
     expect(error.notStarted).toBe(true);
@@ -79,7 +79,7 @@ describe("PILOT-PROOF: a proof record that doesn't exist yet", () => {
   it("is raised only after the job's access check, for the job row and the confirmed scope", () => {
     const source = readFileSync(new URL("./v2-proof.application.ts", import.meta.url), "utf8");
     const project = source.slice(source.indexOf("private async project("), source.indexOf("private async execute("));
-    expect(project.match(/new ProofNotStartedError\(\)/gu)?.length).toBe(2);
+    expect(project.match(/throw proofNotStarted\(\)/gu)?.length).toBe(2);
     const route = readFileSync(new URL("../../../web/app/api/jobs/[id]/proof/route.ts", import.meta.url), "utf8");
     const get = route.slice(route.indexOf("export async function GET"), route.indexOf("export async function POST"));
     expect(get).toContain('notStarted===true)return NextResponse.json({code:"PROOF_NOT_STARTED"},{status:404');
