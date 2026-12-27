@@ -68,12 +68,22 @@ async function refusal(response: Response): Promise<false | Refused> {
   return { refused: typeof code === "string" && /^[A-Z0-9_]{1,80}$/u.test(code) ? code : "HTTP_" + response.status };
 }
 
+// Coordinator (27 Dec): a fixed 30 s meant a photo slower than that to upload never arrived and was sent again from the
+// start every 30 s. Allow 30 s plus 1 s per 32 KB (about 260 kbit/s), so the limit only ends a send that has stalled.
+export const sendLimit = (bytes = 0) => 30000 + Math.ceil(bytes / 32768) * 1000;
+
 /** true: saved to the job. false: try again later. Refused: the job will not take it. */
 export async function deliver(session: string, jobId: string, command: Capture, bytes?: ArrayBuffer): Promise<boolean | Refused> {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(new DOMException("The send took too long.", "TimeoutError")), sendLimit(bytes?.byteLength));
+  try { return await deliverWithin(stop.signal, session, jobId, command, bytes); }
+  finally { clearTimeout(timer); }
+}
+
+async function deliverWithin(signal: AbortSignal, session: string, jobId: string, command: Capture, bytes?: ArrayBuffer): Promise<boolean | Refused> {
   const headers = { "x-jobguard-page-session": session };
   const path = "/api/jobs/" + z.uuid().parse(jobId);
   const input = capture.parse(command);
-  const signal = AbortSignal.timeout(30000);
   if (input.version === "site-photo.v1") {
     if (!bytes) throw new Error("Missing photo");
     const response = await fetch(path + "/site-photo", { method: "POST", signal, body: bytes,
@@ -102,6 +112,33 @@ export type HeldCapture = { name: string; jobId: string; code: string; kind: "ph
 export const heldMessage = "The job did not take something kept on this phone. It is listed below.";
 export const waiting = "Saved on this phone. It will send when you have signal.";
 export const failed = "Could not save on this phone. Keep this page open and try again.";
+export const sending = "Still sending. Keep this page open.";
+
+export const PHOTO_EDGE = 1600;
+export function fitWithin(width: number, height: number, edge = PHOTO_EDGE) {
+  const scale = Math.min(1, edge / Math.max(width, height));
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+}
+/** Phone photos are often several megabytes, too slow for weak site signal. Keep at most 1600 px as a JPEG. A photo
+ * the phone cannot redraw, or one that comes out no smaller, is kept as it is. */
+export async function shrinkPhoto(file: File): Promise<File> {
+  try {
+    if (typeof createImageBitmap !== "function" || typeof OffscreenCanvas !== "function") return file;
+    const image = await createImageBitmap(file, { imageOrientation: "from-image" });
+    try {
+      if (Math.max(image.width, image.height) <= PHOTO_EDGE && file.size <= 1024 * 1024) return file;
+      const size = fitWithin(image.width, image.height);
+      const canvas = new OffscreenCanvas(size.width, size.height);
+      const context = canvas.getContext("2d");
+      if (!context) return file;
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, size.width, size.height);
+      context.drawImage(image, 0, 0, size.width, size.height);
+      const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.85 });
+      return blob.size && blob.size < file.size ? new File([blob], "photo.jpg", { type: "image/jpeg" }) : file;
+    } finally { image.close(); }
+  } catch { return file; }
+}
 
 export function phoneStore(session: string, tenant: string, report: (message: string) => void, heldChanged: () => void = () => undefined) {
   const keys = phoneKey(session, tenant);
@@ -141,7 +178,7 @@ export function phoneStore(session: string, tenant: string, report: (message: st
         await remove(name);
         sent = true;
         window.dispatchEvent(new CustomEvent(JOB_SAVED_EVENT, { detail: { jobId, phoneCapture: command.version } }));
-      } catch { problem ||= waiting; }
+      } catch { problem ||= navigator.onLine ? sending : waiting; }
     }
     if (problem || sent || held) report(problem || (held ? heldMessage : "Saved to the job."));
     if (held) heldChanged();

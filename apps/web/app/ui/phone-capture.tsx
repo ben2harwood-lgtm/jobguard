@@ -1,7 +1,7 @@
 "use client";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { z } from "zod";
-import { failed, phoneStore, type HeldCapture, type PhoneStore } from "./phone-store";
+import { failed, phoneStore, shrinkPhoto, type HeldCapture, type PhoneStore } from "./phone-store";
 
 const Phone = createContext<PhoneStore | null>(null);
 export const usePhone = () => useContext(Phone);
@@ -141,8 +141,9 @@ export function SitePhoto({ jobId }: { jobId: string }) {
     setBusy(true);
     setNotice("");
     try {
+      const photo = await shrinkPhoto(file);
       await store.queue(jobId, { version: "site-photo.v1", commandId: crypto.randomUUID(),
-        capturedAt: new Date().toISOString(), contentType: file.type }, undefined, file);
+        capturedAt: new Date().toISOString(), contentType: photo.type }, undefined, photo);
       setNotice("Photo saved on this phone.");
     } catch { setNotice(failed); }
     finally { setBusy(false); }

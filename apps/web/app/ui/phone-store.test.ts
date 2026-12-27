@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { capture, deliver, heldMessage, phoneKey, phoneStore, seal, unseal } from "./phone-store";
+import { capture, deliver, fitWithin, heldMessage, phoneKey, phoneStore, seal, sending, sendLimit, shrinkPhoto, unseal } from "./phone-store";
 
 const jobId = crypto.randomUUID(), commandId = crypto.randomUUID();
 const extra = { version: "variation-command.v1", action: "propose", proposalId: commandId,
@@ -138,4 +138,66 @@ it("a capture that may still go through stays queued and is never offered for re
   expect(await store.refused()).toEqual([]);
   const name = (await phoneKey("bound", "firm")).prefix + ":send:" + commandId;
   await expect(store.discard(name)).rejects.toThrow("Only a refused capture");
+});
+
+// Coordinator (27 Dec, batch #1800): a fixed 30 s per send meant a photo that needs longer to upload never arrived, and
+// the phone sent it again from the start every 30 s while saying it was waiting for signal.
+it("a slow photo gets time in proportion to its size, and a send that never answers gives up", async () => {
+  vi.useFakeTimers();
+  try {
+    expect(sendLimit()).toBe(30_000);
+    const bytes = new Uint8Array(1024 * 1024).buffer;
+    expect(sendLimit(bytes.byteLength)).toBe(62_000);
+    const command = capture.parse({ version: "site-photo.v1", commandId, capturedAt: new Date().toISOString(), contentType: "image/jpeg" });
+    const receipt = { version: "site-photo-saved.v1", commandId, jobId, sha256: Buffer.from(await crypto.subtle.digest("SHA-256", bytes)).toString("hex") };
+    const upload = (answerAfter?: number) => vi.fn((_path: string, init: RequestInit) => new Promise<Response>((resolve, reject) => {
+      init.signal!.addEventListener("abort", () => reject(init.signal!.reason));
+      if (answerAfter !== undefined) setTimeout(() => resolve(Response.json(receipt)), answerAfter);
+    }));
+    vi.stubGlobal("fetch", upload(45_000));
+    const slow = deliver("bound", jobId, command, bytes);
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(await slow).toBe(true);
+    vi.stubGlobal("fetch", upload());
+    let outcome = "pending";
+    deliver("bound", jobId, command, bytes).then(() => { outcome = "answered"; }, () => { outcome = "gave up"; });
+    await vi.advanceTimersByTimeAsync(61_999);
+    expect(outcome).toBe("pending");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(outcome).toBe("gave up");
+  } finally { vi.useRealTimers(); }
+});
+
+it("a send that timed out with signal says it is still sending, not waiting for signal", async () => {
+  memoryIndexedDb();
+  vi.stubGlobal("navigator", { onLine: true });
+  vi.stubGlobal("window", { dispatchEvent: () => true });
+  vi.stubGlobal("fetch", vi.fn(async () => { throw new DOMException("The operation timed out.", "TimeoutError"); }));
+  const reports: string[] = [];
+  const store = phoneStore("bound", "firm", message => reports.push(message));
+  await store.queue(jobId, { version: "job-diary-input.v1", commandId, text: "Paint dry", onSite: true, entryMode: "typed" });
+  await settle();
+  expect(reports.at(-1)).toBe(sending);
+  expect(sending).toBe("Still sending. Keep this page open.");
+});
+
+it("a big phone photo is sent at most 1600 px wide as a JPEG; one it cannot read is sent as it is", async () => {
+  expect(fitWithin(4032, 3024)).toEqual({ width: 1600, height: 1200 });
+  expect(fitWithin(3024, 4032)).toEqual({ width: 1200, height: 1600 });
+  expect(fitWithin(800, 600)).toEqual({ width: 800, height: 600 });
+  const original = new File([new Uint8Array(5 * 1024 * 1024)], "IMG_1.png", { type: "image/png" });
+  expect(await shrinkPhoto(original)).toBe(original);
+  const drawn: number[][] = [];
+  vi.stubGlobal("createImageBitmap", vi.fn(async () => ({ width: 4032, height: 3024, close() {} })));
+  vi.stubGlobal("OffscreenCanvas", class {
+    constructor(width: number, height: number) { drawn.push([width, height]); }
+    getContext() { return { fillRect() {}, drawImage() {} }; }
+    async convertToBlob(options: { type: string }) { return new Blob([new Uint8Array(400 * 1024)], { type: options.type }); }
+  });
+  const shrunk = await shrinkPhoto(original);
+  expect(drawn).toEqual([[1600, 1200]]);
+  expect(shrunk.type).toBe("image/jpeg");
+  expect(shrunk.size).toBe(400 * 1024);
+  vi.stubGlobal("createImageBitmap", vi.fn(async () => { throw new Error("not an image"); }));
+  expect(await shrinkPhoto(original)).toBe(original);
 });
