@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-proof-panel-reread": {
+      "branches": ["claude/project-thread-dhtmmg-proof-panel-reread"],
+      "note": "Proof panel: after 'Start this job' the pre-start proof panel gives way to the editor's panel once the job re-reads. An attach pressed in the panel that is going away could still be saving when the new panel took its first read, so the new panel said 'Not attached' until a reload (the intermittent real-quote-firm-sequence-screen failure on v2/main). Every saved proof command now tells the job's other proof panels to read again.",
+      "allow": ["apps/web/app/ui/proof-stage.tsx", "apps/web/app/ui/proof-stage.test.tsx"]
+    }
+  }
+}

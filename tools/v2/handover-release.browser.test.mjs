@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { chromium, expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
+import { expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
 import { launchV2Browser, signInOnce } from "./test/browser-session.mjs";
 
 const origin = process.env.V2_TEST_ORIGIN;
@@ -13,7 +13,17 @@ assert.ok(origin, "Set V2_TEST_ORIGIN to the V2 launcher's web or HTTPS phone or
 let browser, ownerState;
 before(async () => {
   browser = await launchV2Browser();
-  ownerState = (await signInOnce(browser)).storageState;
+  // signInOnce handles loopback cookies and closes its context. Keep checking the actual sign-in redirect.
+  let signInPage;
+  const session = await signInOnce({
+    async newContext(options) {
+      const context = await browser.newContext(options);
+      context.once("page", page => { signInPage = page; });
+      return context;
+    },
+  });
+  assert.equal(signInPage.url(), origin + "/practice-company");
+  ownerState = session.storageState;
 });
 after(async () => { await browser?.close(); });
 

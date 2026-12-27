@@ -20,7 +20,8 @@ export type NextStepInput = {
   /** True when the job's Work tab carries the work plan (the full build); otherwise an accepted job starts from its quote. */
   planned?: boolean | undefined;
 };
-export type NextStep = { label: string; tab: "work" | "money"; anchor: string };
+/** CW-28: "finish" is the Finish and bill walk, its own page under the job. */
+export type NextStep = { label: string; tab: "work" | "money" | "finish"; anchor: string };
 
 /** The one next step for a job, or null when there is nothing to send the builder to. */
 export function nextStep({ jobId, status, summary, facts, work, planned }: NextStepInput): NextStep | null {
@@ -43,9 +44,10 @@ export function nextStep({ jobId, status, summary, facts, work, planned }: NextS
       if (paid && paid !== "not_invoiced") return ["unpaid", "part_paid", "outstanding"].includes(paid)
         ? { label: "Record a payment", tab: "money", anchor: "#customer-invoices" } : { label: "See the money trail", tab: "money", anchor: "#customer-invoices" };
       // Only a Final Check known to be clear sends the builder to the invoice; unknown checks open the Final Check.
-      if (work?.locked) return facts?.blocker || !facts?.checksAvailable ? { label: "Open the Final Check", tab: "work", anchor: "#final-account-title" }
+      // CW-28: once the work is finished, the walk takes the builder through the final account and Final Check.
+      if (work?.locked) return facts?.blocker || !facts?.checksAvailable ? { label: "Finish and bill", tab: "finish", anchor: "#finish-check" }
         : { label: "Issue the invoice", tab: "money", anchor: "#customer-invoices" };
-      if (work?.finished) return { label: "Build the final account", tab: "work", anchor: "#final-account-title" };
+      if (work?.finished) return { label: "Finish and bill", tab: "finish", anchor: "" };
       return { label: "Log an extra", tab: "work", anchor: "#variations-title" };
     }
     case "invoiced": return { label: "Record a payment", tab: "money", anchor: "#customer-invoices" };
@@ -105,10 +107,20 @@ export function useLiveWork(jobId: string, live: boolean) {
 }
 
 /** The sticky bar: above the phone's bottom tabs, hidden while the builder is typing. */
-export function NextStepBar({ jobId, tab, status, summary, facts, planned }: Omit<NextStepInput, "work"> & { tab: string }) {
+/**
+ * True when the step's section is on this screen, so only the fragment needs to change. The pathname decides, not the
+ * tab the frame highlights: the Finish and bill walk sits under the Work tab but does not mount Work's sections.
+ */
+export function onStepScreen(pathname: string, jobId: string, tab: NextStep["tab"]) {
+  return pathname.replace(/\/+$/u, "") === `/jobs/${jobId}/${tab}`;
+}
+export function NextStepBar({ jobId, status, summary, facts, planned }: Omit<NextStepInput, "work"> & { /** The tab the frame highlights. */ tab: string }) {
   const router = useRouter();
   const work = useLiveWork(jobId, status === "live");
   const [typing, setTyping] = useState(false);
+  // CW-28: on the Finish and bill walk itself, a bar pointing at the walk has nowhere new to go.
+  const [onWalk, setOnWalk] = useState(false);
+  useEffect(() => { setOnWalk(window.location.pathname.endsWith("/finish")); }, []);
   const step = nextStep({ jobId, status, summary, facts, work, planned });
   useEffect(() => {
     let pending = 0;
@@ -124,10 +136,10 @@ export function NextStepBar({ jobId, tab, status, summary, facts, planned }: Omi
     const anchor = window.location.hash;
     if (anchor.length > 1 && !isWorkspaceAnchor(anchor)) return scrollWhenReady(anchor);
   }, []);
-  if (!step) return null;
+  if (!step || (step.tab === "finish" && onWalk)) return null;
   const href = `/jobs/${jobId}/${step.tab}${step.anchor}`;
   const go = () => {
-    if (step.tab !== tab) { router.push(href); return; }
+    if (!onStepScreen(window.location.pathname, jobId, step.tab)) { router.push(href); return; }
     if (window.location.hash === step.anchor || !isWorkspaceAnchor(step.anchor)) {
       history.replaceState(null, "", href);
       scrollWhenReady(step.anchor);

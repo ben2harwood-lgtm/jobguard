@@ -20,15 +20,17 @@ export const bareAmountConfirmation = (pence: number) =>
   `Yes, £${(pence / 100).toFixed(pence % 100 ? 2 : 0).replace(/\B(?=(\d{3})+(?!\d))/gu, ",")} is right`;
 /**
  * Codex rounds 1-5, narrowed (coordinator, 12 Dec): no free-text reply counts as a yes. A pre-filled bare amount is
- * confirmed only by the explicit confirm button's exact answer; otherwise the row stays blocked until its price is
- * typed again. Whatever else the builder writes ("yes", "£600", "please correct £600") leaves the block in place.
+ * confirmed only by the explicit confirm button; otherwise the row stays blocked until its price is typed again.
+ * Whatever the builder writes ("yes", "£600", "please correct £600") leaves the block in place. CW-02 LATER (b),
+ * Ben's review 19 Dec: typing the button's exact words ("Yes, £600 is right") is not a press either, so the answer
+ * must carry the button's own mark (confirmedBy "button") as well as its words.
  */
-export function confirmsBareAmount(answer: string | null | undefined, asked: number): boolean {
-  return answer === bareAmountConfirmation(asked);
+export function confirmsBareAmount(answer: string | null | undefined, asked: number, confirmedBy?: string | null): boolean {
+  return confirmedBy === "button" && answer === bareAmountConfirmation(asked);
 }
 
 type Row = { scopeItemId?: string; description: string; unitPricePence: number | null; disposition: string; parentScopeItemIds?: readonly string[]; quantity?: string | null };
-type Question = { question: string; answer: string | null; disposition: string };
+type Question = { question: string; answer: string | null; disposition: string; confirmedBy?: string | null | undefined };
 /** The rows the readers first proposed, as captured: the server-held identity each question was asked about. */
 export type ProposedRow = { scopeItemId: string; description: string; unitPricePence: number | null };
 const live = (line: Row) => line.disposition !== "dismissed" && line.disposition !== "split" && line.disposition !== "merged";
@@ -46,7 +48,7 @@ export function unconfirmedBareRows<T extends Row>(lines: readonly T[], question
     const asked = bareAmountAsk(question.question);
     // An unanswered question already blocks the review; a confirmed one clears the row. A question carried to the
     // quote is not a yes, so the pre-filled £ stays blocked.
-    if (!asked || question.disposition === "unresolved" || (question.disposition === "answered" && confirmsBareAmount(question.answer, asked.pence))) continue;
+    if (!asked || question.disposition === "unresolved" || (question.disposition === "answered" && confirmsBareAmount(question.answer, asked.pence, question.confirmedBy))) continue;
     let found: T[];
     if (proposed) {
       const atPrice = proposed.filter(row => row.unitPricePence === asked.pence);

@@ -86,7 +86,7 @@ export function AfternoonCheck({ jobId }: { jobId: string }) {
       else failed();
     }).catch(() => { if (read === reads.current) failed(); });
     // A result that could not be re-checked is no longer shown: a stale Ready or No crew clash would mislead.
-    function failed() { setView(null); setPlanFirst(false); setProblem("Tomorrow's check could not open. Nothing was changed."); }
+    function failed() { setView(null); setPlanFirst(false); setProblem("Tomorrow's check could not open. Nothing was changed. Reload the page to try again."); }
   }, [jobId, path]);
 
   useEffect(() => { refresh(); return () => { reads.current++; }; }, [refresh]);
@@ -127,10 +127,10 @@ export function AfternoonCheck({ jobId }: { jobId: string }) {
         // A refusal is final for this command; a server failure keeps it so the retry is the same command.
         if (response.status < 500) pending.current = null;
         setProblem(response.status === 409 ? "The plan changed since this check. Nothing was moved; the check has been read again."
-          : "The swap could not be saved. Nothing was moved.");
+          : "The swap could not be saved. Nothing was moved. Try the swap again.");
       }
     } catch {
-      setProblem("The swap could not be saved. Nothing was moved.");
+      setProblem("The swap could not be saved. Nothing was moved. Try the swap again.");
     } finally {
       setBusy(false);
       refresh();

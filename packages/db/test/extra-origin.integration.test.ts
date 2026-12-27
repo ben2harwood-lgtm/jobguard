@@ -287,7 +287,8 @@ describe("ENT-4b origin persistence", () => {
    // 13 Nov 2026: refreshed for REAL-WAYIN-LINKED-PRACTICE (0734) at the coordinator-reviewed e76c9b33 file; Ben: "Yes, land it" (card jobguard-wayin-direct-yes-2026-11-11).
    // re-pin approved by Ben, 15 Nov 2026, router chat: Yes, refresh them
    // LP-6d R4 re-pin (contractor-repository.ts resolveSession refusal-only fallback; context-boundary.test.ts) approved by Ben, 15 Nov 2026, router chat: "Yes, update them"
-   "packages/db/src/practice-session.ts": "ca87026313b99e833e4145ba853c021bb0ffbebcd76279510155cfc62a64de56",
+   // CW-46 core (#1643) re-pin: practiceMode admits the pilot only for a linked practice session marked in the DB; approved by Ben, 22 Dec 2026 (project chat, cmsg_017sAKPbdvcrmzH55hP5zkSLBhCbRKARbtgE88T4rdN5VT): "Update the two locked file checks on #1643."
+   "packages/db/src/practice-session.ts": "ee7eb4c495a23d7a70b53d9984a66b02750580b5d24e15233eaa9616ab0df1d4",
    "packages/db/src/contractor-repository.ts": "6c0bbd9b64a9c886b3ad08e8956803bad100ea31c2ca5ca6b367e46d59d55e3d",
    "packages/db/src/contractor-party-repository.ts": "93729040b706e520f24e757d14ef9c8e78fe32c835071aa05a2f421ec3bd11bd",
    // 15 Nov 2026 catch-up to main (router): each pin above is one side's approved value (each file changed on one side only).
@@ -301,7 +302,7 @@ describe("ENT-4b origin persistence", () => {
    // Ben 6 Nov router-chat "yes": exactly the emergency-notice and retention-timer constructor sites.
    // Hold: break-glass identity design goes to Ben before real data.
    // Scanner bytes change only for the renewed caller review citation above.
-   "apps/api/src/auth/context-boundary.test.ts": "fc755e00b1ebeb0c272da001d2edcde711e4fd0d87bb5e575152fc5d0eea64ab"
+   "apps/api/src/auth/context-boundary.test.ts": "9c48459fd10b218269dc2a708c6943de74d1664d30c14a0e17023e4c34199fed"
   };
   for (const [file, hash] of Object.entries(hashes)) expect(sha256Hex(await readFile(new URL(`../../../${file}`, import.meta.url), "utf8")), file).toBe(hash);
  });
