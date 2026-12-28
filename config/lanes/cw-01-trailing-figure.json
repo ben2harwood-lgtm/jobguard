@@ -12,6 +12,7 @@
         "apps/web/app/ui/checks-heading.test.ts",
         "apps/web/app/ui/jobguard-app.tsx",
         "docs/fixtures/ai/golden-run.v1.json",
+        "packages/ai/speed-tests.json",
         "packages/ai/src/capture-fixture-parser.ts",
         "packages/ai/src/redteam/cw01-trailing-figure.test.ts"
       ]
