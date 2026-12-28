@@ -36,6 +36,13 @@ describe("V2-E8 crew day list application (fake repositories)", () => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
   const app = () => new CrewDayListApplication({} as Pool, "session");
 
+  it("CW-46 plan area: crew lists stay off in the V2 pilot; a send is refused before anything is read", async () => {
+    vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+    await expect(app().send(job, evening)).rejects.toMatchObject({ code: "CREW_LIST_PILOT_OFF" });
+    expect(PracticeAccess.prototype.job).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("shows each crew's list state, and that lists are not due before 6pm", async () => {
     const view = await app().read(job, afternoon);
     expect(view).toMatchObject({ version: "v2-crew-day-lists.v1", jobId: job, workday: "2026-12-11", due: false });
