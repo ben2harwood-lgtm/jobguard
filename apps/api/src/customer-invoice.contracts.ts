@@ -28,7 +28,7 @@ export const practiceInvoiceV1=z.object({id:uuid,number:z.string(),issuedOn:z.st
  copy:z.boolean().optional()});
 // Q149B (Codex P1 at 27dc9f9e): the job's stage invoices with their unreversed receipts. Job-level payment labels add them
 // to the final invoices; per-invoice screens ignore them. Optional: main has no stage invoices.
-export const practiceStageInvoiceFactV1=z.object({id:uuid,number:z.string(),totalPence:pence,paidPence:pence,creditedPence:z.literal(0),balancePence:pence,customerCreditPence:pence,
+export const practiceStageInvoiceFactV1=z.object({id:uuid,number:z.string(),totalPence:pence,paidPence:pence,creditedPence:pence,balancePence:pence,customerCreditPence:pence,
  /** PILOT-INVOICE (pilot only): the stage or deposit invoice's own PDF and who it is to. */
  kind:z.enum(["deposit","stage"]).optional(),billTo:z.object({name:z.string(),email:z.string()}).optional(),
  /** PILOT-INVOICE (pilot only): false for an invoice issued before its copy was kept, so it has no PDF here. */
@@ -53,3 +53,12 @@ const pencePlain=z.string().regex(/^\d{1,13}$/u);
 export const pilotStageReceiptV1=z.object({id:uuid,paidOn:receiptDate,amountPence:pencePlain,method:z.string(),reference:z.string(),reversed:z.boolean(),reversalReason:z.string().optional()});
 export const pilotStageReceiptsViewV1=z.object({stageInvoices:z.array(z.object({id:uuid,totalPence:pencePlain,paidPence:pencePlain,balancePence:pencePlain,receipts:z.array(pilotStageReceiptV1)}))});
 export type PilotStageReceiptsView=z.infer<typeof pilotStageReceiptsViewV1>;
+/** CREDIT-NOTE B (2373): a deposit or stage invoice's credit notes, what is left to credit, and whether the final is issued. */
+export const pilotStageCreditV1=z.object({id:uuid,number:z.string(),issuedOn:receiptDate,reason:z.string(),netPence:pencePlain,taxPence:pencePlain,totalPence:pencePlain});
+export const pilotStageCreditsViewV1=z.object({stageInvoices:z.array(z.object({id:uuid,number:z.string(),vatNumber:z.string().nullable(),
+ netPence:pencePlain,taxPence:pencePlain,totalPence:pencePlain,creditedNetPence:pencePlain,creditedTaxPence:pencePlain,
+ balancePence:pencePlain,creditPence:pencePlain,credits:z.array(pilotStageCreditV1)})),finalInvoice:z.object({id:uuid}).nullable()});
+export type PilotStageCreditsView=z.infer<typeof pilotStageCreditsViewV1>;
+export const pilotStageCreditPreviewV1=z.object({stageInvoiceId:uuid,invoiceNumber:z.string(),vatNumber:z.string().nullable(),
+ netPence:pencePlain,taxPence:pencePlain,totalPence:pencePlain,leftNetPence:pencePlain});
+export type PilotStageCreditPreview=z.infer<typeof pilotStageCreditPreviewV1>;

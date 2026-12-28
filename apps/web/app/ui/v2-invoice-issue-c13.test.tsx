@@ -1,7 +1,8 @@
 import * as React from "react";
+import { PilotStageCreditNotes } from "./pilot-stage-credit-notes";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { STAGE_CREDIT_NOT_YET, UNANSWERED, V2InvoiceIssue, V2_ISSUED_NUMBER_PENDING, answered, prefillBinding } from "./v2-invoice-issue";
+import { UNANSWERED, V2InvoiceIssue, V2_ISSUED_NUMBER_PENDING, answered, prefillBinding } from "./v2-invoice-issue";
 
 // C13: the V2 issue panel's VAT answers start unanswered, and "issued" comes from the saved invoice history.
 vi.mock("@jobguard/api/customer-invoice-contracts", () => import("../../../api/src/customer-invoice.contracts.js"));
@@ -270,8 +271,10 @@ describe("C13 outside review V9, for a deposit or stage draft: an accepted issue
     (check.props.onClick as () => void)(); await tick(); await tick();
     tree = draw();
     expect(children(tree).find(node => node.props["data-testid"] === "v2-invoice-issued")).toBeDefined();
-    // G1 walk fault 9: an issued deposit says plainly it can't be credited yet, and where a correction goes.
-    expect(children(tree).find(node => node.props["data-testid"] === "v2-stage-no-credit")?.props.children).toBe(STAGE_CREDIT_NOT_YET);
+    // G1 walk fault 9 / CREDIT-NOTE B: an issued deposit offers its credit notes, for that exact invoice.
+    expect(children(tree).filter(node => node.type === PilotStageCreditNotes).map(node => node.props.stageInvoiceId))
+      .toEqual(["18000000-0000-4000-8000-00000000000a"]);
+    expect(children(tree).some(node => node.props["data-testid"] === "v2-stage-no-credit")).toBe(false);
     expect(posts).toHaveLength(1);
   });
 });

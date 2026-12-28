@@ -105,18 +105,34 @@ it("batch invoice projection uses one owned snapshot, explicit empty groups and 
   expect(statements[0]?.[0]).toContain("app.customer_payment_reversal");
 });
 it("Q149B: each job's stage invoices carry their unreversed receipts, balance and credit, by job", async () => {
-  const stage = randomUUID(), other = randomUUID();
+  const stage = randomUUID(), other = randomUUID(), credited = randomUUID();
   const { repo, query } = scriptedPool(sql => sql.includes("group_job_id") ? [{ id: null, group_job_id: jobId }]
-    : sql.includes("to_regclass('app.v2_stage_invoice')") ? [{ present: true }]
+    : sql.includes("to_regclass('app.v2_stage_invoice')") || sql.includes("to_regclass('app.v2_stage_credit_note')") ? [{ present: true }]
     : sql.includes("FROM app.v2_stage_invoice s") ? [
-      { job_id: jobId, id: stage, invoice_number: "INV-7", total_pence: "13680", paid_pence: "6840" },
-      { job_id: jobId, id: other, invoice_number: "INV-8", total_pence: "18240", paid_pence: "18340" }] : []);
+      { job_id: jobId, id: stage, invoice_number: "INV-7", total_pence: "13680", paid_pence: "6840", credited_pence: "0" },
+      { job_id: jobId, id: other, invoice_number: "INV-8", total_pence: "18240", paid_pence: "18340", credited_pence: "0" },
+      // CREDIT-NOTE B (2373): a credit note takes its total off what the invoice charges; paid beyond that is credit.
+      { job_id: jobId, id: credited, invoice_number: "INV-9", total_pence: "12000", paid_pence: "12000", credited_pence: "2400" }] : []);
   expect(await repo.listForJobs(context, [jobId], "d".repeat(64))).toEqual([{ jobId, invoices: [], stageInvoices: [
     { id: stage, number: "INV-7", totalPence: 13680, paidPence: 6840, creditedPence: 0, balancePence: 6840, customerCreditPence: 0 },
-    { id: other, number: "INV-8", totalPence: 18240, paidPence: 18340, creditedPence: 0, balancePence: 0, customerCreditPence: 100 }] }]);
+    { id: other, number: "INV-8", totalPence: 18240, paidPence: 18340, creditedPence: 0, balancePence: 0, customerCreditPence: 100 },
+    { id: credited, number: "INV-9", totalPence: 12000, paidPence: 12000, creditedPence: 2400, balancePence: 0, customerCreditPence: 2400 }] }]);
   const read = query.mock.calls.find(([sql]) => sql.includes("FROM app.v2_stage_invoice s"));
   expect(read?.[0]).toContain("app.v2_stage_invoice_payment_reversal");
+  expect(read?.[0]).toContain("FROM app.v2_stage_credit_note c");
   expect(read?.[1]).toEqual([tenantId, [jobId]]);
+});
+it("CREDIT-NOTE B: before 2373 a stage invoice has no credit notes; credited past its total is refused", async () => {
+  const stage = randomUUID();
+  const rows = (credited: string) => scriptedPool(sql => sql.includes("group_job_id") ? [{ id: null, group_job_id: jobId }]
+    : sql.includes("to_regclass('app.v2_stage_invoice')") ? [{ present: true }]
+    : sql.includes("to_regclass('app.v2_stage_credit_note')") ? [{ present: false }]
+    : sql.includes("FROM app.v2_stage_invoice s") ? [{ job_id: jobId, id: stage, invoice_number: "INV-7", total_pence: "13680",
+      paid_pence: "0", credited_pence: credited }] : []);
+  const before = rows("0");
+  expect((await before.repo.listForJobs(context, [jobId], "d".repeat(64)))[0]!.stageInvoices[0]!.creditedPence).toBe(0);
+  expect(before.query.mock.calls.find(([sql]) => sql.includes("FROM app.v2_stage_invoice s"))?.[0]).not.toContain("v2_stage_credit_note");
+  await expect(rows("13681").repo.listForJobs(context, [jobId], "d".repeat(64))).rejects.toThrow("INVOICE_AMOUNT_INVALID");
 });
 it("batch refuses missing owned groups and never reads all invoices for an empty list or invalid digest", async () => {
   const { repo, query } = scriptedPool(() => []);

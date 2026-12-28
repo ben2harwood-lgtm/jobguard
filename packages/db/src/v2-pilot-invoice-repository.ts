@@ -126,15 +126,17 @@ export async function freezePilotFinalInvoice(db: TenantTransaction, tenantId: s
     : `SELECT description, net_pence::text AS net
     FROM app.final_account_line WHERE (tenant_id, job_id, final_account_revision_id) = ($1, $2, $3) ORDER BY line_kind, ordinal, id`,
   [tenantId, jobId, supplementary ? invoiceId : invoice.revision]);
-  const { rows: billed } = await client.query<{ number: string; issued_on: string; net: string; tax: string }>(`
+  // CREDIT-NOTE B: a deposit or stage invoice is taken off as it stands after its credit notes, which the paper names.
+  const { rows: billed } = await client.query<{ number: string; issued_on: string; net: string; tax: string; credits: string[] | null }>(`
     SELECT d.stage_invoice_number AS number, to_char(s.issued_on, 'YYYY-MM-DD') AS issued_on, d.net_pence::text AS net,
-      d.tax_pence::text AS tax
+      d.tax_pence::text AS tax, (SELECT array_agg(c.credit_number ORDER BY c.created_at, c.credit_number) FROM app.v2_stage_credit_note c
+        WHERE (c.tenant_id, c.stage_invoice_id) = (s.tenant_id, s.id)) AS credits
     FROM app.v2_final_invoice_deduction d JOIN app.v2_stage_invoice s ON (s.tenant_id, s.job_id, s.id) = (d.tenant_id, d.job_id, d.stage_invoice_id)
     WHERE (d.tenant_id, d.job_id, d.final_invoice_id) = ($1, $2, $3) ORDER BY s.issued_on, s.stage_index, s.id`,
   [tenantId, jobId, invoiceId]);
   const net = Number(invoice.net), tax = Number(invoice.tax), total = Number(invoice.total);
   const rows = billed.map(row => ({ number: row.number, issuedOn: row.issued_on, netPence: Number(row.net), taxPence: Number(row.tax),
-    totalPence: Number(row.net) + Number(row.tax) }));
+    totalPence: Number(row.net) + Number(row.tax), ...(row.credits?.length ? { creditNotes: row.credits } : {}) }));
   const less = (key: "netPence" | "taxPence" | "totalPence") => rows.reduce((sum, row) => sum + row[key], 0);
   return store(client, tenantId, jobId, invoiceId, { version: "pilot-invoice.v1", kind: supplementary ? "supplementary" : "final", number: invoice.number,
     issuedOn: invoice.issued_on, // SUPP-INV: the extra work was done after the final account was locked, so its supply date is the day it is invoiced.
@@ -171,6 +173,34 @@ export async function freezePilotCreditNote(db: TenantTransaction, tenantId: str
     issuedOn: credit.issued_on, supplyDate: invoice.data.supplyDate, supplier, vatNumber, billTo, site,
     lines: [{ description: `Credit against invoice ${invoice.data.number}`, netPence: net }], netPence: net, taxPence: tax,
     totalPence: total, billed: [], due: { netPence: net, taxPence: tax, totalPence: total },
+    corrects: { number: invoice.data.number, issuedOn: invoice.data.issuedOn, reason: credit.reason } });
+}
+
+/**
+ * CREDIT-NOTE B (2373): a credit note correcting a deposit or stage invoice, inside the transaction that issued it. The
+ * parties, business and VAT number come from that invoice's frozen copy, as CREDIT-NOTE A's do; the figures are the
+ * amounts credited, as the credit row stores them (positive: what is taken off).
+ */
+export async function freezePilotStageCreditNote(db: TenantTransaction, tenantId: string, jobId: string, creditNoteId: string) {
+  const { $client: client } = db;
+  const { rows: [credit] } = await client.query<{ number: string; issued_on: string; net: string; tax: string; total: string;
+    reason: string; stage_invoice_id: string }>(`
+    SELECT c.credit_number AS number, to_char(c.issued_on, 'YYYY-MM-DD') AS issued_on, c.net_pence::text AS net,
+      c.tax_pence::text AS tax, c.total_pence::text AS total, c.reason, c.stage_invoice_id
+    FROM app.v2_stage_credit_note c WHERE (c.tenant_id, c.job_id, c.id) = ($1, $2, $3)`, [tenantId, jobId, creditNoteId]);
+  if (!credit) throw new PilotInvoiceError("PILOT_INVOICE_NOT_FOUND");
+  const { rows: [original] } = await client.query<{ document: unknown }>(`SELECT document FROM app.v2_pilot_invoice_document
+    WHERE (tenant_id, job_id, invoice_id) = ($1, $2, $3)`, [tenantId, jobId, credit.stage_invoice_id]);
+  const invoice = pilotInvoiceDocumentV1.safeParse(original?.document);
+  if (!invoice.success || (invoice.data.kind !== "deposit" && invoice.data.kind !== "stage")) {
+    throw new PilotInvoiceError("PILOT_INVOICE_DETAILS_MISSING", PILOT_CREDIT_NOTE_NO_INVOICE);
+  }
+  const { supplier, vatNumber, billTo, site } = invoice.data;
+  const net = Number(credit.net), tax = Number(credit.tax), total = Number(credit.total);
+  return store(client, tenantId, jobId, creditNoteId, { version: "pilot-invoice.v1", kind: "credit", number: credit.number,
+    issuedOn: credit.issued_on, supplyDate: invoice.data.supplyDate, supplier, vatNumber, billTo, site,
+    lines: [{ description: `Credit against ${invoice.data.kind === "deposit" ? "deposit " : ""}invoice ${invoice.data.number}`, netPence: net }],
+    netPence: net, taxPence: tax, totalPence: total, billed: [], due: { netPence: net, taxPence: tax, totalPence: total },
     corrects: { number: invoice.data.number, issuedOn: invoice.data.issuedOn, reason: credit.reason } });
 }
 

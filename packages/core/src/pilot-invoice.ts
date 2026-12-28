@@ -41,8 +41,10 @@ export const pilotInvoiceDocumentV1 = z.strictObject({
   taxPence: pence,
   totalPence: pence,
   // Final invoice only: the deposit and stage invoices already issued on this job, taken off what is now due.
+  // CREDIT-NOTE B: an invoice credited before the final is taken off as it stands after those credit notes, named here.
   billed: z.array(z.strictObject({ number: z.string().regex(/^[A-Z0-9]{1,10}-[0-9]{1,9}$/u), issuedOn: date,
-    netPence: pence, taxPence: pence, totalPence: pence })).max(100),
+    netPence: pence, taxPence: pence, totalPence: pence,
+    creditNotes: z.array(z.string().regex(/^[A-Z0-9]{1,10}-[0-9]{1,9}$/u)).min(1).max(20).optional() })).max(100),
   due: z.strictObject({ netPence: z.number().int(), taxPence: z.number().int(), totalPence: z.number().int() }),
   // Credit note only: the invoice it corrects and why.
   corrects: z.strictObject({ number: z.string().regex(/^[A-Z0-9]{1,10}-[0-9]{1,9}$/u), issuedOn: date,
@@ -123,8 +125,9 @@ export function pilotInvoiceText(document: Readonly<PilotInvoiceDocument>): stri
   rows.push(`Total: ${pounds(d.totalPence)}`);
   if (d.billed.length) {
     rows.push("", "Already invoiced on this job:");
-    for (const row of d.billed) rows.push(`Invoice ${row.number} of ${ukDate(row.issuedOn)}: ${pounds(row.netPence)}`
-      + (d.vatNumber ? ` + VAT ${pounds(row.taxPence)} = ${pounds(row.totalPence)}` : ""));
+    for (const row of d.billed) rows.push(...wrap(`Invoice ${row.number} of ${ukDate(row.issuedOn)}`
+      + (row.creditNotes ? `, less credit note${row.creditNotes.length > 1 ? "s" : ""} ${row.creditNotes.join(", ")}` : "")
+      + `: ${pounds(row.netPence)}` + (d.vatNumber ? ` + VAT ${pounds(row.taxPence)} = ${pounds(row.totalPence)}` : "")));
     if (d.vatNumber) rows.push("", `Now due excluding VAT: ${pounds(d.due.netPence)}`, `VAT now due: ${pounds(d.due.taxPence)}`);
     else rows.push("");
   }

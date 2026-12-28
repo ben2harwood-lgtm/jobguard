@@ -6,6 +6,7 @@ import { practiceInvoiceResponseV1 } from "@jobguard/api/customer-invoice-contra
 import { INVOICE_CHANGED_EVENT, notifyInvoiceChanged } from "./customer-payment-status";
 import { jobPageFetch } from "./job-page-fetch";
 import { PilotStageReceipts } from "./pilot-receipts";
+import { PilotStageCreditNotes } from "./pilot-stage-credit-notes";
 
 /**
  * Q133/Q150, V2 only: the Money screen's way to issue the final invoice. On V2 an invoice is issued only through the
@@ -70,9 +71,6 @@ const RUN = "/api/v2-backend/firm/invoice-number-run";
 const tap = { minHeight: 44, minWidth: 44 } as const;
 const today = () => new Date().toISOString().slice(0, 10);
 export const V2_ISSUED_NUMBER_PENDING = "The invoice was issued, but its number isn't showing yet. Check again in a moment.";
-/** G1 walk fault 9: a deposit or stage invoice can't be credited yet (CREDIT-NOTE B, 2373). Only what is true of the app;
- * no advice on how to correct it (planner, 28 Dec). */
-export const STAGE_CREDIT_NOT_YET = "A credit note for a deposit or stage invoice can't be made here yet. It's coming. Until then this invoice stands as issued. If it's wrong, speak to your accountant or contact Complete Works.";
 export const V2_ISSUE_UNCONFIRMED = "Complete Works couldn't tell whether the invoice was issued. Press Issue again: it won't issue it twice.";
 
 /** The issue command for the locked account and these answers. The VAT number shown is the firm's own, as saved:
@@ -159,6 +157,7 @@ function V2InvoiceIssuePanel({ jobId, locked = null, blocked = false, onV2, stag
   const [draft, setDraft] = useState<DraftAnswers>(UNANSWERED);
   const draftRef = useRef(draft); draftRef.current = draft;
   const [vatText, setVatText] = useState(""), [prefix, setPrefix] = useState(""), [next, setNext] = useState("1");
+  const [creditMark, setCreditMark] = useState(0);
   const [message, setMessage] = useState(""), [busy, setBusy] = useState(false), [addNumber, setAddNumber] = useState(false);
   const [adaptation, setAdaptation] = useState<boolean | null>(null);
   const [billingChoice, setBillingChoice] = useState<"" | "site" | "other">(""), [billingLines, setBillingLines] = useState(""), [billingPostcode, setBillingPostcode] = useState("");
@@ -328,9 +327,10 @@ function V2InvoiceIssuePanel({ jobId, locked = null, blocked = false, onV2, stag
     {extra && !issued && <p>{extraInvoiceNote(registration?.registered === true)}</p>}
     {issued ? <><p role="status" data-testid="v2-invoice-issued">Issued. Invoice number <strong>{issued.number}</strong>.</p>
       {/* Round 2 walk: a deposit is usually paid long before the final account exists, so its payments are recorded here. */}
-      {stage && issued.id && <PilotStageReceipts jobId={jobId} stageInvoiceId={issued.id} designed onChanged={() => undefined}/>}
-      {/* G1 walk fault 9: there is no credit note for a deposit or stage invoice yet (2373), so the card says so plainly. */}
-      {stage && <p data-testid="v2-stage-no-credit">{STAGE_CREDIT_NOT_YET}</p>}</>
+      {stage && issued.id && <PilotStageReceipts key={`${issued.id}:${creditMark}`} jobId={jobId} stageInvoiceId={issued.id} designed onChanged={() => undefined}/>}
+      {/* G1 walk fault 9 / CREDIT-NOTE B (2373): a mistake on an issued deposit or stage invoice is corrected with a credit
+          note here; a new one re-reads the balance the receipts panel offers. */}
+      {stage && issued.id && <PilotStageCreditNotes jobId={jobId} stageInvoiceId={issued.id} designed onChanged={() => setCreditMark(mark => mark + 1)}/>}</>
     : confirming !== null && confirming === (stage ? stageId(stage) : target?.id) ? <div role="status" data-testid="v2-invoice-confirming"><p>{V2_ISSUED_NUMBER_PENDING}</p>
       <button className="btn" style={tap} type="button" disabled={busy} onClick={() => void load()}>Check again</button></div>
     : !registration && !addNumber ? <div className="form" data-testid="v2-vat-registered-question">

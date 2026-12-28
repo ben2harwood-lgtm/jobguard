@@ -3,7 +3,7 @@ import { PilotInvoiceRepository, PracticeAccessError, StageInvoiceRepository } f
 import type { Pool } from "pg";
 import { PracticeAccess } from "../practice-access.js";
 
-export { StageInvoiceError, stageInvoiceIssueV1, stageReceiptRecordV1, stageReceiptReverseV1 } from "@jobguard/db";
+export { StageInvoiceError, stageCreditIssueV1, stageCreditPreviewV1, stageInvoiceIssueV1, stageReceiptRecordV1, stageReceiptReverseV1 } from "@jobguard/db";
 
 // Q149 / V2-K5B-2: issue a K5B-1 stage or deposit draft as a VAT invoice, record and reverse its receipts, and show the
 // final invoice less the stage invoices already issued. Builder-only, V2 only.
@@ -18,7 +18,7 @@ export class StageInvoiceApplication {
     this.pilot = new PilotInvoiceRepository(pool, sessionId);
   }
 
-  /** PILOT-INVOICE: the plain PDF of a stage or deposit invoice, pilot only (rehearsal and practice have no stage PDF). */
+  /** PILOT-INVOICE: the plain PDF of a stage or deposit invoice (or, CREDIT-NOTE B, a credit note of one), pilot only (rehearsal and practice have no stage PDF). */
   async pdf(jobId: string, invoiceId: string) {
     if (v2FeatureMode(process.env) !== "pilot") throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
     const { context } = await this.authorize(jobId);
@@ -38,7 +38,9 @@ export class StageInvoiceApplication {
       case "v2-stage-invoice.issue.v1": return this.repo.issue(context, jobId, sessionId, raw);
       case "v2-stage-receipt.record.v1": return this.repo.recordReceipt(context, jobId, sessionId, raw);
       case "v2-stage-receipt.reverse.v1": return this.repo.reverseReceipt(context, jobId, sessionId, raw);
-      case "v2-stage-invoice.credit.v1": return this.repo.credit();
+      // CREDIT-NOTE B (2373): preview and issue a credit note against an issued deposit or stage invoice.
+      case "v2-stage-invoice.credit-preview.v1": return this.repo.previewCredit(context, jobId, sessionId, raw);
+      case "v2-stage-invoice.credit.v1": return this.repo.issueCredit(context, jobId, sessionId, raw);
       default: return this.repo.issue(context, jobId, sessionId, raw);
     }
   }
