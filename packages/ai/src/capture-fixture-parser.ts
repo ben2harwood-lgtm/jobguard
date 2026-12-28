@@ -345,19 +345,26 @@ function bareAmountsOf(text: string): ReadonlySet<string> {
     (ok ? yes : no).add(key);
   }
   for (const key of no) yes.delete(key);
-  // CW-01: the same figure said anywhere else in the note, not as a trailing price, leaves it open everywhere.
-  const figures = bareFigures(text);
-  for (const figure of figures) {
-    const said = [...text.matchAll(new RegExp(`(?<![\\d.,£])${figure.said}(?![\\d.,]\\d)`, "gu"))].length;
-    if (said === figures.filter(other => other.said === figure.said).length) yes.add(figure.said);
+  // CW-01: a figure is a price only when it is said once in the whole note, as this one trailing price. Said again
+  // anywhere (another trailing price, a size, "£1800", "1,800", after a comma or full stop) it stays open everywhere
+  // (Codex Z5-2). Every number in the note is read once as a whole token, so "3001" is not "300"; a decimal counts its
+  // whole part, so "1800.5" is a second 1800 (Z5-1); and the counts are kept in maps, one pass each (Z5-3).
+  const said = new Map<string, number>();
+  for (const [token] of text.matchAll(/\d+(?:[.,]\d+)*/gu)) {
+    // "1,800" is one figure; any other run ("1800.5", "2400,1800") counts every part, so "1800.5" is a second 1800.
+    const keys = /^\d{1,3}(?:,\d{3})+$/u.test(token) ? [token.replace(/,/gu, "")] : token.split(/[.,]/u);
+    for (const key of keys) said.set(key, (said.get(key) ?? 0) + 1);
   }
+  const trailing = new Map<string, number>();
+  for (const figure of bareFigures(text)) trailing.set(figure.said, (trailing.get(figure.said) ?? 0) + 1);
+  for (const [figure, count] of trailing) if (count === 1 && said.get(figure) === 1) yes.add(figure);
   return yes;
 }
 // CW-01 (UX-1, Ben 18 Dec): "Fit new units 1800." A plain whole figure (2 to 6 digits, no £, unit, rate word or
 // decimal) ending a work sentence is the same bare price as Q137's spoken one: pre-filled, never saved without the
 // builder's confirm. One fixed rule, under the same guards; the figure must follow a word, not a sign or a number.
 // Matched at the figure, never at a run of spaces before it (a scan from every space is quadratic, RT-FIX-21 item 6).
-const bareTrailingFigure = /(?<![\d£.,])\d{2,6}(?=[ \t]*(?:[.;!?\n]|$))/gu;
+const bareTrailingFigure = /(?<![\d£.,])\d{2,6}(?![.,]\d)(?=[ \t]*(?:[.;!?\n]|$))/gu;
 // Anything else that is a number in its sentence (counts, sizes, other figures, "each", "per") leaves it open. Unlike
 // the spoken rule, plural work ("Fit new units 1800") is not by itself a count: the figure is asked as the row's price.
 const bareFigureCountOrFigure = new RegExp(`\\d|£|(?<![\\p{L}])(?:${numberWord}|hundred|thousand|dozen|pair|couple|each|per|every|several|few|some|all|both)(?![\\p{L}])`, "iu");

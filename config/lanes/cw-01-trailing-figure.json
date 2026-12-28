@@ -8,6 +8,7 @@
       "note": "RED CW-01 (UX-1). A plain figure ending a work sentence is pre-filled as that line's price and asked with Q137's question, so the row stays blocked until the builder confirms. One fixed rule; no migration.",
       "test": "packages/ai/src/redteam/cw01-trailing-figure.test.ts",
       "allow": [
+        "apps/api/src/capture/cw01-confirm.test.ts",
         "apps/web/app/ui/checks-heading.test.ts",
         "apps/web/app/ui/jobguard-app.tsx",
         "docs/fixtures/ai/golden-run.v1.json",
