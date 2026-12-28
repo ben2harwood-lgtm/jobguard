@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { openFullJobIfFocused } from "./focused-review";
+import { openAllLineMores } from "./line-more";
 
 // V2-SQ3: the spoken quote's ordinary journey, from words in Work details to a saved quote that reopens unchanged.
-export type Row = { description: string; quantity: string; unit: string; price: string; fill?: string };
+export type Row = { description: string; quantity: string; unit: string; price: string; fill?: string; fillQuantity?: string };
 
 export function pinnedFixture(path: string, sha256: string) {
   const bytes = readFileSync(resolve(path));
@@ -37,6 +38,7 @@ export function speechRequests(page: Page) {
 export async function pounds(page: Page, selector: string) { return (await page.getByTestId(selector).textContent())?.trim(); }
 
 async function reviewRows(page: Page) {
+  await openAllLineMores(page);
   const lines = page.locator(".review-line");
   const rows: Omit<Row, "fill">[] = [];
   for (let i = 0; i < await lines.count(); i++) {
@@ -55,8 +57,10 @@ async function reviewRows(page: Page) {
  * From "Make my draft" to a saved draft revision, then a reload and a reopen from the jobs list.
  * Rows are checked as drafted (before any edit), then blank prices are filled in the review.
  */
-export async function draftSaveAndReopen(page: Page, { words, rows, before, after, net, shot, wholeJob }: {
+export async function draftSaveAndReopen(page: Page, { words, rows, before, after, net, shot, wholeJob, beforeSave }: {
   words: string; rows: Row[]; before: string; after: string; net: string; shot: string; wholeJob?: string;
+  /** Extra checks on the drafted review, before anything is edited or saved. */
+  beforeSave?: () => Promise<void>;
 }) {
   await expect(page.getByLabel("Work details")).toHaveValue(words);
   const captured = page.waitForResponse(r => r.url().endsWith("/api/jobs/capture") && r.request().method() === "POST");
@@ -67,8 +71,9 @@ export async function draftSaveAndReopen(page: Page, { words, rows, before, afte
   await openFullJobIfFocused(page);
   await expect(page.getByRole("heading", { name: "Check the work items", exact: true })).toBeVisible();
   expect(new URL(page.url()).pathname.split("/")[2]).toBe(capture.jobId);
-  expect(await reviewRows(page)).toEqual(rows.map(({ fill: _fill, ...row }) => row));
+  expect(await reviewRows(page)).toEqual(rows.map(({ fill: _fill, fillQuantity: _quantity, ...row }) => row));
   await expect(page.getByTestId("running-total")).toHaveText(before);
+  await beforeSave?.();
   // A whole-job figure is shown for review and never written into a row.
   if (wholeJob) await expect(page.getByTestId("whole-job")).toHaveText(wholeJob);
   else await expect(page.getByTestId("whole-job")).toHaveCount(0);
@@ -80,6 +85,7 @@ export async function draftSaveAndReopen(page: Page, { words, rows, before, afte
   const lines = page.locator(".review-line");
   for (const [index, row] of rows.entries()) {
     const line = lines.nth(index);
+    if (row.fillQuantity) await line.getByRole("textbox", { name: /^Quantity /u }).fill(row.fillQuantity);
     if (row.fill) await line.getByRole("textbox", { name: /^Price /u }).fill(row.fill);
     await line.getByRole("button", { name: /^Accept /u }).click();
   }

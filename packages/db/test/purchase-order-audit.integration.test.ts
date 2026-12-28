@@ -46,11 +46,16 @@ beforeAll(async () => {
     if (sql.startsWith("SELECT 1 FROM public.jobguard_schema_migration")
       && String(values?.[0]).endsWith("_v2_stock.sql")) return { rows: [{}], rowCount: 1 };
     if (sql.startsWith("SELECT 1 FROM public.jobguard_schema_migration")
-      && ["_dark_merchant_order.sql", "_order_attestation_session.sql", "_manual_attestation_synthetic_gate.sql",
+      && [
+        // V2-D4B: dedicated V2 bootstrap only, deferred in the upgrade fixture.
+        "_v2_crew_brief_translation.sql",
+        "_dark_merchant_order.sql", "_order_attestation_session.sql", "_manual_attestation_synthetic_gate.sql",
         "_lp11_bound_tenant_rls.sql", "_lp12_narrow_owners.sql", "_v2_work_plan.sql", "_v2_work_plan_edits.sql",
         "_v2_plan_disposition.sql", "_v2_plan_variation_scope.sql", "_v2_measurement.sql",
         // V2-K8: local-only table, provisioned by the V2 bootstrap.
         "_v2_hire.sql",
+        // V2-B1A walk session record
+        "_v2_walk_record.sql",
         // V2-C3C
         "_v2_crew_contact.sql", "_v2_crew_brief.sql",
         "_v2_materials_enquiry.sql",
@@ -60,8 +65,30 @@ beforeAll(async () => {
         "_v2_open_fact.sql",
         // V2-K3 Friday update, provisioned by the V2 bootstrap.
         "_v2_friday_update.sql",
+        // V2-E8 crew day lists, provisioned by the V2 bootstrap.
+        "_v2_crew_day_list.sql",
+        // V2-F1 trade progress, provisioned by the V2 bootstrap.
+        "_v2_task_progress.sql",
         // V2-E2 fact replies.
-        "_v2_fact_reply.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
+        "_v2_fact_reply.sql",
+        // V2-E7 fact reminders.
+        "_v2_fact_reminder.sql",
+        // V2-DV1 diary notes the customer can see, provisioned by the V2 bootstrap.
+        "_v2_diary_share.sql",
+        // V2-G1 snag list and register, provisioned by the V2 bootstrap.
+        "_v2_snag_list.sql", "_v2_snag_register.sql",
+        // V2-DF-7 spoken-quote questions, provisioned by the V2 bootstrap after E1.
+        "_v2_open_fact_spoken_quote.sql",
+        // V2-E6 apply and tell, provisioned by the V2 bootstrap.
+        "_v2_swap_tell.sql",
+        // V2-DF-12 keeping and deleting job data, provisioned by the V2 bootstrap.
+        "_v2_data_keeping.sql",
+        // V2-DF-3 crew availability, provisioned by the V2 bootstrap.
+        "_v2_crew_availability.sql",
+        // V2-G2 handover versions and V2-G3 release.
+        "_v2_handover_version.sql", "_v2_handover_release.sql",
+        // H1 MM-03 audit firm resolver read policies, provisioned by the V2 bootstrap.
+        "_v2_audit_firm_resolver_read.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     // V2-K5A: absent from the shared synthetic upgrade fixture; applied on the second pass.
     if (sql.startsWith("SELECT 1 FROM public.jobguard_schema_migration") &&
       (String(values?.[0]).endsWith("_v2_payment_schedule.sql") || String(values?.[0]).endsWith("_v2_payment_stage_due.sql") ||
@@ -86,11 +113,34 @@ beforeAll(async () => {
   await migrate(admin);
   expect((await admin.query("SELECT to_regprocedure('app.v2_work_plan_edit_scope_check()') AS scope_check")).rows[0].scope_check).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_stock_delivery') AS stock")).rows[0].stock).toBeNull();
+  // V2-G1: the snag list and register stay absent outside the V2 database.
+  expect((await admin.query("SELECT to_regclass('app.snag') AS snag, to_regclass('app.v2_snag_owner') AS owner")).rows[0]).toEqual({ snag: null, owner: null });
+  // V2-G2 and V2-G3: handover versions and releases stay absent outside the V2 database.
+  expect((await admin.query("SELECT to_regclass('app.v2_handover_version') AS version, to_regclass('app.v2_handover_release') AS release")).rows[0]).toEqual({ version: null, release: null });
   expect((await admin.query("SELECT to_regclass('app.v2_measurement') AS measurement")).rows[0].measurement).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_crew_brief') AS brief")).rows[0].brief).toBeNull();
+  // V2-D4B must not provision tables in the shared synthetic database.
+  expect((await admin.query("SELECT to_regclass('app.v2_crew_brief_translation') AS translation")).rows[0].translation).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_material_line') AS line, to_regclass('app.v2_material_enquiry') AS enquiry, to_regclass('app.v2_material_enquiry_command') AS command")).rows[0]).toEqual({ line: null, enquiry: null, command: null });
   expect((await admin.query("SELECT to_regclass('app.v2_open_fact') AS fact, to_regclass('app.v2_open_fact_change') AS change")).rows[0]).toEqual({ fact: null, change: null });
+  expect((await admin.query("SELECT to_regclass('app.v2_crew_day_list') AS list")).rows[0].list).toBeNull();
+  // Q144 DF-13: the spoken-extra link stays absent outside the V2 database.
+  expect((await admin.query("SELECT to_regclass('app.v2_variation_capture') AS link")).rows[0].link).toBeNull();
+  expect((await admin.query("SELECT to_regclass('app.v2_crew_availability') AS availability")).rows[0].availability).toBeNull();
+  expect((await admin.query("SELECT to_regclass('app.v2_task_progress') AS progress")).rows[0].progress).toBeNull();
   expect((await admin.query("SELECT to_regclass('app.v2_fact_reply_request') AS request, to_regclass('app.v2_reply_recipient') AS recipient")).rows[0]).toEqual({ request: null, recipient: null });
+  // V2 b1a walk session record
+  expect((await admin.query("SELECT to_regclass('app.v2_walk_session') AS session, to_regclass('app.v2_walk_entry') AS entry")).rows[0]).toEqual({ session: null, entry: null });
+  // V2-DV1: the diary share table stays absent outside the V2 database.
+  expect((await admin.query("SELECT to_regclass('app.v2_diary_share') AS share")).rows[0].share).toBeNull();
+  expect((await admin.query("SELECT to_regclass('app.v2_fact_reminder') AS reminder, to_regclass('app.v2_fact_reminder_run') AS run")).rows[0]).toEqual({ reminder: null, run: null });
+  // V2-DF-7: the set-aside table stays absent outside the V2 database.
+  expect((await admin.query("SELECT to_regclass('app.v2_spoken_question_dismissal') AS dismissal")).rows[0].dismissal).toBeNull();
+  expect((await admin.query("SELECT to_regclass('app.v2_swap_tell') AS swap")).rows[0].swap).toBeNull();
+  // V2-DF-12: the keeping tables stay absent outside the V2 database.
+  expect((await admin.query("SELECT to_regclass('app.v2_job_keeping') AS keeping, to_regclass('app.v2_saved_words_erasure') AS erasure")).rows[0]).toEqual({ keeping: null, erasure: null });
+  // H1 MM-03: the resolver read policy stays absent outside the V2 database.
+  expect((await admin.query("SELECT count(*)::int AS n FROM pg_policy WHERE polname = 'v2_audit_firm_resolver'")).rows[0].n).toBe(0);
 }, 60000);
 afterAll(async () => {
   await closeTestPools(runtime, admin); await postgres?.stop();

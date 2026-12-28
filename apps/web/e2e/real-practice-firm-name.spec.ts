@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import { openLineMore } from "./helpers/line-more";
 
 const name = "Fictional Moonbrick Works";
 async function click(page: Page, label: string) {
@@ -29,6 +30,7 @@ test("blank firm saves its name and issues an ordinary-words quote", async ({ pa
  await click(page,"Make my draft"); await click(page,"Check and edit my draft");
  await click(page,"Save customer and site");
  for (const item of ["Protect room","Prepare walls","Paint walls","Finish trim","Clean site"]) await click(page,`Accept ${item}`);
+ await openLineMore(page, "Replace shelves");
  await click(page,"Dismiss Replace shelves");
  await page.getByLabel("Dismissal reason Replace shelves").fill("Not in this fictional job");
  await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes fictional waste");

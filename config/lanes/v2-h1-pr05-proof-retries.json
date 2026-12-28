@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-pr05-proof-retries": {
+      "branches": [
+        "claude/h1-pr05-proof-retries-1797500000"
+      ],
+      "note": "H1 pre-pilot PR-05 (no migration): two overlapping presses of one proof command record one audit event and give the first answer, and the proof panel shows the newest file of the kind the stage needs. A retry keeping its id was already covered by #1461.",
+      "allow": [
+        "apps/api/src/proof/v2-proof.application.ts",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

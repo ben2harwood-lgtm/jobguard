@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-q151-followup": {
+      "branches": [
+        "claude/h1-q151-followup-1797300000"
+      ],
+      "note": "T2 follow-up to Q151 #1374 (desktop Codex 7640607382 at 7f2af858). P2-2: a customer-only 'Yes, same customer' clears a saved place the builder had picked and confirmed, so the typed place is saved as new. P2-1: the import takes the flat or unit off before checking postcodes, so a Flat line can't hide the address's own postcode; a postcode in the middle of the address leaves the row open. P3-5: a blank first address line never matches a saved place. P3-6: the prompt says the customer is already saved and when only the customer is reused. P3-7: the DF-9 seed reuses a place only after sameUnit is true for a full draft. No migration.",
+      "allow": [
+        "apps/web/app/ui/job-parties.tsx",
+        "apps/web/app/ui/job-parties.test.tsx",
+        "packages/core/src/customer-import.ts",
+        "packages/core/src/customer-import.test.ts",
+        "packages/core/src/job-parties.ts",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

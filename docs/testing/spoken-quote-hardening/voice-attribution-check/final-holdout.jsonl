@@ -1,0 +1,12 @@
+{"id":"fresh-01","group":"final holdout","text":"Swap the kitchen tap and fit the one I’ve got here, £95 including the call-out.","works":["tap"],"lines":[9500],"forbidden":[]}
+{"id":"fresh-02","group":"final holdout","text":"Patch the bedroom ceiling for £180, and rehang the back gate for £75.","works":["ceiling","gate"],"lines":[18000,7500],"forbidden":[]}
+{"id":"fresh-03","group":"final holdout","text":"Just to confirm, the new outside socket is £140 fitted.","works":["socket"],"lines":[14000],"forbidden":[]}
+{"id":"fresh-04","group":"final holdout","text":"I can get the bathroom extractor sorted for about £110, materials included.","works":["extractor"],"lines":[null],"forbidden":[11000]}
+{"id":"fresh-05","group":"final holdout","text":"For the hall floor and the porch floor, it’s £240 for the porch and £310 for the hall, that’s the two prices.","works":["hall","porch"],"lines":[31000,24000],"forbidden":[]}
+{"id":"fresh-06","group":"final holdout","text":"Another chap said £420 to replace the boiler valve; I’ll do it for £365.","works":["valve"],"lines":[36500],"forbidden":[42000]}
+{"id":"fresh-07","group":"final holdout","text":"I can repaint the front door for £160. Could do the garage door too for £290, but leave that off the quote.","works":["front door"],"lines":[16000],"forbidden":[29000]}
+{"id":"fresh-08","group":"final holdout","text":"The fixed price to repair the garden wall is £540; the drain might be another couple of hundred, depends what we find.","works":["wall","drain"],"lines":[54000,null],"forbidden":[20000]}
+{"id":"fresh-09","group":"final holdout","text":"I’ll supply and fit the new kitchen sink for £275, all in.","works":["sink"],"lines":[27500],"forbidden":[]}
+{"id":"fresh-10","group":"final holdout","text":"I can sort the loose fence panel for £68, and put a new latch on the shed for £42.","works":["panel","latch"],"lines":[6800,4200],"forbidden":[]}
+{"id":"fresh-11","group":"final holdout","text":"Your neighbour paid me £130 for a similar radiator job; yours will be £155 to replace the valve.","works":["valve"],"lines":[15500],"forbidden":[13000]}
+{"id":"fresh-12","group":"final holdout","text":"The agreed price for tiling the splashback is £320. I could also tile behind the cooker for £90, but we’re not doing that today.","works":["splashback"],"lines":[32000],"forbidden":[9000]}

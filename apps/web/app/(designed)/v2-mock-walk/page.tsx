@@ -1,9 +1,11 @@
 import { notFound } from "next/navigation";
+import { v2FeatureMode } from "@jobguard/core";
 import { WalkMock } from "./walk-mock";
 
 export const dynamic = "force-dynamic";
 
 export default function V2MockWalkPage() {
-  if (process.env.JOBGUARD_LOCAL_V2 !== "1") notFound();
+  // Design mocks: local V2 only, never on the public pilot (PH-1).
+  if (process.env.JOBGUARD_LOCAL_V2 !== "1" || v2FeatureMode(process.env) === "pilot") notFound();
   return <WalkMock/>;
 }

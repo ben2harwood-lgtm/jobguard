@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-xm-6": {
+      "branches": ["claude/project-thread-2k8989-xm6"],
+      "note": "RED (AI capture) XM-6 from the 8 Dec 2026 cross-model stress test (Lane B): a supplier's price (Wickes want £60, Screwfix caulk is £8, £11 at the merchant, their price not mine) or a material the builder isn't charging for (not charging you for those, what she's buying herself) is never saved as the price of the work. Both readers open the row and ask; no figure is worked out. One shared hold module; the golden record binds it and rehashes the parser. SQ-ST-07 pinned cases that now pass flip to pass.",
+      "allow": [
+        "packages/ai/src/supplier-price-holds.ts",
+        "packages/ai/src/capture-fixture-parser.ts",
+        "packages/ai/src/context-reader.ts",
+        "packages/ai/src/golden-run-record.ts",
+        "packages/ai/src/redteam/xm-6-supplier-price.test.ts",
+        "packages/ai/src/redteam/sq-st/SQ-ST-07-cross-model.v1.json",
+        "docs/fixtures/ai/golden-run.v1.json"
+      ]
+    }
+  }
+}

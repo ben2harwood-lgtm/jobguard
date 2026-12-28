@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-pb06-rate-audit-salt": {
+      "branches": [
+        "claude/h1-pb06-rate-audit-salt-1797320000"
+      ],
+      "note": "H1 pre-pilot PB-06 (RED audit, migration 2326): the price-book rate audit digest is keyed by a random per-row salt, so the audit log alone can't confirm a guessed price (Q92 plan check P2 3).",
+      "allow": [
+        "packages/db/migrations/2326_v2_price_book_audit_salt.sql",
+        "packages/db/migration-notes/2326_v2_price_book_audit_salt.md",
+        "packages/db/test/migration-proofs/2326_v2_price_book_audit_salt.proof.json",
+        "packages/db/src/v2-price-book-repository.ts",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

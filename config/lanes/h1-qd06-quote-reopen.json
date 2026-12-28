@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "h1-qd06-quote-reopen": {
+      "branches": [
+        "claude/h1-qd06-quote-reopen-1797740000"
+      ],
+      "note": "H1 QD-06 (#1132 follow-ups): a quote preview finds the copy it would reopen first. A sent copy still in play reopens as sent even when its draft holds a 0 quantity saved under older rules; a copy whose send was cancelled is never reopened, so a fresh preview is made and can be sent. Lines kept in place (integrity baselines re-keyed for lines 107/108 only).",
+      "allow": [
+        "packages/db/src/quote-delivery-repository.ts",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/commercial-integrity-boundary.unresolved.json",
+        "tools/commercial-integrity-current-source-guard.unresolved.json"
+      ]
+    }
+  }
+}

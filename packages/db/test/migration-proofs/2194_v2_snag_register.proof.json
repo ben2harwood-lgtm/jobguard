@@ -1,0 +1,6 @@
+{
+  "migration": "2194_v2_snag_register.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

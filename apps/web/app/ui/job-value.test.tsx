@@ -77,7 +77,7 @@ it("refuses a schema-valid reply for a different job and shows no money figure",
 const found = (pence: number | null, id = otherJobId) => ({ id, description: "fitted loft hatch", sourceSignalId: jobId, revisionId: pence === null ? null : jobId, revision: pence === null ? null : 1, pence, approved: false, href: `/jobs/${jobId}#variation-${id}` });
 it("leads with the sum of priced catches and inspectable extra and Final Check links", async () => {
  const { html } = await valuePage(jobId, [found(30000), found(5000, jobId), found(null, "33333333-3333-4333-8333-333333333333")]);
- expect(html).toContain("Found after your bill was complete: £350.00 — from JobGuard&#x27;s final check");
+ expect(html).toContain("Found after your bill was complete: £350.00 — from Complete Works&#x27; final check");
  expect(html.indexOf("value-found-after-lock")).toBeLessThan(html.indexOf("This page does not guess"));
  expect(html).toContain(`/jobs/${jobId}#variation-${otherJobId}`);
  expect(html).toContain(`/jobs/${jobId}#final-check`);

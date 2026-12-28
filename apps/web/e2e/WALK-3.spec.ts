@@ -82,7 +82,7 @@ test(`WALK-3 ${mode} completes the builder’s own job without a second job`, as
   await expect(page).toHaveURL(/#final-account-title$/);
   expect(revealed).toContain("fitted loft hatch");
   expect([...checkedJobs]).toEqual([ownHref!.split("/").at(-1)]);
-  await expect(page.getByTestId("value-found-after-lock")).toContainText("Found after your bill was complete: £300.00 — from JobGuard's final check");
+  await expect(page.getByTestId("value-found-after-lock")).toContainText("Found after your bill was complete: £300.00 — from Complete Works' final check");
   await expect(page.getByTestId("value-found-after-lock")).toContainText("awaiting approval");
   await expect(page.getByTestId("value-found-after-lock").getByRole("link", { name: "fitted loft hatch" })).toHaveAttribute("href", /#variation-/);
   await expect(page.getByTestId("value-found-after-lock").getByRole("link", { name: "Inspect the Final Check result" })).toHaveAttribute("href", /#final-check$/);
@@ -218,8 +218,8 @@ test("WALK-3 accepts a manually approved £150 extra", async ({ page }) => {
   await expect(tour).toContainText("Step 6 of 9");
   await page.locator('.variation-entry input:not([aria-label])').fill("Fictional extra preparation");
   await page.getByLabel("Variation price (£, optional)").fill("150.00");
-  await page.getByRole("button", { name: "Add proposed variation", exact: true }).click();
-  await page.getByRole("button", { name: "Approve exact revision", exact: true }).click();
+  await page.getByRole("button", { name: "Add extra", exact: true }).click();
+  await page.getByRole("button", { name: "Approve this price", exact: true }).click();
   await expect(page.getByTestId("approved-additions")).toHaveText("£150.00");
   await page.reload();
   // Server-verified proof resumes at extras. Revisit evidence to check that

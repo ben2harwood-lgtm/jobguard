@@ -75,3 +75,24 @@ export function expectedIssuerBody() {
   if (!body.endsWith("\n")) throw new Error(`${issuerRoutine}: main's body must end with a newline`);
   return body + issuerConjunct;
 }
+
+/** CL-04 (2262): the one block 2262 adds to 2103's identity.customer_portal_use, just before the link check. */
+export const signoutRoutine = "identity.customer_portal_use";
+export const signoutAnchor = " IF g.id IS NULL OR NOT app.customer_portal_current(g) THEN";
+export const signoutBlock = ` -- CL-04 (V2 only): signing out needs only the customer's own live session, never a current link, so a kept cookie
+ -- can't work again when the link's issuer, quote or practice session comes back.
+ IF operation='signout' AND s.id IS NOT NULL AND s.revoked_at IS NULL AND s.expires_at>ts THEN
+  UPDATE app.customer_portal_session SET revoked_at=ts WHERE tenant_id=t AND id=s.id;
+  PERFORM app.customer_portal_audit(t,s.id,'signed_out');
+  IF opened THEN PERFORM app.lp11_close_customer_scope(); END IF;
+  RETURN jsonb_build_object('version','customer-session.v1','jobId',j,'customerId',c,'companyId',g.company_id);
+ END IF;
+`;
+
+/** What the live V2 body must be after 2262: 2103's body, plus the CL-04 sign-out block for customer_portal_use. */
+export function expectedLiveBody(name) {
+  const body = expectedV2Body(name);
+  if (name !== signoutRoutine) return body;
+  if (body.split(signoutAnchor).length !== 2) throw new Error(`${name}: the link check must appear exactly once`);
+  return body.replace(signoutAnchor, signoutBlock + signoutAnchor);
+}

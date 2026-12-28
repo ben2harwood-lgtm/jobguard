@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-dep-vite-738": {
+      "branches": [
+        "claude/project-thread-dhtmmg-vite"
+      ],
+      "note": "Dependency fix: vite 7.3.7 -> 7.3.8 (GHSA-p4f5-76q4-ffq7, critical, patched >=7.3.8; published 9 Nov 2026, past the 14-day minimumReleaseAge). Dev/test tooling only (vitest's vite). Override range widened to <=7.3.7; vite 7.3.8 has the same dependencies and peers as 7.3.7. No app code change.",
+      "allow": [
+        "package.json",
+        "pnpm-lock.yaml"
+      ]
+    }
+  }
+}

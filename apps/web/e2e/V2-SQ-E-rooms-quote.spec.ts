@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { openCapture } from "./helpers/capture-journey";
+import { openAllLineMores } from "./helpers/line-more";
 
 // V2-SQ-E: three rooms from the review reach the saved quote, the preview and the customer's quote page, with the
 // bathroom shown as one room total. Runs in the desktop (1280) and mobile-360 projects. Totals never change.
@@ -7,7 +8,7 @@ test.setTimeout(180_000);
 // The room layout is V2-only: the quote workspace offers it only when JOBGUARD_LOCAL_V2=1 (quote.application.ts).
 // The main web shards run without V2, so there they prove the plain quote is unchanged; under V2 the full journey runs.
 const v2 = process.env.JOBGUARD_LOCAL_V2 === "1";
-const words = "in the kitchen fit new units two thousand pounds and in the bathroom tile the floor five hundred pounds and move two sockets ninety pounds and in the hallway paint the walls six hundred pounds";
+const words = "in the kitchen fit new units two thousand pounds and in the bathroom tile the floor five hundred pounds and move two sockets ninety pounds for both and in the hallway paint the walls six hundred pounds";
 
 test("without V2 the quote editor keeps the plain list: no room heads and no Show as switch", async ({ page }) => {
   test.skip(v2, "V2 is on; the rooms journey below runs instead");
@@ -49,6 +50,7 @@ test("rooms: the bathroom as one room total in the editor, the preview and the c
   const lines = page.locator(".review-line");
   for (let i = 0; i < await lines.count(); i++) await lines.nth(i).getByRole("button", { name: /^Accept /u }).click();
   // #1132 review: the bathroom is quoted as one figure, so its wording must not say a line price. Reword the sockets row.
+  await openAllLineMores(page);
   await page.getByRole("textbox", { name: /^Description move two sockets/u }).fill("Move two sockets");
   const answers = page.getByRole("textbox", { name: /^Answer /u });
   for (let i = 0; i < await answers.count(); i++) await answers.nth(i).fill("Builder removes the waste in this practice job.");

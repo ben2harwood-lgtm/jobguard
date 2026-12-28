@@ -41,3 +41,31 @@ describe("party clause text suggestions", () => {
     }
   });
 });
+
+describe("Q134 unsure figure spans on a checked-text capture", () => {
+  const base = { contractVersion: "job_capture_v1", requested_tenant_id: "10000000-0000-4000-8000-000000000001",
+    captureId: "20000000-0000-4000-8000-000000000001", fixtureId: "fixture" };
+  const text = "Fit fifty sockets at forty pounds each";
+  const parse = (unsureSpans: unknown) => captureRequestV1.safeParse({ ...base, source: { kind: "text", text, unsureSpans } });
+  it("takes ordered, non-overlapping spans inside the words, and leaves requests without them as they were", () => {
+    expect(parse([{ start: 4, end: 9 }, { start: 21, end: 26 }]).success).toBe(true);
+    const plain = captureRequestV1.parse({ ...base, source: { kind: "text", text } });
+    expect(plain.source).toEqual({ kind: "text", text });
+    expect(plain.source).not.toHaveProperty("unsureSpans");
+  });
+  it.each([
+    ["empty list", []], ["past the end", [{ start: 30, end: 39 }]], ["backwards", [{ start: 9, end: 4 }]], ["out of order", [{ start: 21, end: 26 }, { start: 4, end: 9 }]],
+    ["overlapping", [{ start: 4, end: 9 }, { start: 8, end: 12 }]], ["not whole", [{ start: 4.5, end: 9 }]], ["extra keys", [{ start: 4, end: 9, word: "fifty" }]],
+    ["not a list", "4-9"],
+  ])("refuses %s", (_name, spans) => { expect(parse(spans).success).toBe(false); });
+  it("takes at most 200 spans", () => {
+    const long = "fifty ".repeat(201).trim(), spans = (n: number) => Array.from({ length: n }, (_, i) => ({ start: i * 6, end: i * 6 + 5 }));
+    expect(captureRequestV1.safeParse({ ...base, source: { kind: "text", text: long, unsureSpans: spans(200) } }).success).toBe(true);
+    expect(captureRequestV1.safeParse({ ...base, source: { kind: "text", text: long, unsureSpans: spans(201) } }).success).toBe(false);
+  });
+  it("refuses spans sent with on-device words (never drops them quietly)", () => {
+    const acquisition = { contractVersion: "browser_local_dictation_v1", language: "en-GB", processLocally: true, audioUploaded: false, audioStored: false, humanEdited: false };
+    expect(captureRequestV1.safeParse({ ...base, source: { kind: "browser_local_transcript", text, acquisition, unsureSpans: [{ start: 4, end: 9 }] } }).success).toBe(false);
+    expect(captureRequestV1.parse({ ...base, source: { kind: "browser_local_transcript", text, acquisition } }).source).not.toHaveProperty("unsureSpans");
+  });
+});

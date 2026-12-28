@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw26b-straight-accept": {
+      "branches": [
+        "claude/project-thread-qd5g8m-cw26b"
+      ],
+      "note": "CW-26b: the check screen's one button also accepts rows still proposed, as each row's own Accept does, only when no question is open and no proposed row is unpriced, a provisional sum or an allowance; a row edited since the screen was drawn is left out. Needs Ben's yes (planner card).",
+      "test": "apps/web/app/ui/straight-quote.test.ts",
+      "allow": [
+        "apps/web/app/ui/straight-quote.ts",
+        "apps/web/app/ui/straight-quote.test.ts",
+        "apps/web/app/ui/review-proposal.tsx",
+        "apps/web/app/ui/review-proposal-straight.test.tsx",
+        "tools/v2/straight-quote.browser.test.mjs"
+      ]
+    }
+  }
+}

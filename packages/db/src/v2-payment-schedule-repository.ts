@@ -1,16 +1,17 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { appendAuditBatch } from "./audit.js";
-import { PracticeAccessError } from "./practice-session.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 import { approvalsBeforeDue, initialStageAmounts, paymentScheduleSetV1, paymentScheduleTaskDoneV1, PaymentScheduleError, pounds, projectPaymentSchedule,
   replayPaymentSchedule, stageDraftCommandV1, stageDraftWithdrawCommandV1, type FrozenStage, type PaymentStage,
   type ScheduleFact } from "./v2-payment-schedule.js";
 import { WorkPlanRepository } from "./v2-work-plan-repository.js";
 import { approvedExtrasTotal } from "./v2-approved-extras.js";
+import { requireV2Features } from "./v2-feature-gate.js";
 
 type DraftRow = { stageIndex: number; draftNo: number; commandId: string; amountPence: string; countedApprovalIds: string[];
-  requestDigest: string; recordedAt: Date; withdrawnAt: Date | null; withdrawReason: string | null; extras: string[] | null };
+  requestDigest: string; recordedAt: Date; withdrawnAt: Date | null; withdrawReason: string | null;
+  quoteRevisionId: string; netPence: string; extras: { variationId: string; description: string }[] | null };
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 type Saved = { tenant_id: string; command_id: string; quote_revision_id: string; job_id: string; stages: PaymentStage[];
@@ -22,14 +23,11 @@ export class PaymentScheduleRepository {
   private readonly plans: WorkPlanRepository;
   constructor(private readonly pool: Pool) { this.plans = new WorkPlanRepository(pool); }
 
-  private fence() {
-    if (process.env.JOBGUARD_LOCAL_V2 !== "1" || process.env.JOBGUARD_ENV !== "synthetic_demo") {
-      throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
-    }
-  }
+  // CW-46: rehearsal, or the V2 pilot on a pilot-marked database (P4 gate).
+  private async fence() { await requireV2Features(this.pool, "open"); }
 
   async read(context: VerifiedTenantContext, jobId: string) {
-    this.fence();
+    await this.fence();
     return withTenant(this.pool, context, async db => {
       const client = db.$client;
       // Desktop Codex P2 on the K5 train: READ COMMITTED gives each query its own snapshot. Every input is insert-only,
@@ -74,8 +72,12 @@ export class PaymentScheduleRepository {
     await this.lock(client, tenantId, jobId);
     const found = await reached();
     if (!found) return now;
-    for (const fact of found.open) {
-      await this.freeze(db, Number(found.head.net), found.saved, [fact.index], fact.at, randomUUID(), "system:billing_schedule");
+    // PS-05 (desktop Codex P1 at a5b0d7ea): stages due at the same instant freeze together, from one approval read.
+    // Frozen one by one, an approval committing between the reads would count on the second stage and not the first.
+    const groups = new Map<string, number[]>();
+    for (const fact of found.open) groups.set(fact.at, [...groups.get(fact.at) ?? [], fact.index]);
+    for (const [at, indexes] of groups) {
+      await this.freeze(db, Number(found.head.net), found.saved, indexes, at, randomUUID(), "system:billing_schedule");
     }
     return now;
   }
@@ -102,13 +104,13 @@ export class PaymentScheduleRepository {
     if (!saved) return { ...base, schedule: null };
     const { facts } = await this.facts(client, context.tenantId, jobId, saved);
     const frozen = await this.frozenRows(client, context.tenantId, jobId, saved.quote_revision_id);
-    const projected = projectPaymentSchedule(Number(head.net), saved.stages, facts, now, frozen);
+    const { allocations, ...projected } = projectPaymentSchedule(Number(head.net), saved.stages, facts, now, frozen);
     // A trigger task that left the effective plan stays visible; its amount stays in the total.
     const drafts = await this.drafts(client, context.tenantId, jobId, saved.quote_revision_id);
     const stages = projected.stages.map((stage, index) => ({ ...stage, triggerRemoved: stage.status === "planned" &&
       stage.trigger.kind === "task" && !hasTask(tasks, stage.trigger.scopeItemId, stage.trigger.taskKey),
       // K5B-1: drafts only, never an invoice.
-      drafts: drafts.filter(draft => draft.stageIndex === index).map(publicDraft) }));
+      drafts: drafts.filter(draft => draft.stageIndex === index).map(draft => publicDraft(draft, allocations[index]!)) }));
     // V2-K5A-1 read-only check: the shared rule's total, which equals extras before plus since the schedule.
     const extrasTotal = pounds(await approvedExtrasTotal(client, context.tenantId, jobId));
     return { ...base, schedule: { ...projected, stages, extrasTotal,
@@ -117,7 +119,7 @@ export class PaymentScheduleRepository {
   }
 
   async set(context: VerifiedTenantContext, jobId: string, sessionId: string, raw: unknown) {
-    this.fence();
+    await this.fence();
     const parsed = paymentScheduleSetV1.safeParse(raw);
     if (!parsed.success || parsed.data.jobId !== jobId) throw new PaymentScheduleError("SCHEDULE_INVALID");
     const command = parsed.data;
@@ -153,12 +155,17 @@ export class PaymentScheduleRepository {
           throw new PaymentScheduleError("SCHEDULE_INVALID");
         }
       }
+      // BL-03 (2261): the insert trigger share-locks the job row and checks the quote is still the accepted one, so a
+      // schedule never commits after a cancellation (or a new acceptance) that the plain head read above missed.
       const { rows: [saved] } = await client.query<Saved>(`INSERT INTO app.v2_payment_schedule
         (tenant_id,job_id,quote_revision_id,command_id,expected_version,stages,actor_membership_id,prior_approval_ids)
         VALUES($1,$2,$3,$4,$5,$6,$7,(SELECT coalesce(array_agg(a.id), '{}') FROM app.variation_approval a
           WHERE (a.tenant_id,a.job_id)=($1,$2))) RETURNING *,
         to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS recorded_order`, [context.tenantId, jobId, head.revision,
-        command.commandId, command.expectedVersion, JSON.stringify(command.stages), actor.id]);
+        command.commandId, command.expectedVersion, JSON.stringify(command.stages), actor.id]).catch((error: { message?: string }) => {
+        if (error?.message === "SCHEDULE_ACCEPTANCE_CHANGED") throw new PaymentScheduleError("SCHEDULE_STALE");
+        throw error;
+      });
       // Desktop Codex P1 at 297ca189: approvals don't take the plan lock. An omission approved after the check above is
       // in the insert's opening approvals while its removed task stays a trigger on this immutable schedule. Every
       // approval the insert saw is visible to this later read, so check the triggers again under the same approvals.
@@ -183,7 +190,7 @@ export class PaymentScheduleRepository {
   }
 
   async recordTaskDone(context: VerifiedTenantContext, jobId: string, sessionId: string, raw: unknown) {
-    this.fence();
+    await this.fence();
     const parsed = paymentScheduleTaskDoneV1.safeParse(raw);
     if (!parsed.success || parsed.data.jobId !== jobId) throw new PaymentScheduleError("SCHEDULE_INVALID");
     const command = parsed.data;
@@ -201,7 +208,19 @@ export class PaymentScheduleRepository {
           = ($2,$3,$5,$6,$7,$8) AS matches, recorded_at AS "recordedAt"
         FROM app.v2_payment_schedule_task_done WHERE tenant_id=$1 AND command_id=$4`, values);
       if (replay) {
-        if (!replay.matches) throw new PaymentScheduleError("SCHEDULE_REPLAY_CONFLICT");
+        // PS-04 (desktop Codex P2 at 896b4799): the extra revision a confirmation named is part of the request. It is
+        // kept on the confirmation's audit event (written in the same transaction), so a retry naming another
+        // revision, or dropping or adding one, conflicts. Confirmations from before PS-04 named none.
+        const { rows: [named] } = await client.query<{ revision: string | null }>(`SELECT
+          nullif(payload->'references'->>'variationRevisionId','none') AS revision FROM app.audit_event
+          WHERE tenant_id=$1 AND event_type='v2.billing_schedule.task_recorded'
+            AND lower(payload->'references'->>'commandId')=lower($2)`, [context.tenantId, command.commandId]);
+        // Desktop Codex P2 at dc05f285: the confirmation row matches the command id as a UUID, so the audit event is
+        // matched case-blind too. A confirmation with no audit event can't show what it named, so its replay conflicts;
+        // one recorded before PS-04 named no revision.
+        if (!replay.matches || !named || named.revision !== (command.variationRevisionId?.toLowerCase() ?? null)) {
+          throw new PaymentScheduleError("SCHEDULE_REPLAY_CONFLICT");
+        }
         return {commandId:command.commandId,version:command.expectedVersion+1,recordedAt:replay.recordedAt.toISOString()};
       }
       if (await this.commandUsed(client, context.tenantId, command.commandId)) throw new PaymentScheduleError("SCHEDULE_REPLAY_CONFLICT");
@@ -215,8 +234,12 @@ export class PaymentScheduleRepository {
         throw new PaymentScheduleError("SCHEDULE_INVALID");
       }
       // K5A-2: the task must still be in the effective plan, read in this transaction under the lock.
-      if (!hasTask(await this.effectiveTasks(client, context.tenantId, jobId, head.revision), command.scopeItemId, command.taskKey)) {
-        throw new PaymentScheduleError("SCHEDULE_INVALID");
+      const planned = await this.effectiveTasks(client, context.tenantId, jobId, head.revision);
+      if (!hasTask(planned, command.scopeItemId, command.taskKey)) throw new PaymentScheduleError("SCHEDULE_INVALID");
+      // PS-04: an extra approved again since the builder's view (it grew, or shrank) keeps its scope id and task key,
+      // so the view is stale: refuse it before anything is frozen.
+      if (!taskAtRevision(planned, command.scopeItemId, command.taskKey, command.variationRevisionId)) {
+        throw new PaymentScheduleError("SCHEDULE_STALE");
       }
       const {rows:[already]} = await client.query(`SELECT 1 FROM app.v2_payment_schedule_task_done
         WHERE (tenant_id,job_id,quote_revision_id,scope_item_id,template_task_key)=($1,$2,$3,$4,$5)`,
@@ -236,13 +259,18 @@ export class PaymentScheduleRepository {
       // commits. An omission approved after the plan check but before the freeze would be counted in the frozen amount
       // while its task is recorded done. Read the plan again now: whatever the freeze counted is visible here too, so
       // the task is still planned under exactly the approvals the freeze used, or the whole command is refused.
-      if (!hasTask(await this.effectiveTasks(client, context.tenantId, jobId, head.revision), command.scopeItemId, command.taskKey)) {
-        throw new PaymentScheduleError("SCHEDULE_INVALID");
+      const after = await this.effectiveTasks(client, context.tenantId, jobId, head.revision);
+      if (!hasTask(after, command.scopeItemId, command.taskKey)) throw new PaymentScheduleError("SCHEDULE_INVALID");
+      // PS-04: the same holds for a revision of the extra approved during this command: the freeze counted it, so
+      // the builder never saw the amount it froze.
+      if (!taskAtRevision(after, command.scopeItemId, command.taskKey, command.variationRevisionId)) {
+        throw new PaymentScheduleError("SCHEDULE_STALE");
       }
       await appendAuditBatch(db,[{id:randomUUID(),version:"audit.v1",actorRef:`membership:${actor.id}`,
         eventType:"v2.billing_schedule.task_recorded",subjectType:"job",subjectRef:jobId,
         payload:{references:{commandId:command.commandId,quoteRevisionId:head.revision,scopeItemId:command.scopeItemId,
-          taskKey:command.taskKey,scheduleVersion:String(command.expectedVersion+1)},classifications:{action:"operational"}}}]);
+          taskKey:command.taskKey,scheduleVersion:String(command.expectedVersion+1),
+          variationRevisionId:command.variationRevisionId?.toLowerCase() ?? "none"},classifications:{action:"operational"}}}]);
       return {commandId:command.commandId,version:command.expectedVersion+1,recordedAt:saved!.recordedAt.toISOString()};
     });
   }
@@ -252,7 +280,7 @@ export class PaymentScheduleRepository {
    * from before 2139) is frozen here, in this transaction, at the moment it became due. A stage not due is refused.
    */
   async draftStage(context: VerifiedTenantContext, jobId: string, sessionId: string, raw: unknown) {
-    this.fence();
+    await this.fence();
     const parsed = stageDraftCommandV1.safeParse(raw);
     if (!parsed.success) throw new PaymentScheduleError("SCHEDULE_INVALID");
     const command = parsed.data;
@@ -265,7 +293,7 @@ export class PaymentScheduleRepository {
       const prior = await this.draftByCommand(client, context.tenantId, command.commandId);
       if (prior) {
         if (prior.requestDigest !== requestDigest) throw new PaymentScheduleError("STAGE_DRAFT_COMMAND_CONFLICT");
-        return publicDraft(prior);
+        return this.commandDraft(client, context.tenantId, jobId, prior);
       }
       if (await this.commandUsed(client, context.tenantId, command.commandId)) throw new PaymentScheduleError("STAGE_DRAFT_COMMAND_CONFLICT");
       // Desktop Codex P1: a tab still showing an earlier accepted quote can't draft against the one accepted since.
@@ -279,7 +307,12 @@ export class PaymentScheduleRepository {
         const { facts } = await this.facts(client, context.tenantId, jobId, saved);
         const due = facts.find(fact => fact.kind === "due" && fact.index === command.stageIndex);
         if (!due || due.at > await this.clock(client)) throw new PaymentScheduleError("STAGE_NOT_DUE");
-        await this.freeze(db, Number(head.net), saved, [command.stageIndex], due.at, command.commandId, `membership:${actor}`);
+        // PS-05: every unfrozen stage due at this same instant freezes with it, from the same approval read, so a
+        // draft can't give this stage an approval its sibling (frozen later) would count differently.
+        const already = new Set((await this.frozenRows(client, ...key)).map(row => row.index));
+        const together = facts.flatMap(fact => fact.kind === "due" && fact.at === due.at && !already.has(fact.index)
+          ? [fact.index] : []).sort((a, b) => a - b);
+        await this.freeze(db, Number(head.net), saved, together, due.at, command.commandId, `membership:${actor}`);
         frozen = (await this.frozenRows(client, ...key)).find(row => row.index === command.stageIndex)!;
       }
       const drafts = (await this.drafts(client, ...key)).filter(draft => draft.stageIndex === command.stageIndex);
@@ -296,13 +329,13 @@ export class PaymentScheduleRepository {
         payload: { references: { commandId: command.commandId, quoteRevisionId: key[2], stageIndex: String(command.stageIndex),
           draftNo: String(draftNo), amountPence: String(frozen.amountPence) }, hashes: { request: requestDigest },
         classifications: { action: "operational" } } }]);
-      return publicDraft((await this.draftByCommand(client, context.tenantId, command.commandId))!);
+      return this.commandDraft(client, context.tenantId, jobId, (await this.draftByCommand(client, context.tenantId, command.commandId))!);
     });
   }
 
   /** K5B-1: withdraw a live draft. The frozen amount never changes; a fresh draft can then be made. */
   async withdrawDraft(context: VerifiedTenantContext, jobId: string, sessionId: string, raw: unknown) {
-    this.fence();
+    await this.fence();
     const parsed = stageDraftWithdrawCommandV1.safeParse(raw);
     if (!parsed.success) throw new PaymentScheduleError("SCHEDULE_INVALID");
     const command = parsed.data;
@@ -336,7 +369,7 @@ export class PaymentScheduleRepository {
       }
       const draft = (await this.drafts(client, context.tenantId, jobId, prior?.quoteRevisionId ?? head.revision))
         .find(row => row.stageIndex === command.stageIndex && row.draftNo === command.draftNo)!;
-      return publicDraft(draft);
+      return this.commandDraft(client, context.tenantId, jobId, draft);
     });
   }
 
@@ -365,6 +398,17 @@ export class PaymentScheduleRepository {
 
   private async draftByCommand(client: PoolClient, tenantId: string, commandId: string) {
     return (await client.query<DraftRow>(`${draftSelect} WHERE d.tenant_id=$1 AND d.command_id=$2`, [tenantId, commandId])).rows[0];
+  }
+
+  // Commands (including replays) use the draft's own quote and frozen stages, just like a schedule read.
+  private async commandDraft(client: PoolClient, tenantId: string, jobId: string, draft: DraftRow) {
+    if (!draft.extras?.length) return publicDraft(draft, new Map());
+    const saved = await this.schedule(client, tenantId, jobId, draft.quoteRevisionId);
+    if (!saved) throw new PaymentScheduleError("SCHEDULE_STALE");
+    const { facts } = await this.facts(client, tenantId, jobId, saved);
+    const frozen = await this.frozenRows(client, tenantId, jobId, draft.quoteRevisionId);
+    const { allocations } = replayPaymentSchedule(Number(draft.netPence), saved.stages, facts, await this.clock(client), frozen);
+    return publicDraft(draft, allocations[draft.stageIndex]!);
   }
 
   private receipt(saved: Saved) {
@@ -465,7 +509,20 @@ export class PaymentScheduleRepository {
 
   private async effectiveTasks(client: PoolClient, tenantId: string, jobId: string, revision: string) {
     const plan = await this.plans.readEffectivePlan(client, [tenantId, jobId, revision]);
-    return (plan?.tasks ?? []).map(task => ({ scopeItemId: task.scopeItemId, taskKey: task.key }));
+    // PS-04: an approved extra's task carries the extra's current approved revision, read in the same plan snapshot.
+    const revisions = new Map((plan?.scopeItems ?? []).flatMap(item =>
+      item.variationRevisionId ? [[item.scopeItemId, item.variationRevisionId] as const] : []));
+    // PS-04 (desktop Codex P1 at 896b4799): the screen shows what the builder confirms, so each extra's task carries
+    // that approved revision's own wording and quantity, from the same transaction.
+    const { rows: shown } = await client.query<{ id: string; description: string; quantity: string; unit: string }>(`SELECT
+      id::text, description, quantity_decimal AS quantity, unit FROM app.variation_revision
+      WHERE tenant_id=$1 AND job_id=$2 AND id = ANY($3::uuid[])`, [tenantId, jobId, [...new Set(revisions.values())]]);
+    const work = new Map(shown.map(row => [row.id, { description: row.description, quantity: row.quantity, unit: row.unit }]));
+    return (plan?.tasks ?? []).map(task => {
+      const variationRevisionId = revisions.get(task.scopeItemId);
+      return { scopeItemId: task.scopeItemId, taskKey: task.key,
+        ...(variationRevisionId && { variationRevisionId, extra: work.get(variationRevisionId) ?? null }) };
+    });
   }
 
   private async frozenRows(client: PoolClient, tenantId: string, jobId: string, revision: string): Promise<FrozenStage[]> {
@@ -486,6 +543,19 @@ export class PaymentScheduleRepository {
     const { facts, approvalTimes } = await this.facts(client, key[0], key[1], saved);
     const existing = await this.frozenRows(client, ...key);
     const now = await this.clock(client);
+    // PS-05: stages due at one instant freeze together. Before PS-05 a draft could freeze one of them alone, and no
+    // replay can say what its open twin should be: the stored twin may predate approvals that committed later, or hold
+    // an amount older code worked out (desktop Codex P1s at dc05f285, e12af6b2 and f21c34ea). While any such
+    // half-frozen group exists, nothing more freezes and nothing is written; the schedule needs reconciling first.
+    // Only date stages were ever frozen one by one (an acceptance stage freezes when the schedule is set, and a task
+    // confirmation freezes every stage on its task), so a date stage due at the schedule start beside the frozen
+    // acceptance stage is not a half-frozen group.
+    const isDate = (index: number) => saved.stages[index]?.trigger.kind === "date";
+    const frozenAt = new Set(existing.filter(row => isDate(row.index)).map(row => row.at));
+    if (facts.some(fact => fact.kind === "due" && isDate(fact.index) && frozenAt.has(fact.at) &&
+      !existing.some(row => row.index === fact.index))) {
+      throw new PaymentScheduleError("SCHEDULE_RECONCILE_CONFLICT");
+    }
     // K5B-1 plan-check condition 1, kept in the projection's own order: count the extras the screen places before
     // this due fact (an approval at the same instant comes after the stage), plus the extras from before the schedule.
     // For a stage frozen as it becomes due that is every visible approval. For a date stage frozen later by a draft it
@@ -510,22 +580,33 @@ export class PaymentScheduleRepository {
 const draftSelect = `SELECT d.stage_index AS "stageIndex", d.draft_no AS "draftNo", d.command_id AS "commandId",
     d.amount_pence AS "amountPence", d.counted_approval_ids::text[] AS "countedApprovalIds", d.request_digest AS "requestDigest",
     d.recorded_at AS "recordedAt", w.recorded_at AS "withdrawnAt", w.reason AS "withdrawReason",
-    (SELECT array_agg(x.description ORDER BY x.created_at, x.id) FROM (
+    d.quote_revision_id AS "quoteRevisionId", q.net_pence AS "netPence",
+    (SELECT json_agg(json_build_object('variationId', x.variation_id, 'description', x.description) ORDER BY x.created_at, x.id) FROM (
       -- One line per extra: its latest approved revision among this draft's counted approvals (desktop Codex P2 on
       -- f31ff4d), so a superseded revision is never listed and a later approval can't change a saved draft.
-      SELECT DISTINCT ON (a.variation_id) r.description, a.created_at, a.id FROM app.variation_approval a
+      SELECT DISTINCT ON (a.variation_id) a.variation_id, r.description, a.created_at, a.id FROM app.variation_approval a
       JOIN app.variation_revision r ON (r.tenant_id,r.job_id,r.id)=(a.tenant_id,a.job_id,a.revision_id)
       JOIN app.v2_payment_schedule s ON (s.tenant_id,s.job_id,s.quote_revision_id)=(d.tenant_id,d.job_id,d.quote_revision_id)
       -- Only extras the schedule did not already see are shared into its stages; the ones it saw when it was set belong
       -- to a later invoice. The same recorded ids decide the amounts, so a late-committing approval is listed too.
       WHERE (a.tenant_id,a.job_id)=(d.tenant_id,d.job_id) AND a.id = ANY(d.counted_approval_ids) AND NOT (a.id = ANY(s.prior_approval_ids))
       ORDER BY a.variation_id, a.revision DESC, a.created_at DESC, a.id DESC) x) AS extras
-  FROM app.v2_stage_invoice_draft d LEFT JOIN app.v2_stage_invoice_draft_withdrawal w
+  FROM app.v2_stage_invoice_draft d
+  JOIN app.quote_revision q ON (q.tenant_id,q.job_id,q.id)=(d.tenant_id,d.job_id,d.quote_revision_id)
+  LEFT JOIN app.v2_stage_invoice_draft_withdrawal w
     ON (w.tenant_id,w.job_id,w.quote_revision_id,w.stage_index,w.draft_no)=(d.tenant_id,d.job_id,d.quote_revision_id,d.stage_index,d.draft_no)`;
-const publicDraft = (row: DraftRow) => ({ stageIndex: row.stageIndex, draftNo: row.draftNo, commandId: row.commandId,
+const publicDraft = (row: DraftRow, allocations: ReadonlyMap<string, number>) => ({ stageIndex: row.stageIndex, draftNo: row.draftNo, commandId: row.commandId,
   amount: pounds(Number(row.amountPence)), countedApprovalIds: row.countedApprovalIds, madeAt: row.recordedAt.toISOString(),
-  withdrawnAt: row.withdrawnAt?.toISOString() ?? null, withdrawReason: row.withdrawReason, extras: row.extras ?? [], basis: "net" as const,
-  label: "Draft · not an invoice · not sent" as const });
+  withdrawnAt: row.withdrawnAt?.toISOString() ?? null, withdrawReason: row.withdrawReason,
+  extras: (row.extras ?? []).filter(extra => allocations.has(extra.variationId)).map(extra => extra.description), basis: "net" as const,
+  label: "Draft · this is not a VAT invoice · not sent" as const });
 const hasTask = (tasks: {scopeItemId: string; taskKey: string}[], scopeItemId: string, taskKey: string) =>
   tasks.some(task => task.scopeItemId === scopeItemId && task.taskKey === taskKey);
+// PS-04: the task is planned, and (for an approved extra) at exactly the approved revision the builder was shown.
+// A quoted item has no revision, so naming one is refused too.
+const taskAtRevision = (tasks: {scopeItemId: string; taskKey: string; variationRevisionId?: string}[],
+  scopeItemId: string, taskKey: string, named: string | undefined) => {
+  const task = tasks.find(item => item.scopeItemId === scopeItemId && item.taskKey === taskKey);
+  return task ? (task.variationRevisionId ?? null) === (named?.toLowerCase() ?? null) : false;
+};
 export type PaymentScheduleView = Awaited<ReturnType<PaymentScheduleRepository["read"]>>;

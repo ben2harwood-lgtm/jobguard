@@ -1,0 +1,4262 @@
+{
+ "schema": "jobguard-sq-st-regression/1",
+ "family": "Q137 bare amount said without \"pounds\"",
+ "source": "8 Dec 2026 Ben: \"builder won't say pounds\"; cases from the 7 Dec API stress test",
+ "rule": "A saved price must be one of the answer key's figures. Positive cases list saves_pence: both readers must save each of those figures. Negative cases must keep every bare amount the key leaves open unsaved.",
+ "cases": [
+  {
+   "id": "batch-0016-5",
+   "text": "Strip and re-felt the garage roof, one thousand three hundred and forty pounds. Replace the fascias, four hundred and ninety. Allow for up to six replacement joists at eighty five pounds each if they're rotten, we won't know till it's stripped.",
+   "truth": [
+    {
+     "work": "roof",
+     "total_pence": 134000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "fascias",
+     "total_pence": 49000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "joists",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": 8500
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    49000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0032-15",
+   "text": "Clear the gutters front and back, a hundred and ten. Replace too slipped slates at twenty two pounds each.",
+   "truth": [
+    {
+     "work": "gutters",
+     "total_pence": 11000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "slates",
+     "total_pence": 4400,
+     "also_ok_pence": [],
+     "rate_pence": 2200
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    11000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0032-21",
+   "text": "Bathroom refit. Remove old suite pound sign 250. Fit new toilet and basin, four hundred and twenty. Fit bath and mixer, three hundred and sixty five. Electric shower if they want it, another two eighty. Customer's buying all the sanitaryware.",
+   "truth": [
+    {
+     "work": "suite",
+     "total_pence": 25000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "toilet",
+     "total_pence": 42000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "mixer",
+     "total_pence": 36500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    36500,
+    42000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0032-23",
+   "text": "Floor tiling in the utility, pound sign 320, no sorry, three hundred and sixty. Tile the shower walls, one thousand and fifty.",
+   "truth": [
+    {
+     "work": "tiling",
+     "total_pence": 36000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "walls",
+     "total_pence": 105000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    105000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0036-11",
+   "text": "Paint the front bedroom, walls and ceiling, three hundred and twenty. Gloss the woodwork in there, a hundred and forty. If they want the wardrobe doors done as well that'd be another ninety. Provisional sum of a hundred and twenty for lining paper should the walls be bad.",
+   "truth": [
+    {
+     "work": "Paint",
+     "total_pence": 32000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "woodwork",
+     "total_pence": 14000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "lining",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    32000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0043-18",
+   "text": "Kitchen job, all plus VAT. Strip out the old kitchen, four hundred pounds. Fit fourteen base and wall units at forty-five pounds a unit. Fit the laminate worktops, three hundred and eighty. Fit the sink and tap, one hundred and fifty. Fit the hob and oven, a hundred and twenty. Tiled upstand, two hundred and sixty. Customer's supplying the appliances. And plinths and end panels, ninety pounds.",
+   "truth": [
+    {
+     "work": "Strip",
+     "total_pence": 40000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "units",
+     "total_pence": 63000,
+     "also_ok_pence": [],
+     "rate_pence": 4500
+    },
+    {
+     "work": "worktops",
+     "total_pence": 38000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "sink",
+     "total_pence": 15000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "hob",
+     "total_pence": 12000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "upstand",
+     "total_pence": 26000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "plinths",
+     "total_pence": 9000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    12000,
+    15000,
+    38000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0074-23",
+   "text": "Outside tap, seventy-eight pound. New toilet, fitting only, a hundred and thirty. If they want, I can do the basin as well for another ninety. Isolation valves on both, eleven pound each.",
+   "truth": [
+    {
+     "work": "tap",
+     "total_pence": 7800,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "toilet",
+     "total_pence": 13000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "valves",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": 1100
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    13000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0076-6",
+   "text": "Paint the front bedroom walls and ceiling, three hundred and twenty. Second bedroom same, two ninety. Wallpaper in the box room, customer supplies the paper, I'll allow a hundred and eighty for hanging but it depends on the pattern match.",
+   "truth": [
+    {
+     "work": "front",
+     "total_pence": 32000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Second",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "hanging",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    32000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0076-13",
+   "text": "Strip and re-felt the garage roof, one thousand one hundred. New fascias and soffits front elevation, between eight and nine hundred depending on the boards. Gutter runs, two at sixty five pounds each. Provisional sum of three hundred for rotten timbers. Scaffold is four hundred and twenty pounds.",
+   "truth": [
+    {
+     "work": "garage",
+     "total_pence": 110000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "fascias",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Gutter",
+     "total_pence": 13000,
+     "also_ok_pence": [],
+     "rate_pence": 6500
+    },
+    {
+     "work": "timbers",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Scaffold",
+     "total_pence": 42000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    110000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0076-23",
+   "text": "You've already paid me the hundred for the survey. Board and skim the utility, five hundred and sixty. Allow eighty for the beading.",
+   "truth": [
+    {
+     "work": "utility",
+     "total_pence": 56000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "beading",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    56000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0106-8",
+   "text": "Skim the hallway ceiling, two hundred and sixty. Skim the landing walls, three hundred and ten, no sorry three hundred and forty. She's paid fifty for the survey already.",
+   "truth": [
+    {
+     "work": "ceiling",
+     "total_pence": 26000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "walls",
+     "total_pence": 34000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    26000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0106-10",
+   "text": "Full rewire on the three bed semi, six thousand four hundred pounds. New consumer unit, five hundred and fifty. EICR at the end, a hundred and fifty pounds. Outside lights, somewhere between two and three hundred depending on cable run. They've put a thousand pound deposit down, and they paid the old electrician guy separately, that was one twenty.",
+   "truth": [
+    {
+     "work": "rewire",
+     "total_pence": 640000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "unit",
+     "total_pence": 55000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "EICR",
+     "total_pence": 15000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "lights",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    55000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0106-15",
+   "text": "Scaffold the customer's arranging and paying direct, so leave that out. Strip and re-felt the flat roof over the extension, one thousand eight hundred and forty pounds. New fascias and soffits, nine hundred and sixty. Gutters, four lengths at thirty two pounds a length.",
+   "truth": [
+    {
+     "work": "roof",
+     "total_pence": 184000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "fascias",
+     "total_pence": 96000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Gutters",
+     "total_pence": 12800,
+     "also_ok_pence": [],
+     "rate_pence": 3200
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    96000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0114-21",
+   "text": "Full re-roof on the semi, strip and re-felt and new tiles, eleven thousand eight hundred quid. Scaffolding, one thousand four hundred and fifty. New fascias and soffits, two thousand one hundred and sixty. Whole job's fifteen thousand four hundred and ten.",
+   "truth": [
+    {
+     "work": "re-roof",
+     "total_pence": 1180000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Scaffolding",
+     "total_pence": 145000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "fascias",
+     "total_pence": 216000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    216000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0116-20",
+   "text": "Staircase. Replace the spindles, thirty-four of them at eleven pounds twenty each. New handrail, one hundred and eighty-five pounds. Newel post, allow two hundred, depends if we can match the oak. Loft hatch, ninety pounds. Fit a loft ladder, a hundred and thirty-five.",
+   "truth": [
+    {
+     "work": "spindles",
+     "total_pence": 38080,
+     "also_ok_pence": [],
+     "rate_pence": 1120
+    },
+    {
+     "work": "handrail",
+     "total_pence": 18500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Newel",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "hatch",
+     "total_pence": 9000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "ladder",
+     "total_pence": 13500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    13500
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0124-9",
+   "text": "Bits and bobs list. Put up three shelves, fifteen pound each. Mount the telly on the wall, sixty. Curtain poles, they've changed their mind, so scrap those. Fix the dripping tap, thirty five. Flat-pack wardrobe, if they still want it doing, forty five.",
+   "truth": [
+    {
+     "work": "shelves",
+     "total_pence": 4500,
+     "also_ok_pence": [],
+     "rate_pence": 1500
+    },
+    {
+     "work": "telly",
+     "total_pence": 6000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "tap",
+     "total_pence": 3500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    3500
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0136-19",
+   "text": "Loft hatch, one hundred and eighty-five pounds. Staircase spindles, replace thirty-two at eleven pounds fifty each. New handrail, two hundred and forty. Newel post, provisional, allow three hundred, depends if it's structural. Bannister painting, he's doing that himself.",
+   "truth": [
+    {
+     "work": "hatch",
+     "total_pence": 18500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "spindles",
+     "total_pence": 36800,
+     "also_ok_pence": [],
+     "rate_pence": 1150
+    },
+    {
+     "work": "handrail",
+     "total_pence": 24000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Newel",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    24000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0144-19",
+   "text": "Fit the integrated fridge freezer, eighty five pounds. Fit the oven and hob, one hundred and thirty. Extractor hood they'll get the gas man to do, nothing from me. The customer's buying all the appliances themselves.",
+   "truth": [
+    {
+     "work": "fridge",
+     "total_pence": 8500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "oven",
+     "total_pence": 13000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    13000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0145-15",
+   "text": "Strip and re-felt the flat roof on the garage, one thousand nine hundred. New fascias and soffits, eleven hundred, plus guttering, three twenty, I mean three hundred and twenty pound.",
+   "truth": [
+    {
+     "work": "roof",
+     "total_pence": 190000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "fascias",
+     "total_pence": 110000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "guttering",
+     "total_pence": 32000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    190000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0145-20",
+   "text": "Fix the gate, forty quid. Sorry, the gate's fifty five, it's the forty for the letterbox. Rehang the shed door, thirty.",
+   "truth": [
+    {
+     "work": "gate",
+     "total_pence": 5500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "letterbox",
+     "total_pence": 4000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "shed",
+     "total_pence": 3000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    3000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0146-21",
+   "text": "Unblock the main drain, a hundred and twenty pounds. Replace the outside tap, sixty-five. Leak under the kitchen sink, could be forty, could be a hundred depending what I find. You've already paid the eighty-five call-out for today's visit.",
+   "truth": [
+    {
+     "work": "drain",
+     "total_pence": 12000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "outside",
+     "total_pence": 6500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Leak",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    6500
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0157-5",
+   "text": "Front garden. Block paving the drive, four thousand two hundred pounds. New gate, three hundred and fifty. Back garden. Patio, two thousand eight hundred pounds. Fencing, twelve panels at sixty five pounds a panel. Turf, six hundred pounds.",
+   "truth": [
+    {
+     "work": "paving",
+     "total_pence": 420000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "gate",
+     "total_pence": 35000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Patio",
+     "total_pence": 280000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Fencing",
+     "total_pence": 78000,
+     "also_ok_pence": [],
+     "rate_pence": 6500
+    },
+    {
+     "work": "Turf",
+     "total_pence": 60000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    35000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0164-4",
+   "text": "Fit four internal doors at eighty five pound each. Hang the new front door, two hundred and twenty. Architrave, they're doing that themselves. Skirting in the hallway, fourteen metres at six pound fifty a metre.",
+   "truth": [
+    {
+     "work": "internal",
+     "total_pence": 34000,
+     "also_ok_pence": [],
+     "rate_pence": 8500
+    },
+    {
+     "work": "front",
+     "total_pence": 22000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Skirting",
+     "total_pence": 9100,
+     "also_ok_pence": [],
+     "rate_pence": 650
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    22000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0186-19",
+   "text": "Fit loft hatch, one hundred and forty five. Boarding the loft, customer's bought the boards, my labour two hundred and twenty. Loft ladder, if they want it, ninety five.",
+   "truth": [
+    {
+     "work": "hatch",
+     "total_pence": 14500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Boarding",
+     "total_pence": 22000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    14500
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0208-24",
+   "text": "Artex removal in the hall, two fifty quid. Skim after, a hundred and eighty. Paint, I'll do it for a ton.",
+   "truth": [
+    {
+     "work": "Artex",
+     "total_pence": 25000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Skim",
+     "total_pence": 18000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Paint",
+     "total_pence": 10000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    18000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0226-13",
+   "text": "Fit new skirting through the lounge and hall, twenty two metres at eight pound fifty a metre. Hang the new front door, two hundred and eighty. He's getting it from Wickes himself. Architrave on four doorways at thirty five pound per doorway.",
+   "truth": [
+    {
+     "work": "skirting",
+     "total_pence": 18700,
+     "also_ok_pence": [],
+     "rate_pence": 850
+    },
+    {
+     "work": "door",
+     "total_pence": 28000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Architrave",
+     "total_pence": 14000,
+     "also_ok_pence": [],
+     "rate_pence": 3500
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    28000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0230-17",
+   "text": "Tiling behind the hob, a hundred and fifteen pound. Fit the sink and tap, a hundred and forty. New extractor hood ducting through the wall, I'd say in the region of three hundred. Decor panels, two at forty five pound each. Removing the old kitchen and tip run, two hundred and sixty.",
+   "truth": [
+    {
+     "work": "Tiling",
+     "total_pence": 11500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "sink",
+     "total_pence": 14000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "ducting",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Decor",
+     "total_pence": 9000,
+     "also_ok_pence": [],
+     "rate_pence": 4500
+    },
+    {
+     "work": "Removing",
+     "total_pence": 26000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    14000,
+    26000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0236-11",
+   "text": "Kitchen install labour, three thousand two hundred. The customer's buying the appliances themselves from Currys. Allow a PC sum of eight hundred for the worktops, quartz or laminate not decided. Tiled splashback, three hundred and forty pounds.",
+   "truth": [
+    {
+     "work": "install",
+     "total_pence": 320000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "worktops",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "splashback",
+     "total_pence": 34000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    320000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0236-23",
+   "text": "The forty-pound survey visit's already been paid. Replace the worktops, laminate, five hundred and sixty pounds. New sink and tap, fit only, one hundred and forty. Allow a hundred for electrics to move the oven spur.",
+   "truth": [
+    {
+     "work": "worktops",
+     "total_pence": 56000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "sink",
+     "total_pence": 14000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "electrics",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    14000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0247-18",
+   "text": "Full re-roof, strip and re-tile, eight thousand four hundred. New fascias and soffits, one thousand six hundred and fifty. Scaffold one thousand one hundred. So eleven thousand one hundred and fifty plus VAT.",
+   "truth": [
+    {
+     "work": "re-roof",
+     "total_pence": 840000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "fascias",
+     "total_pence": 165000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Scaffold",
+     "total_pence": 110000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    165000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0254-19",
+   "text": "Right then, now in a minute I'll give you the list. Hang the mirror, fifteen pound. Fix the dripping tap, thirty-five. Flat-pack wardrobe, seventy. TV bracket, forty-five. Silicone the bath, twenty-five. Door handles, four at eight pound each. Fence post, sixty. Gate latch, twelve pound. Letterbox, twenty. Smoke alarm battery, five pound.",
+   "truth": [
+    {
+     "work": "mirror",
+     "total_pence": 1500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "tap",
+     "total_pence": 3500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "wardrobe",
+     "total_pence": 7000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "bracket",
+     "total_pence": 4500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Silicone",
+     "total_pence": 2500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "handles",
+     "total_pence": 3200,
+     "also_ok_pence": [],
+     "rate_pence": 800
+    },
+    {
+     "work": "post",
+     "total_pence": 6000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "latch",
+     "total_pence": 1200,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Letterbox",
+     "total_pence": 2000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "battery",
+     "total_pence": 500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    3500
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0254-20",
+   "text": "Right, worktops, the quartz, two thousand three hundred including VAT. Fitting the units, eight hundred and fifty pound. Tiling the splashback, two hundred and forty. The appliances, she's buying them herself from Currys.",
+   "truth": [
+    {
+     "work": "worktops",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "units",
+     "total_pence": 85000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Tiling",
+     "total_pence": 24000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    24000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0254-21",
+   "text": "Outside tap, sixty-five quid. Replace the toilet cistern, a hundred and forty. Gas safety, I did that last week, she's paid. Leak under the sink, thirty.",
+   "truth": [
+    {
+     "work": "tap",
+     "total_pence": 6500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "cistern",
+     "total_pence": 14000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Leak",
+     "total_pence": 3000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    14000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0276-23",
+   "text": "Board and skim the garage ceiling, five hundred and twenty. If they want the walls doing as well it'd be another seven hundred. Allow a hundred and forty for new beading and corners.",
+   "truth": [
+    {
+     "work": "ceiling",
+     "total_pence": 52000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "beading",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    52000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0277-1",
+   "text": "Lounge. Paint the walls, three hundred and twenty pounds. Gloss the skirting, ninety five pounds. Hallway. Paint the walls, two hundred and forty. Gloss the skirting, sixty pounds. Ceiling, eighty pounds.",
+   "truth": [
+    {
+     "work": "walls",
+     "total_pence": 32000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "skirting",
+     "total_pence": 9500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "walls",
+     "total_pence": 24000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "skirting",
+     "total_pence": 6000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Ceiling",
+     "total_pence": 8000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    24000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0284-21",
+   "text": "Gutter clean, sixty five. Replace the shed felt, a hundred and ten. Fit a new letterbox, forty pound. Jet wash the drive, one fifty with VAT. Paint the garden gate if they want, thirty five. Bleed the radiators, no, they've done that themselves.",
+   "truth": [
+    {
+     "work": "Gutter",
+     "total_pence": 6500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "felt",
+     "total_pence": 11000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "letterbox",
+     "total_pence": 4000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Jet",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    11000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0294-6",
+   "text": "Hang five internal doors at sixty pound a door, no wait, seventy, it's seventy a door. Fit the new skirting in the hall, two hundred and ten. Ken, and the facings, the facings are included wi' the doors.",
+   "truth": [
+    {
+     "work": "doors",
+     "total_pence": 35000,
+     "also_ok_pence": [],
+     "rate_pence": 7000
+    },
+    {
+     "work": "skirting",
+     "total_pence": 21000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    21000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0294-13",
+   "text": "New fascias and soffits, the whole front, one thousand nine hundred. Chimney repointing, three hundred an forty. Then if the lead valley's knackered we'll put a provisional sum of four hundred in for that.",
+   "truth": [
+    {
+     "work": "fascias",
+     "total_pence": 190000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "repointing",
+     "total_pence": 34000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "valley's",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    190000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0294-17",
+   "text": "Pit up the shelves in the wean's room, four o' them at twelve pound fifty each. Fix the gate, it's hingin aff, thirty-five. Seal roon the bath, eighteen quid.",
+   "truth": [
+    {
+     "work": "shelves",
+     "total_pence": 5000,
+     "also_ok_pence": [],
+     "rate_pence": 1250
+    },
+    {
+     "work": "gate",
+     "total_pence": 3500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "bath",
+     "total_pence": 1800,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    3500
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0296-10",
+   "text": "Fit new staircase balustrade, oak, one thousand six hundred and fifty. Provisional sum of four hundred for replacing the newel post if it's rotten at the base. Fit loft hatch, between one twenty and one fifty depending on the joists.",
+   "truth": [
+    {
+     "work": "balustrade",
+     "total_pence": 165000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "newel",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "hatch",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    165000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0296-18",
+   "text": "Front garden. Lay the gravel, customer's getting the gravel delivered themselves, so just labour, three hundred. Membrane and edging supplied and fitted, one hundred and forty-five. Allow a hundred for removing the old conifer roots.",
+   "truth": [
+    {
+     "work": "Lay",
+     "total_pence": 30000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Membrane",
+     "total_pence": 14500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "conifer",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    30000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0298-6",
+   "text": "Patio, thirty square metres, labour at thirty-five pounds a square metre, they're supplying the slabs. Sand and cement on top of that, I'll supply, two hundred and ten. Fence panels, they've got them, I'm just fitting, six panels at forty quid each.",
+   "truth": [
+    {
+     "work": "Patio",
+     "total_pence": 105000,
+     "also_ok_pence": [],
+     "rate_pence": 3500
+    },
+    {
+     "work": "cement",
+     "total_pence": 21000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Fence",
+     "total_pence": 24000,
+     "also_ok_pence": [],
+     "rate_pence": 4000
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    21000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0306-13",
+   "text": "Full new roof on the bungalow, eleven thousand four hundred pounds. Scaffold's on top, one thousand two hundred and fifty. New guttering and downpipes, six hundred and eighty. He's paid a two thousand deposit already and the skip he's arranging himself.",
+   "truth": [
+    {
+     "work": "roof",
+     "total_pence": 1140000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "scaffold",
+     "total_pence": 125000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "guttering",
+     "total_pence": 68000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    68000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0317-5",
+   "text": "Front elevation. Strip and retile, six thousand four hundred pounds. Replace the lead flashing to the chimney, eight hundred and fifty. Rear elevation. Strip and retile, five thousand nine hundred pounds. Fascias and soffits one thousand seven hundred and twenty. Plus allow a provisional sum of five hundred pounds for any rotten rafters.",
+   "truth": [
+    {
+     "work": "retile",
+     "total_pence": 640000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "flashing",
+     "total_pence": 85000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "retile",
+     "total_pence": 590000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "soffits",
+     "total_pence": 172000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "rafters",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    85000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0317-9",
+   "text": "Kitchen. Fix the drawer runners, thirty pounds. Rehang the larder door, forty five. Bathroom. Reseal the bath, forty pounds. Bathroom cabinet put up, thirty five pounds. Spare room. Assemble the wardrobe, sixty pounds, and the chest of drawers forty if they want it doing.",
+   "truth": [
+    {
+     "work": "runners",
+     "total_pence": 3000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "larder",
+     "total_pence": 4500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Reseal",
+     "total_pence": 4000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "cabinet",
+     "total_pence": 3500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "wardrobe",
+     "total_pence": 6000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    4500
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0325-16",
+   "text": "Turf the back lawn, sixty square metres at eight pounds fifty a metre. Sorry, seventy square metres, I forgot the side bit. Tree removal, put two hundred pound provisional in for that. New gravel driveway, one thousand nine hundred and fifty.",
+   "truth": [
+    {
+     "work": "Turf",
+     "total_pence": 59500,
+     "also_ok_pence": [],
+     "rate_pence": 850
+    },
+    {
+     "work": "Tree",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "driveway",
+     "total_pence": 195000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    195000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0336-1",
+   "text": "Tiling the bathroom walls, labour's eleven hundred pounds. PC sum of five hundred for the tiles, you might pick something dearer. Grout and adhesive eighty five pounds. Remove the old suite, a hundred and twenty.",
+   "truth": [
+    {
+     "work": "walls",
+     "total_pence": 110000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "tiles",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "adhesive",
+     "total_pence": 8500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "suite",
+     "total_pence": 12000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    12000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0336-6",
+   "text": "Paint the stairwell, five hundred and sixty. Allow fifty quid for filler and making good.",
+   "truth": [
+    {
+     "work": "stairwell",
+     "total_pence": 56000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "filler",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    56000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0336-13",
+   "text": "Flat roof over the garage, EPDM, one thousand eight hundred and fifty pounds. Provisional sum three hundred and fifty for replacing decking boards if rotten. New fascia and guttering, six hundred and thirty. I'll need a deposit of five hundred up front.",
+   "truth": [
+    {
+     "work": "roof",
+     "total_pence": 185000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "decking",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "fascia",
+     "total_pence": 63000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    63000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0338-11",
+   "text": "Bathroom, supply and fit the toilet, three hundred and twenty. Basin, they're buying it, fit only, ninety-five. Shower, labour four hundred, the mixer's two eighty.",
+   "truth": [
+    {
+     "work": "toilet",
+     "total_pence": 32000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Basin",
+     "total_pence": 9500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Shower",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    32000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0344-8",
+   "text": "Skim the bedroom ceiling, two hundred and forty. Walls as well, three twenty. Hallway they've decided against, that would've been four hundred.",
+   "truth": [
+    {
+     "work": "ceiling",
+     "total_pence": 24000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Walls",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    24000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0358-8",
+   "text": "Skim the back bedroom, supply and fit, three hundred and eighty. Front bedroom needs boarding and skimming, I'd say between six and seven hundred depending what's behind the paper. Coving in the lounge, they want to supply their own coving, fit only, a hundred and ten pound.",
+   "truth": [
+    {
+     "work": "Skim",
+     "total_pence": 38000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "boarding",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "coving",
+     "total_pence": 11000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    38000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0358-12",
+   "text": "Strip and re-roof the garage, felt and batten, supply and fit, two thousand one hundred and fifty. Fascias and soffits in uPVC, labour six hundred, materials four hundred and eighty, so one thousand and eighty. Want a deposit of five hundred up front.",
+   "truth": [
+    {
+     "work": "garage",
+     "total_pence": 215000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Fascias",
+     "total_pence": 108000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    215000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0358-21",
+   "text": "Call out last week was sixty, they've paid that already. Chimney repoint, labour four hundred and fifty, materials sixty five. Replace the lead flashing, supply and fit, five hundred and ninety. Clean gutters, one twenty.",
+   "truth": [
+    {
+     "work": "repoint",
+     "total_pence": 51500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "flashing",
+     "total_pence": 59000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "gutters",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    59000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0364-8",
+   "text": "Skim the back bedroom ceiling, two hundred and ten. Not doing the walls.",
+   "truth": [
+    {
+     "work": "ceiling",
+     "total_pence": 21000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    21000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0364-17",
+   "text": "Rip out old kitchen and dispose, three hundred and fifty. Fit new units, one thousand eight hundred. Provisional sum for electrics, six hundred, depends what we find. Appliances, they're not having the integrated ones fitted now, so drop the hundred and fifty for those.",
+   "truth": [
+    {
+     "work": "Rip",
+     "total_pence": 35000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "units",
+     "total_pence": 180000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "electrics",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    35000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0376-6",
+   "text": "Strip and re-felt the garage roof, one thousand eight hundred and seventy-five pound. Replace the fascia and soffits, nine hundred and forty. Allow two fifty for replacing any rotten joists once we're up there. I'll need a deposit of five hundred up front.",
+   "truth": [
+    {
+     "work": "garage",
+     "total_pence": 187500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "fascia",
+     "total_pence": 94000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "joists",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    94000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0384-4",
+   "text": "Hang five internal doors at fifty five each. Fit new skirting in the lounge, a hundred and sixty. They don't want the shelves doing, that would've been one twenty. Architrave on all five doors, two hundred and ten pounds.",
+   "truth": [
+    {
+     "work": "Hang",
+     "total_pence": 27500,
+     "also_ok_pence": [],
+     "rate_pence": 5500
+    },
+    {
+     "work": "skirting",
+     "total_pence": 16000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Architrave",
+     "total_pence": 21000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    16000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0384-17",
+   "text": "Supply and fit the extractor, three hundred and twenty. Island, they've knocked that on the head, that would've been two grand of labour. Plinth and end panels, one hundred and ninety pounds but I said I'd do it for one fifty if they pay cash.",
+   "truth": [
+    {
+     "work": "extractor",
+     "total_pence": 32000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Plinth",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    32000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0386-15",
+   "text": "Cabinets and worktops supply and fit, fourteen thousand eight hundred pound. Electrics for the kitchen, first and second fix, one thousand six hundred and fifty. Plastering the kitchen ceiling, five hundred and twenty. You've paid three thousand deposit and the second stage payment of five thousand is due when the units go in.",
+   "truth": [
+    {
+     "work": "Cabinets",
+     "total_pence": 1480000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Electrics",
+     "total_pence": 165000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Plastering",
+     "total_pence": 52000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    52000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0404-4",
+   "text": "Hang five internal doors at sixty five each. Fit new skirting on the landing, two hundred and ten. They were going to have the loft hatch done, two hundred, but they've decided against it.",
+   "truth": [
+    {
+     "work": "doors",
+     "total_pence": 32500,
+     "also_ok_pence": [],
+     "rate_pence": 6500
+    },
+    {
+     "work": "skirting",
+     "total_pence": 21000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    21000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0404-17",
+   "text": "Rip out old kitchen, three hundred and fifty. Fit fourteen units at forty-five pound a unit. Fit sink and tap, one hundred and twenty. Tiling they're not having now. Appliances, integrated fridge and dishwasher at sixty-five each. Cornice and pelmet was an option, two hundred, they said no.",
+   "truth": [
+    {
+     "work": "Rip",
+     "total_pence": 35000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "units",
+     "total_pence": 63000,
+     "also_ok_pence": [],
+     "rate_pence": 4500
+    },
+    {
+     "work": "sink",
+     "total_pence": 12000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Appliances",
+     "total_pence": 13000,
+     "also_ok_pence": [],
+     "rate_pence": 6500
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    35000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0424-14",
+   "text": "Stairs. Replace the handrail, a hundred and eighty five. New spindles, twenty eight of them at nine pound each. Newel post they want to keep the old one so no charge for that. Fit a stair gate, thirty five quid.",
+   "truth": [
+    {
+     "work": "handrail",
+     "total_pence": 18500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "spindles",
+     "total_pence": 25200,
+     "also_ok_pence": [],
+     "rate_pence": 900
+    },
+    {
+     "work": "gate",
+     "total_pence": 3500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    18500
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0424-15",
+   "text": "Flat roof over the extension, strip and re-felt, between one thousand one hundred and one thousand three hundred depending what we find underneath. Replace the fascia boards, three hundred and forty. Soffits as well if they want, another two hundred and sixty. New downpipe, eighty five pound. Ridge tiles rebedded, four metres at twenty two pound a metre.",
+   "truth": [
+    {
+     "work": "Flat",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "fascia",
+     "total_pence": 34000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "downpipe",
+     "total_pence": 8500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Ridge",
+     "total_pence": 8800,
+     "also_ok_pence": [],
+     "rate_pence": 2200
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    34000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0429-21",
+   "text": "Job list for the landlord at 41 Mill Lane. Hang 3 doors at forty each. Fix the 2 sash cords, thirty. Seal the bath, 1.7 metre, twenty five. Replace the 4 door handles, twelve pound fifty each. Fit 2 smoke alarms, 10 year battery, at twenty two pound each. Bleed the rads, fifteen. Fix the letterbox, eighteen. Paint the shed, they're getting their own paint, sixty.",
+   "truth": [
+    {
+     "work": "doors",
+     "total_pence": 12000,
+     "also_ok_pence": [],
+     "rate_pence": 4000
+    },
+    {
+     "work": "sash",
+     "total_pence": 3000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "bath",
+     "total_pence": 2500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "handles",
+     "total_pence": 5000,
+     "also_ok_pence": [],
+     "rate_pence": 1250
+    },
+    {
+     "work": "alarms",
+     "total_pence": 4400,
+     "also_ok_pence": [],
+     "rate_pence": 2200
+    },
+    {
+     "work": "rads",
+     "total_pence": 1500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "letterbox",
+     "total_pence": 1800,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "shed",
+     "total_pence": 6000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    6000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0434-23",
+   "text": "Right, butty, list for Mrs Hughes. Stair spindles, thirty-two of them at nine pound fifty. Handrail, a hundred and forty. New newel post, a hundred and eighty-five. Loft hatch, a hundred and twenty. Boarding the loft, twenty boards at eleven pound each. Kitchen cupboard hinge, fiver. Decking out the back, she've decided against it now. Shed door, sixty-five quid.",
+   "truth": [
+    {
+     "work": "spindles",
+     "total_pence": 30400,
+     "also_ok_pence": [],
+     "rate_pence": 950
+    },
+    {
+     "work": "Handrail",
+     "total_pence": 14000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "newel",
+     "total_pence": 18500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "hatch",
+     "total_pence": 12000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Boarding",
+     "total_pence": 22000,
+     "also_ok_pence": [],
+     "rate_pence": 1100
+    },
+    {
+     "work": "hinge",
+     "total_pence": 500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Shed",
+     "total_pence": 6500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    18500
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0443-8",
+   "text": "I'm not VAT registered so there's no VAT to add. Skim the back bedroom, three hundred and ten pound. Skim the box room, two hundred and twenty. Re-board the hallway ceiling, five hundred and forty. Whole lot's one thousand and seventy.",
+   "truth": [
+    {
+     "work": "bedroom",
+     "total_pence": 31000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "box",
+     "total_pence": 22000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "hallway",
+     "total_pence": 54000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    22000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0444-4",
+   "text": "Hang five internal doors at eighty five pound a door. Don't bother with the architrave, they're keeping the old. New skirting in the hall, a hundred and sixty.",
+   "truth": [
+    {
+     "work": "doors",
+     "total_pence": 42500,
+     "also_ok_pence": [],
+     "rate_pence": 8500
+    },
+    {
+     "work": "skirting",
+     "total_pence": 16000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    16000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0444-8",
+   "text": "Skim the bedroom ceiling, two hundred and thirty. Not doing the walls.",
+   "truth": [
+    {
+     "work": "ceiling",
+     "total_pence": 23000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    23000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0457-15",
+   "text": "Main roof. Strip and re-felt the whole thing, six thousand eight hundred. New fascias and soffits one thousand four hundred and twenty. Garage roof. New EPDM rubber roof one thousand one hundred and fifty. Plus put a provisional sum of five hundred for any rotten timbers. Porch. Re-tile the porch roof three hundred and ninety five.",
+   "truth": [
+    {
+     "work": "re-felt",
+     "total_pence": 680000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "fascias",
+     "total_pence": 142000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "EPDM",
+     "total_pence": 115000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "timbers",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Re-tile",
+     "total_pence": 39500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    680000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0484-4",
+   "text": "Hang five internal doors at seventy quid a door. Fit new skirting in the hall, a hundred and forty. The shelves in the alcove, they don't want those doing, that would've been one twenty.",
+   "truth": [
+    {
+     "work": "doors",
+     "total_pence": 35000,
+     "also_ok_pence": [],
+     "rate_pence": 7000
+    },
+    {
+     "work": "skirting",
+     "total_pence": 14000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    14000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0484-14",
+   "text": "Fit loft hatch, a hundred and sixty five. Loft ladder, if they want one, another hundred and forty. Stud wall in the bedroom, seven hundred and fifty. Hanging a door in it, forty pounds extra.",
+   "truth": [
+    {
+     "work": "hatch",
+     "total_pence": 16500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Stud",
+     "total_pence": 75000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "door",
+     "total_pence": 4000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    16500
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0494-18",
+   "text": "Right, the kitchen. Strip oot the old units, two hundred pound. Fit twelve base and wall units at sixty-five pound a unit. Quartz worktop template and fit, two thousand three hundred. Upstand, one eighty. Hob install, ninety pound. Oven, ninety pound and all. Extractor, a hundred and ten. Plumb the dishwasher, seventy-five. Kickboards, sixty. Make good the plaster, a hunner and fifty.",
+   "truth": [
+    {
+     "work": "Strip",
+     "total_pence": 20000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "base",
+     "total_pence": 78000,
+     "also_ok_pence": [],
+     "rate_pence": 6500
+    },
+    {
+     "work": "Quartz",
+     "total_pence": 230000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Upstand",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Hob",
+     "total_pence": 9000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Oven",
+     "total_pence": 9000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Extractor",
+     "total_pence": 11000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "dishwasher",
+     "total_pence": 7500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Kickboards",
+     "total_pence": 6000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "plaster",
+     "total_pence": 15000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    7500,
+    15000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0495-10",
+   "text": "Front bedroom, walls two coats, two hundred and forty pounds. Wallpaper the feature wall, a hundred and sixty. Paint the window frames, eighty-five. I'll do the three for four fifty, and I'll need a hundred up front for materials.",
+   "truth": [
+    {
+     "work": "walls",
+     "total_pence": 24000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Wallpaper",
+     "total_pence": 16000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "frames",
+     "total_pence": 8500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    8500
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0506-6",
+   "text": "Fit kitchen units, customer bought them from Howdens, labour one thousand eight hundred pound. Worktop fitting and cutting, three hundred and fifty. Plumb in sink and dishwasher, one hundred and twenty. She's paid nine hundred already as the first stage payment.",
+   "truth": [
+    {
+     "work": "units",
+     "total_pence": 180000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Worktop",
+     "total_pence": 35000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "sink",
+     "total_pence": 12000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    12000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0506-15",
+   "text": "Cut back the hedges front and back, one hundred and forty. Jet wash the drive, eighty-five. Clear the green waste, sixty, or forty-five if it's cash, he said cash.",
+   "truth": [
+    {
+     "work": "hedges",
+     "total_pence": 14000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "drive",
+     "total_pence": 8500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "green",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    14000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0506-20",
+   "text": "Bathroom refit. Remove old suite, two hundred. Fit new suite, the customer's bought it from Victorian Plumbing, my labour is seven hundred and fifty. Shower valve and riser, fitted, three hundred and thirty. Allow a provisional sum of two hundred for any rotten floorboards. Stage payment of five hundred taken today.",
+   "truth": [
+    {
+     "work": "Remove",
+     "total_pence": 20000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "labour",
+     "total_pence": 75000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "valve",
+     "total_pence": 33000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "floorboards",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    20000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0509-22",
+   "text": "Staircase, start Monday the 9th, finish the 11th. Replace 13 treads at thirty two pounds fifty a tread. New newel post, one hundred and forty five. Spindles, 34 of them at 41 mil, four pounds twenty each. Handrail, 3.6 metres, ninety pounds.",
+   "truth": [
+    {
+     "work": "treads",
+     "total_pence": 42250,
+     "also_ok_pence": [],
+     "rate_pence": 3250
+    },
+    {
+     "work": "newel",
+     "total_pence": 14500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Spindles",
+     "total_pence": 14280,
+     "also_ok_pence": [],
+     "rate_pence": 420
+    },
+    {
+     "work": "Handrail",
+     "total_pence": 9000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    14500
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0526-13",
+   "text": "Clear and reseal the guttering front and back, one hundred and forty five pound. New downpipe, sixty five. She's paid eighty for the scaffold tower hire herself direct to the hire shop.",
+   "truth": [
+    {
+     "work": "guttering",
+     "total_pence": 14500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "downpipe",
+     "total_pence": 6500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    6500
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0526-22",
+   "text": "Render the side wall, one thousand four hundred and fifty. Put a provisional sum of three hundred in for any repairs to the brickwork. Customer's paid the six hundred deposit and he's getting the scaffolding himself.",
+   "truth": [
+    {
+     "work": "Render",
+     "total_pence": 145000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "brickwork",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    145000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0535-13",
+   "text": "Build the fitted wardrobe in the master bedroom, one thousand six hundred and fifty. Loft hatch and ladder, two hundred and forty-five pound. If they want the bedside shelving matching that'd be another three hundred but I'll do it for two fifty.",
+   "truth": [
+    {
+     "work": "wardrobe",
+     "total_pence": 165000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "ladder",
+     "total_pence": 24500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    165000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0537-16",
+   "text": "Main roof. Ridge tiles rebedded, fourteen metres at twenty eight pound a metre. Replace valley, eight hundred and seventy five pound. Porch roof. New felt, three hundred and forty pound. Garage roof. Replace the felt, six hundred and twenty. The eighty five quid call-out they've already paid me.",
+   "truth": [
+    {
+     "work": "Ridge",
+     "total_pence": 39200,
+     "also_ok_pence": [],
+     "rate_pence": 2800
+    },
+    {
+     "work": "valley",
+     "total_pence": 87500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "felt",
+     "total_pence": 34000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "felt",
+     "total_pence": 62000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    62000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0544-8",
+   "text": "Skim the back bedroom ceiling, two hundred and forty. Walls they're leaving, they'll just paint over.",
+   "truth": [
+    {
+     "work": "ceiling",
+     "total_pence": 24000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    24000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0546-11",
+   "text": "Boiler service, ninety five pounds. Replace the pressure relief valve, sixty five. Customer paid the call-out fee of forty nine ninety nine on the card on the day. Leak under sink fixed, forty.",
+   "truth": [
+    {
+     "work": "service",
+     "total_pence": 9500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "valve",
+     "total_pence": 6500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "sink",
+     "total_pence": 4000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    6500
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0546-13",
+   "text": "Full re-roof on the semi, strip and re-tile, eleven thousand eight hundred pounds. New fascias and soffits, one thousand six hundred and fifty. Guttering, nine hundred and forty. They've paid three thousand five hundred deposit by bank transfer. So the balance is ten thousand eight hundred and ninety.",
+   "truth": [
+    {
+     "work": "re-roof",
+     "total_pence": 1180000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "fascias",
+     "total_pence": 165000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Guttering",
+     "total_pence": 94000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    165000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0552-8",
+   "text": "Skim the lounge walls and ceiling, six hundred and fifty. Patch the hall for for hundred pounds.",
+   "truth": [
+    {
+     "work": "Skim",
+     "total_pence": 65000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Patch",
+     "total_pence": 40000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    65000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0583-21",
+   "text": "Bathroom refit at number twelve, all plus VAT. Rip out old suite, two hundred. New toilet fitted, one hundred and sixty. Basin and vanity, two hundred and forty. New bath, three hundred and ten. Thermostatic mixer shower, two hundred and seventy-five. Extractor fan, one hundred and thirty. Towel rail, ninety-five. Boxing in, eighty. Sealant throughout, forty-five. Waste and supply pipework, a hundred and twenty.",
+   "truth": [
+    {
+     "work": "Rip",
+     "total_pence": 20000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "toilet",
+     "total_pence": 16000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "vanity",
+     "total_pence": 24000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "bath",
+     "total_pence": 31000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "shower",
+     "total_pence": 27500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "fan",
+     "total_pence": 13000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "rail",
+     "total_pence": 9500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Boxing",
+     "total_pence": 8000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Sealant",
+     "total_pence": 4500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "pipework",
+     "total_pence": 12000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    16000,
+    20000,
+    31000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0589-24",
+   "text": "Full kitchen fit, flat 3, the 4.2 metre galley. Units and worktops fitting, three thousand one hundred pounds. Electrics, 6 sockets and the 32 amp cooker circuit, nine hundred and fifty. Tiling, 5 square metres, four hundred. Plastering the ceiling, five hundred and fifty. So the whole job is five thousand pounds. Deposit of a thousand on the 1st.",
+   "truth": [
+    {
+     "work": "Units",
+     "total_pence": 310000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Electrics",
+     "total_pence": 95000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Tiling",
+     "total_pence": 40000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Plastering",
+     "total_pence": 55000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    55000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0613-11",
+   "text": "Right so erm, Flat 3, had to park in the Lidl car park, it's two hours max so let's crack on. Mrs Nowak, nice lady, gave me pierogi. Bathroom: strip out, three hundred pound. First fix plumbing, five hundred and seventy five pounds. Fit the shower tray and enclosure, three hundred and forty. Pounds. Fit the vanity unit, a hundred and ninety five pound. Close-coupled toilet, a hundred and sixty five pounds. Heated towel rail, a hundred and twenty pound. Then there's a provisional sum of four hundred pound for any rotten floorboards. Kitchen, new mixer tap, she's supplying the tap, fitting's fifty five quid. Erm, the hot water cylinder, she's had someone else quote that, she's going with them, so not mine.",
+   "truth": [
+    {
+     "work": "strip",
+     "total_pence": 30000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "plumbing",
+     "total_pence": 57500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "tray",
+     "total_pence": 34000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "vanity",
+     "total_pence": 19500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "toilet",
+     "total_pence": 16500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "towel",
+     "total_pence": 12000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "floorboards",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "mixer",
+     "total_pence": 5500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    34000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0614-20",
+   "text": "New soil stack, eight hundred and seventy. Put a provisional two hundred in for any rotten boards under the toilet. Swap the cistern, a hundred an thirty-five.",
+   "truth": [
+    {
+     "work": "stack",
+     "total_pence": 87000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "boards",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "cistern",
+     "total_pence": 13500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    87000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0623-20",
+   "text": "Bathroom refit, plus VAT on all of this. Strip out, three hundred. Bath, supply and fit, five hundred and twenty-five. Basin and pedestal, two hundred and forty. Toilet, one hundred and ninety-five. Thermostatic shower over the bath, three hundred and eighty-five. Towel rail, one hundred and sixty-five. Extractor fan, the sparky's doing that, not me. Waste and pipework, two hundred and ten.",
+   "truth": [
+    {
+     "work": "Strip",
+     "total_pence": 30000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Bath",
+     "total_pence": 52500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Basin",
+     "total_pence": 24000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Toilet",
+     "total_pence": 19500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "shower",
+     "total_pence": 38500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Towel",
+     "total_pence": 16500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "pipework",
+     "total_pence": 21000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    30000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0634-24",
+   "text": "Right, the bathroom. Rip oot the auld suite, a hunner an' fifty. Fit the new bath, two hunner. Toilet, a hunner an' twenty. Basin an' pedestal, ninety pound. Shower, she's buyin the mixer hersel, fittin's a hunner an' ten. Towel rail, seventy-five pound. Bathroom comes tae seven hunner an' forty-five.",
+   "truth": [
+    {
+     "work": "suite",
+     "total_pence": 15000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "bath",
+     "total_pence": 20000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Toilet",
+     "total_pence": 12000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "pedestal",
+     "total_pence": 9000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Shower",
+     "total_pence": 11000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "rail",
+     "total_pence": 7500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    15000,
+    20000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0636-4",
+   "text": "Strip and re-felt the garage roof, eight hundred and seventy five pounds. Replace the fascia, one hundred and ninety. I'll put in a contingency of two hundred and fifty in case the deck's rotten, only charged if needed.",
+   "truth": [
+    {
+     "work": "roof",
+     "total_pence": 87500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "fascia",
+     "total_pence": 19000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "contingency",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    19000
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0636-11",
+   "text": "Dot and dab the extension, one thousand four hundred and fifty pounds including VAT. Skim the existing back bedroom, three hundred and sixty five. Making good after the electrician, PC sum of a hundred and fifty.",
+   "truth": [
+    {
+     "work": "extension",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "bedroom",
+     "total_pence": 36500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Making",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "saves_pence": [
+    36500
+   ],
+   "why": "Said with no \"pounds\" after a work phrase; Q137 now reads the bare amount as the row's price."
+  },
+  {
+   "id": "batch-0015-8",
+   "text": "Skim the ceiling in the front room, two eighty. Skim the bedroom walls, three hundred. Tell you what, I'll do the lot for five fifty.",
+   "truth": [
+    {
+     "work": "ceiling",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "bedroom",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "First Q137 draft saved a bare amount here that the answer key leaves open (The lines add to £580 but the lot is offered for £550. The £30 cut is not assigned to a line.)"
+  },
+  {
+   "id": "batch-0015-20",
+   "text": "Assemble the wardrobe, forty. Mount the TV, thirty five. Fix the gate latch, fifteen. Seeing as it's all little bits, call it eighty for the lot.",
+   "truth": [
+    {
+     "work": "wardrobe",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "TV",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "latch",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "First Q137 draft saved a bare amount here that the answer key leaves open (The lines add to £90 but the lot is £80. The £10 cut is not allocated to a line.)"
+  },
+  {
+   "id": "batch-0015-22",
+   "text": "Bathroom suite fit, two thousand four hundred. Bath panel and taps, that's included. Tiling round the bath, three sixty. Pay within a week and I'll take five percent off.",
+   "truth": [
+    {
+     "work": "suite",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "tiling",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "First Q137 draft saved a bare amount here that the answer key leaves open (The 5% early-payment discount is conditional and applies to the lot. The bath panel and taps are included, so they are not a separate line.)"
+  },
+  {
+   "id": "batch-0018-14",
+   "text": "Fit only on the kitchen floor, customer's buying the porcelain, labour six hundred, plus ninety for grout and adhesive which I'm supplying. Then the two window sills, slate, supply and fit, a hundred and twenty.",
+   "truth": [
+    {
+     "work": "floor",
+     "total_pence": 69000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "sills",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "First Q137 draft saved a bare amount here that the answer key leaves open (For the sills it is unclear whether £120 is per sill or for both. The floor line is £600 labour plus £90 materials.)"
+  },
+  {
+   "id": "batch-0144-21",
+   "text": "Wallpaper the feature wall in the dining room, a hundred and sixty. The two bedrooms, emulsion walls and ceilings, three hundred and forty. Hallway they've said they'll do themselves now, so take that out, it was two eighty. Paint the radiators, forty five.",
+   "truth": [
+    {
+     "work": "Wallpaper",
+     "total_pence": 16000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "bedrooms",
+     "total_pence": 34000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "radiators",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "First Q137 draft saved a bare amount here that the answer key leaves open (The hallway was taken out (£280), so not a line. The radiators' £45 could be per radiator or for all, so its line is left open.)"
+  },
+  {
+   "id": "batch-0167-18",
+   "text": "Lay the new driveway, block paving, six thousand eight hundred. New dropped kerb, nine hundred. That's seven thousand seven hundred altogether but I'll knock ten percent off if they book before Christmas.",
+   "truth": [
+    {
+     "work": "driveway",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "kerb",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "First Q137 draft saved a bare amount here that the answer key leaves open (A conditional 10% discount on the whole job means the final prices aren't certain; neither £7,700 nor £6,930 should be saved without asking.)"
+  },
+  {
+   "id": "batch-0175-4",
+   "text": "Hang five internal doors at sixty-five each, three hundred and twenty-five. New skirting through the lounge, two hundred and ten. Mates rates on the skirting though, I'll do it for one fifty.",
+   "truth": [
+    {
+     "work": "doors",
+     "total_pence": 32500,
+     "also_ok_pence": [],
+     "rate_pence": 6500
+    },
+    {
+     "work": "skirting",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "First Q137 draft saved a bare amount here that the answer key leaves open (The skirting's final price is 'one fifty', which is ambiguous shorthand (£1.50 or £150), so leave it open and do not save the original 210.)"
+  },
+  {
+   "id": "batch-0215-7",
+   "text": "Fit the units, three thousand two hundred. Worktop, quartz, two thousand four hundred and fifty. Plumb in the sink and dishwasher, three hundred and eighty. Total's six thousand and thirty, call it six grand.",
+   "truth": [
+    {
+     "work": "units",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Worktop",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "sink",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "First Q137 draft saved a bare amount here that the answer key leaves open (Rounding 6030 down to six grand is a £30 knock-off on the lot, so the agreed total is 600000, not 603000.)"
+  },
+  {
+   "id": "batch-0215-17",
+   "text": "Take out the old kitchen and skip it, three hundred and fifty. Fit the new units, two thousand six hundred. Tiling the splashback, four hundred and ten, you're buying the tiles yourself from Topps. I'll knock a hundred off the total.",
+   "truth": [
+    {
+     "work": "skip",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "units",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "splashback",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "First Q137 draft saved a bare amount here that the answer key leaves open (£100 is knocked off the total, and the tiles are bought by the customer.)"
+  },
+  {
+   "id": "batch-0215-23",
+   "text": "Bathroom suite fit, bath, basin and loo, one thousand three hundred and fifty. Electric shower, four hundred and twenty-five. That's one seven seven five, I'll knock fifty off so one thousand seven hundred and twenty-five all in.",
+   "truth": [
+    {
+     "work": "suite",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "shower",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "First Q137 draft saved a bare amount here that the answer key leaves open (£50 is knocked off the lot, so the agreed total is 172500, not 177500.)"
+  },
+  {
+   "id": "batch-0267-19",
+   "text": "Lounge. Knock out the chimney breast, one thousand two hundred. Make good and plaster, four hundred and fifty. So that's sixteen fifty, but I'll do the lounge for fifteen hundred if they book this month.",
+   "truth": [
+    {
+     "work": "chimney",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "plaster",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "First Q137 draft saved a bare amount here that the answer key leaves open (Conditional discount to £1,500 changes the price; neither the lines nor either total is certain.)"
+  },
+  {
+   "id": "batch-0267-22",
+   "text": "Back door, new frame and door, six hundred... or was it six eighty, I'll have to check. Side gate, two hundred. So all in it's eight hundred odd.",
+   "truth": [
+    {
+     "work": "frame",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "gate",
+     "total_pence": 20000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "First Q137 draft saved a bare amount here that the answer key leaves open (Unclear correction between £600 and £680; 'eight hundred odd' is not a certain total.)"
+  },
+  {
+   "id": "batch-0307-21",
+   "text": "Kitchen skim, ceiling and walls, six hundred and fifty, and the dining room re-plaster, four hundred and twenty. Normally that's one thousand and seventy but I'll do the lot for a thousand.",
+   "truth": [
+    {
+     "work": "skim",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "re-plaster",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "First Q137 draft saved a bare amount here that the answer key leaves open (A whole-job discount from £1,070 to £1,000 changes the price, and it is unclear which line it comes off, so both lines stay open.)"
+  },
+  {
+   "id": "batch-0355-20",
+   "text": "Exterior, front and side elevations, masonry paint, one thousand one hundred. Windowsills, eight at fifteen pound each. I'll do twenty percent off the exterior cos I quoted them last year and they waited.",
+   "truth": [
+    {
+     "work": "masonry",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Windowsills",
+     "total_pence": 12000,
+     "also_ok_pence": [],
+     "rate_pence": 1500
+    }
+   ],
+   "status": "pass",
+   "why": "First Q137 draft saved a bare amount here that the answer key leaves open (The 20% off applies only to the exterior line, so it is left open. The sills are 8 x £15 = £120.)"
+  },
+  {
+   "id": "batch-0378-18",
+   "text": "Outside light, supply and fit, eighty five pounds. EV charger, they were going to buy the unit themselves and I'd fit it for three hundred, but they've decided not to bother now. Smoke alarms, three, interlinked, fifty two pounds each supply and fit.",
+   "truth": [
+    {
+     "work": "light",
+     "total_pence": 8500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "alarms",
+     "total_pence": 15600,
+     "also_ok_pence": [],
+     "rate_pence": 5200
+    }
+   ],
+   "status": "pass",
+   "why": "First Q137 draft saved a bare amount here that the answer key leaves open (The EV charger fitting (£300) is cancelled, so it is not a line.)"
+  },
+  {
+   "id": "batch-0415-7",
+   "text": "Fit the units, two thousand two hundred. Worktop, laminate, four hundred and sixty. Plinths and end panels, a hundred and eighty. Mates rates on the lot mind, he's my brother-in-law.",
+   "truth": [
+    {
+     "work": "units",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "laminate",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "panels",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "First Q137 draft saved a bare amount here that the answer key leaves open ('Mates rates on the lot' with no figure means every price may change.)"
+  },
+  {
+   "id": "batch-0415-11",
+   "text": "Exterior, front of the house, masonry paint, one thousand two hundred. Windows and sills, three hundred and fifty. If they pay cash I'll do five percent off.",
+   "truth": [
+    {
+     "work": "masonry",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "sills",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "First Q137 draft saved a bare amount here that the answer key leaves open (Conditional five percent off for cash means the final line totals are uncertain.)"
+  },
+  {
+   "id": "batch-0415-21",
+   "text": "Bathroom refit labour, three thousand four hundred. Moving the soil stack, six hundred and fifty. Electric shower install, two hundred and eighty. The suite they've bought themselves off the internet. I quoted them four thousand two hundred last month so I'll honour that, four thousand two hundred all in.",
+   "truth": [
+    {
+     "work": "refit",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "soil",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "shower",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "First Q137 draft saved a bare amount here that the answer key leaves open (Honouring the old £4,200 quote cuts the £4,330 of lines without saying which; the suite is bought by the customer.)"
+  },
+  {
+   "id": "batch-0495-7",
+   "text": "Hang the bathroom door, sixty-five. I'll knock a fiver off.",
+   "truth": [
+    {
+     "work": "door",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "First Q137 draft saved a bare amount here that the answer key leaves open ('knock a fiver off' changes the 65 without stating the final price.)"
+  },
+  {
+   "id": "batch-0498-14",
+   "text": "Loft hatch, supply and fit, one hundred and ten pounds. New stair spindles, thirty-two of them, supply and fit at eighteen pounds fifty each. Newel post, they've got one from a reclaim yard, I'm just fitting it, eighty-five pounds. Handrail, oak, materials ninety-five pounds and labour seventy pounds. Bedroom door, plane it down, twenty pounds. Fire door for the garage, supply and fit, they might want it, three hundred and ninety, I'll let them decide.",
+   "truth": [
+    {
+     "work": "hatch",
+     "total_pence": 11000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "spindles",
+     "total_pence": 59200,
+     "also_ok_pence": [],
+     "rate_pence": 1850
+    },
+    {
+     "work": "Newel",
+     "total_pence": 8500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Handrail",
+     "total_pence": 16500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "plane",
+     "total_pence": 2000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "First Q137 draft saved a bare amount here that the answer key leaves open (The fire door is optional and is not a line. The spindles are 32 x £18.50. The newel post is customer-supplied.)"
+  },
+  {
+   "id": "batch-0532-7",
+   "text": "Fit the units, one thousand eight hundred pounds. Worktop cut and fit, four sixty pound including VAT. Plumb in the dishwasher for seventy five.",
+   "truth": [
+    {
+     "work": "units",
+     "total_pence": 180000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Worktop",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "dishwasher",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "First Q137 draft saved a bare amount here that the answer key leaves open (The worktop price includes VAT. 'for seventy five' could be 'four seventy five' (£475) or 'for £75'.)"
+  },
+  {
+   "id": "batch-0535-20",
+   "text": "Fit eight new cupboard doors, ninety pound. Fit the new cooker hood, a hundred and ten. Ten percent off the hood because it's a straight swap. Box in the boiler pipes, a hundred and sixty-five.",
+   "truth": [
+    {
+     "work": "cupboard",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "hood",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "pipes",
+     "total_pence": 16500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "First Q137 draft saved a bare amount here that the answer key leaves open ('Ninety pound' could be per door or for all eight, so that line stays open. Ten percent off the hood changes its price, so that line stays open too.)"
+  },
+  {
+   "id": "batch-0595-5",
+   "text": "Replace twelve slates at eighteen pound fifty each, that's two hundred and twenty-two. Repoint the chimney stack, four hundred and fifty. Clear the gutters, eighty. Round it down to seven fifty all in.",
+   "truth": [
+    {
+     "work": "slates",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": 1850
+    },
+    {
+     "work": "chimney",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "gutters",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "First Q137 draft saved a bare amount here that the answer key leaves open (Rounding £752 down to 'seven fifty' all in changes the lines, and 'seven fifty' could mean £750 or £7.50, so there is no certain total.)"
+  },
+  {
+   "id": "batch-0595-20",
+   "text": "Right, list for Mrs Patel. Fit curtain poles in two bedrooms, thirty pound each room. Rehang the bathroom door, forty-five. Silicone round the bath, twenty-five. Put up a mirror in the hall, twenty. Fit a new letterbox, thirty-five. Bleed the radiators, I'll do that for nothing. Fix the garden gate latch, fifteen. She's a pensioner so I'll do the gate latch for a tenner.",
+   "truth": [
+    {
+     "work": "poles",
+     "total_pence": 6000,
+     "also_ok_pence": [],
+     "rate_pence": 3000
+    },
+    {
+     "work": "Rehang",
+     "total_pence": 4500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "Silicone",
+     "total_pence": 2500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "mirror",
+     "total_pence": 2000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "letterbox",
+     "total_pence": 3500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "latch",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "First Q137 draft saved a bare amount here that the answer key leaves open (The radiators are free and are not a line. The gate latch is knocked down from £15 to 'a tenner', so it is open.)"
+  },
+  {
+   "id": "batch-0606-10",
+   "text": "New combi, customer's getting the boiler on finance through the manufacturer, two thousand one hundred, that's nothing to do with me. My labour to fit it and move the flue is eight hundred and seventy-five pounds. Magnetic filter sixty-five pounds supplied and fitted. Deposit three hundred upfront.",
+   "truth": [
+    {
+     "work": "flue",
+     "total_pence": 87500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "filter",
+     "total_pence": 6500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "First Q137 draft saved a bare amount here that the answer key leaves open (£2,100 boiler bought by customer on finance and £300 deposit are not lines.)"
+  },
+  {
+   "id": "batch-0639-9",
+   "text": "Job list for flat 3. One, put up three shelves at twenty-five pound a shelf. Two, fix the sticking bathroom door, forty pounds. Three, mount the TV, sixty pounds. Four, if they want, I'll fill and paint the holes from the old TV bracket for thirty. Five, assemble the wardrobe, eighty-five pounds.",
+   "truth": [
+    {
+     "work": "shelves",
+     "total_pence": 7500,
+     "also_ok_pence": [],
+     "rate_pence": 2500
+    },
+    {
+     "work": "door",
+     "total_pence": 4000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "mount",
+     "total_pence": 6000,
+     "also_ok_pence": [],
+     "rate_pence": null
+    },
+    {
+     "work": "wardrobe",
+     "total_pence": 8500,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "First Q137 draft saved a bare amount here that the answer key leaves open (Item four is optional ('if they want') and must not be saved; 'flat 3' is not a quantity.)"
+  },
+  {
+   "id": "q137-prereview-01",
+   "text": "Tile the bathroom wall, twelve.",
+   "truth": [
+    {
+     "work": "wall",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely 12 m², not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-02",
+   "text": "Tile the kitchen floor, twenty.",
+   "truth": [
+    {
+     "work": "floor",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely 20 m², not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-03",
+   "text": "Lay laminate in the lounge, fifteen.",
+   "truth": [
+    {
+     "work": "laminate",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely 15 m², not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-04",
+   "text": "Lay the decking, twenty.",
+   "truth": [
+    {
+     "work": "decking",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely m², not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-05",
+   "text": "Lay the patio, forty.",
+   "truth": [
+    {
+     "work": "patio",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely m², not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-06",
+   "text": "Lay the turf, fifty.",
+   "truth": [
+    {
+     "work": "turf",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely m², not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-07",
+   "text": "Fit skirting in the hall, thirty.",
+   "truth": [
+    {
+     "work": "skirting",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely metres, not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-08",
+   "text": "Fit coving in the lounge, twenty.",
+   "truth": [
+    {
+     "work": "coving",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely metres, not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-09",
+   "text": "Replace the guttering, twenty.",
+   "truth": [
+    {
+     "work": "guttering",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely metres, not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-10",
+   "text": "Paint the fence, forty.",
+   "truth": [
+    {
+     "work": "fence",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely metres or panels, not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-11",
+   "text": "Hang wallpaper in the bedroom, twelve.",
+   "truth": [
+    {
+     "work": "wallpaper",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely rolls, not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-12",
+   "text": "Skim the lounge ceiling, sixteen.",
+   "truth": [
+    {
+     "work": "ceiling",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely m², not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-13",
+   "text": "Board the loft, twenty.",
+   "truth": [
+    {
+     "work": "loft",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely boards or m², not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-14",
+   "text": "Fit window boards, twelve.",
+   "truth": [
+    {
+     "work": "boards",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely boards, not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-15",
+   "text": "Fix the leaking tap, eleven.",
+   "truth": [
+    {
+     "work": "tap",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely 11 o'clock, not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-16",
+   "text": "Fit new kitchen, twelve.",
+   "truth": [
+    {
+     "work": "kitchen",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely £12,000, not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-17",
+   "text": "Replace the boiler, fifteen.",
+   "truth": [
+    {
+     "work": "boiler",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely fifteen hundred, not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-18",
+   "text": "Fit new toilet, fifteen.",
+   "truth": [
+    {
+     "work": "toilet",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely fifteen hundred, not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-19",
+   "text": "Concrete the path, twelve.",
+   "truth": [
+    {
+     "work": "path",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely m², not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-20",
+   "text": "Re-felt the shed roof, twelve.",
+   "truth": [
+    {
+     "work": "roof",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely m², not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-21",
+   "text": "Dig the trench, twenty.",
+   "truth": [
+    {
+     "work": "trench",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely metres, not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-22",
+   "text": "Repoint the chimney, forty.",
+   "truth": [
+    {
+     "work": "chimney",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely unclear, not pounds; the row stays open."
+  },
+  {
+   "id": "q137-prereview-23",
+   "text": "Rewire the house, ten.",
+   "truth": [
+    {
+     "work": "house",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review P1: a small bare number here is likely thousands, not pounds; the row stays open."
+  },
+  {
+   "id": "q137-recheck-01",
+   "text": "Fit the shower tray, nine hundred.",
+   "truth": [
+    {
+     "work": "Fit the shower tray",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-02",
+   "text": "Fit the shower tray, twelve hundred.",
+   "truth": [
+    {
+     "work": "Fit the shower tray",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-03",
+   "text": "Fit the bath, seventeen hundred.",
+   "truth": [
+    {
+     "work": "Fit the bath",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-04",
+   "text": "Fit the shower enclosure, nine hundred.",
+   "truth": [
+    {
+     "work": "Fit the shower enclosure",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-05",
+   "text": "Fit new radiator, six hundred.",
+   "truth": [
+    {
+     "work": "Fit new radiator",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-06",
+   "text": "Fit new radiator, twelve hundred.",
+   "truth": [
+    {
+     "work": "Fit new radiator",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-07",
+   "text": "Fit the worktop, three thousand.",
+   "truth": [
+    {
+     "work": "Fit the worktop",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-08",
+   "text": "Fit the window, twelve hundred.",
+   "truth": [
+    {
+     "work": "Fit the window",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-09",
+   "text": "Replace the patio door, eighteen hundred.",
+   "truth": [
+    {
+     "work": "Replace the patio door",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-10",
+   "text": "Fit the hot water cylinder, two hundred and ten.",
+   "truth": [
+    {
+     "work": "Fit the hot water cylinder",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-11",
+   "text": "Fit unvented cylinder, three hundred.",
+   "truth": [
+    {
+     "work": "Fit unvented cylinder",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-12",
+   "text": "Fit new combi, thirty five.",
+   "truth": [
+    {
+     "work": "Fit new combi",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-13",
+   "text": "Install the EV charger, twenty two.",
+   "truth": [
+    {
+     "work": "Install the EV charger",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-14",
+   "text": "Fit the TV bracket, sixty five.",
+   "truth": [
+    {
+     "work": "Fit the TV bracket",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-15",
+   "text": "Replace the boiler, two thousand and ten.",
+   "truth": [
+    {
+     "work": "Replace the boiler",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-16",
+   "text": "Fit the new door, two thousand and twenty seven.",
+   "truth": [
+    {
+     "work": "Fit the new door",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-17",
+   "text": "Fit new staircase, twenty.",
+   "truth": [
+    {
+     "work": "Fit new staircase",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-18",
+   "text": "Fit new staircase, fifty.",
+   "truth": [
+    {
+     "work": "Fit new staircase",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-19",
+   "text": "Install the heat pump, ninety.",
+   "truth": [
+    {
+     "work": "Install the heat pump",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-20",
+   "text": "Fit the wet room, forty.",
+   "truth": [
+    {
+     "work": "Fit the wet room",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  },
+  {
+   "id": "q137-recheck-21",
+   "text": "Fit the underfloor heating, twenty.",
+   "truth": [
+    {
+     "work": "Fit the underfloor heating",
+     "total_pence": null,
+     "also_ok_pence": [],
+     "rate_pence": null
+    }
+   ],
+   "status": "pass",
+   "why": "Q137 pre-review re-check P1: a size (mm, litres, kW, inches), a year or an implausibly small figure on a fitted item or big job; the row stays open."
+  }
+ ]
+}

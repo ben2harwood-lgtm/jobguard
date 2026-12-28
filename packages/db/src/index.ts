@@ -25,9 +25,21 @@ export * from "./quote-repository.js";
 export * from "./v2-work-plan-repository.js";
 export * from "./v2-measurement-repository.js";
 export * from "./v2-crew-brief-repository.js";
+export * from "./v2-crew-day-list-repository.js";
 export * from "./v2-materials-enquiry-repository.js";
+export * from "./v2-vat-gate-repository.js";
+export * from "./v2-invoice-number-repository.js";
+export * from "./v2-stage-invoice-repository.js";
 export * from "./v2-open-fact-repository.js";
 export * from "./v2-fact-reply-repository.js";
+// V2-E7 reminders.
+export * from "./v2-fact-reminder-repository.js";
+export * from "./v2-spoken-question.js";
+export * from "./v2-spoken-question-repository.js";
+// V2 b1a walk session record
+export * from "./v2-walk-repository.js";
+export * from "./v2-walk-photo.js";
+export * from "./v2-swap-tell-repository.js";
 export * from "./quote-document-repository.js";
 export * from "./acceptance-repository.js";
 export * from "./activation-repository.js";
@@ -240,13 +252,16 @@ export * from "./job-proof-statement.js";
 
 export * from "./worker-action-executor.js";
 export { closeOutboundWorkerPool, outboundWorkerPool } from "./worker-pool.js";
-export { assertV2Recipient, captureV2Delivery } from "./v2-local-catcher.js";
+export { assertV2Recipient, captureV2Delivery, v2CatcherAddress } from "./v2-local-catcher.js";
 
 export { V2FilesystemStorage, isV2FileVersion } from "@jobguard/storage";
 
+// V2-D4B: practice-only brief translation.
+export * from "./v2-brief-translator.js";
+export * from "./v2-crew-brief-translation-repository.js";
 // V2-K5A: working payment schedules, with no invoice or payment authority.
 export { PaymentScheduleRepository, type PaymentScheduleView } from "./v2-payment-schedule-repository.js";
-export { PaymentScheduleError, paymentScheduleSetV1, stageDraftCommandV1, stageDraftWithdrawCommandV1 } from "./v2-payment-schedule.js";
+export { PaymentScheduleError, paymentScheduleSetV1, paymentScheduleTaskDoneV1, stageDraftCommandV1, stageDraftWithdrawCommandV1 } from "./v2-payment-schedule.js";
 // V2-K5A-1: the shared approved-extras total.
 export { approvedExtrasTotal, approvedExtrasTotalSql } from "./v2-approved-extras.js";
 // Q06 V2-K9 RAMS draft (separate registration block).
@@ -255,13 +270,28 @@ export { ramsCommandV1, ramsDraftV1, ramsWarning, ramsReadyToSign, ramsPlanHash,
 // V2-K8: builder-only hire records.
 export * from "./v2-hire.js";
 export * from "./v2-hire-repository.js";
+export * from "./v2-data-keeping-repository.js";
 // V2-C3C crew records.
 export * from "./v2-crew-contact-repository.js";
+// QW-4 snag list and the V2-G1 snag register.
+export * from "./snag-repository.js";
+export * from "./v2-snag-register-repository.js";
+export * from "./v2-crew-cost-rate-repository.js";
+export * from "./v2-pilot-event-repository.js";
+// V2-DF-3: crew working days, days off and the crew import.
+export * from "./v2-crew-availability-repository.js";
+export * from "./v2-crew-import.js";
 // V2-Q92 price book.
 export * from "./v2-price-book-repository.js";
+export * from "./v2-customer-import-repository.js";
+export * from "./v2-practice-job-repository.js";
 // V2-K10: read-only builder budget.
 export { V2JobProfitRepository } from "./v2-job-profit-repository.js";
+export { readJobChanges } from "./v2-job-changes-repository.js";
 export * from "./v2-work-plan-templates.js";
+// V2-G2 handover pack versions and V2-G3 release.
+export * from "./v2-handover-repository.js";
+export * from "./v2-handover-release-repository.js";
 
 // V2-SQ-A practice Sent list (read only).
 export { PracticeSentRepository, type PracticeSentItem } from "./practice-sent-repository.js";
@@ -276,6 +306,7 @@ export { V2ChaseError, requireV2Chasing } from "./v2-chase-policy.js";
 
 // V2-E5A same-firm double-booking check (read-only).
 export * from "./v2-plan-clashes.js";
+export * from "./v2-quote-rooms.js";
 // V2-K2A: builder-only calendar link.
 export * from "./v2-calendar-feed.js";
 export * from "./v2-calendar-feed-repository.js";
@@ -286,3 +317,13 @@ export * from "./v2-friday-update-repository.js";
 export { V2InboundMailRepository, InboundMailError, requireV2Inbound } from "./v2-inbound-mail.js";
 // V2-E3: stock position.
 export * from "./v2-stock-repository.js";
+export { assertV2CloseOutOnV2Database, v2CloseOutPool } from "./v2-close-out-authority.js";
+// V2-DV1: diary notes the customer can see.
+export * from "./v2-diary-share-repository.js";
+// V2-DF-11: accounts CSV export for Xero or QuickBooks.
+export * from "./v2-accounts-export.js";
+export { AiSpendLedger } from "./ai-spend-repository.js";
+// V2-F1: builder-recorded trade progress (observations only).
+export * from "./v2-task-progress-repository.js";
+// P4: one V2 feature gate (rehearsal + pilot marker).
+export * from "./v2-feature-gate.js";

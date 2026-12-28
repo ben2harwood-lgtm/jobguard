@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-xm-9": {
+      "branches": ["claude/project-thread-2k8989-xm9"],
+      "note": "RED (AI capture) XM-9 from the 8 Dec 2026 cross-model stress test (Lane B): an amount said as an aside (a bundle offer 'both for £190', work already done or on the house, the weekday rate a double weekend price is worked from, a figure cut by an [inaudible] gap, a part 'included in the boiler price', an early-bird price that changes) is never saved as the price of the work; a supplier's item said as 'Screwfix toilet's £120' joins the XM-6 holds. Both readers open the row and ask; no figure is worked out. One shared hold module; the golden record binds it and rehashes the parser. SQ-ST-07 pinned cases that now pass flip to pass.",
+      "allow": [
+        "packages/ai/src/aside-price-holds.ts",
+        "packages/ai/src/supplier-price-holds.ts",
+        "packages/ai/src/capture-fixture-parser.ts",
+        "packages/ai/src/context-reader.ts",
+        "packages/ai/src/golden-run-record.ts",
+        "packages/ai/src/redteam/xm-9-aside-price.test.ts",
+        "packages/ai/src/redteam/sq-st/SQ-ST-07-cross-model.v1.json",
+        "docs/fixtures/ai/golden-run.v1.json"
+      ]
+    }
+  }
+}

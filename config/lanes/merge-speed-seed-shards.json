@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "merge-speed-seed-shards": {
+      "branches": [
+        "claude/project-thread-h9rz7l-seed-shards"
+      ],
+      "note": "T2, CI only. Merge-speed fix 2 (Ben 13 Dec 2026): the Q104B journey runs beside the seed suite on its own runner instead of after it (the 4-part seed split failed: the suite is one shared scenario). No product code, migration or test assertion changes.",
+      "test": "tools/ci-workflow.test.mjs",
+      "allow": [
+        ".github/workflows/ci.yml",
+        "tools/ci-workflow.test.mjs"
+      ]
+    }
+  }
+}

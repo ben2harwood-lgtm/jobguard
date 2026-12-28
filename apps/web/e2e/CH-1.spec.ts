@@ -30,5 +30,5 @@ test("CH-1 copy audit covers issued customer documents and stored projections",a
  for(const suffix of["quotes/activation","quotes/acceptance","final-account","customer-invoices"]){const r=await page.request.get(`/api/jobs/${jobId}/${suffix}`);expect(r.ok()).toBe(true);expect(await r.text()).not.toMatch(forbidden);}
  const acceptance=await(await page.request.get(`/api/jobs/${jobId}/quotes/acceptance`)).json();
  for(const path of[`/api/jobs/${jobId}/quotes/artifacts/${acceptance.activeAcceptance.documentId}`,`/api/jobs/${jobId}/customer-invoices/${invoiceId}`]){const r=await page.request.get(path);expect(r.ok()).toBe(true);expect((await r.body()).toString("utf8")).not.toMatch(forbidden);}
- await page.goto(`/jobs/${jobId}/value`);await expect(page.getByRole("heading",{name:"How JobGuard helps protect your money",exact:true})).toBeVisible();expect(await page.locator("body").innerText()).not.toMatch(forbidden);
+ await page.goto(`/jobs/${jobId}/value`);await expect(page.getByRole("heading",{name:"How Complete Works helps protect your money",exact:true})).toBeVisible();expect(await page.locator("body").innerText()).not.toMatch(forbidden);
 });

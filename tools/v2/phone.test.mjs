@@ -29,7 +29,7 @@ before(async () => {
     const page = await context.newPage();
     const seen = watch(page);
     await page.goto(`${origin}/sign-in`, { waitUntil: "domcontentloaded" });
-    await expect(page.getByRole("heading", { name: "Sign in to JobGuard" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sign in to Complete Works" })).toBeVisible();
     await page.getByLabel("Fictional email address").fill("builder@jobguard-v2.invalid");
     await page.getByLabel("What do you want to do?").selectOption("signin");
     await page.getByRole("button", { name: "Request code" }).click();

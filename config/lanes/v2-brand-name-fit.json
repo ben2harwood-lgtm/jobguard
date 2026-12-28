@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-brand-name-fit": {
+      "note": "Sonnet, routine: the product name fits the designed side menu at desktop widths. Styles only.",
+      "branches": ["claude/project-thread-x5sk4c-brandname"],
+      "allow": ["apps/web/app/(designed)/design-fit.css"]
+    }
+  }
+}

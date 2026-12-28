@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw40c-job-checks": {
+      "branches": [
+        "claude/project-thread-qd5g8m-cw40c"
+      ],
+      "note": "CW-40c: the designed layout chooses V2's close-out read per request. In a production build Today and To check were static, so the build's environment (no JOBGUARD_LOCAL_V2) was baked in and the job checks asked main's lock read, which refuses a V2 job with a final account: \"Some job checks could not be loaded\" on healthy jobs.",
+      "test": "apps/web/app/(designed)/layout.test.tsx",
+      "allow": [
+        "apps/web/app/(designed)/layout.test.tsx",
+        "apps/web/app/(designed)/layout.tsx"
+      ]
+    }
+  }
+}

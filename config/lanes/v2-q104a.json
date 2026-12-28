@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-q104a": {
+      "branches": [
+        "claude/project-thread-trp08u-q104a"
+      ],
+      "note": "Q104A quote-to-paid seed proof, test only: typed quote, customer link acceptance, work plan, live, K5B-1 deposit draft. Issue and Paid are named blockers (K5B-2, G6 final-account binding).",
+      "allow": [
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

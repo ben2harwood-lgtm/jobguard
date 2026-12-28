@@ -1,0 +1,6 @@
+{
+  "migration": "2273_v2_deployment.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

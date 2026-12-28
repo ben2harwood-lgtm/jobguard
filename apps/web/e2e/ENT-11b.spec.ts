@@ -365,7 +365,7 @@ for (const width of [360, 1280]) test(`ENT-11b full Northside through billing, s
     await summary.click(); await expect(summary.locator("..")).toContainText(line.extraId);
   }
   // ENT-9: a matched billed extra is not a missing-extra advisory. All reads use real HTTP.
-  const advisory = page.getByRole("listitem").filter({ hasText: "Possible billed variation without a JobGuard extra" });
+  const advisory = page.getByRole("listitem").filter({ hasText: "Possible billed variation without a Complete Works extra" });
   await expect(page.getByRole("heading", { name: "Advisory signals", exact: true })).toBeVisible();
   await expect(advisory).toHaveCount(0);
   // Include amounts in every summary, group and source drill-down, even closed details.

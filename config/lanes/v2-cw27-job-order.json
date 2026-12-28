@@ -1,0 +1,26 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw27-job-order": {
+      "branches": [
+        "claude/cw27-job-order-4lzypu"
+      ],
+      "note": "CW-27 with CW-40a (plan to 10, Ben 18 Dec 'full vision'): More lists every website feature once, under the five job stages Quote, Plan, Run, Change, Close, each opening its screen or the chosen job's section. Commercial builders no longer see the Enterprise, practice-only or Plans views; 'Start a new job' on a locked job opens the new quote. Links and display only; no API or data change.",
+      "allow": [
+        "apps/web/app/(designed)/more/page.tsx",
+        "apps/web/app/(designed)/more/feature-menu.ts",
+        "apps/web/app/(designed)/more/feature-menu-screen.tsx",
+        "apps/web/app/(designed)/more/feature-menu.module.css",
+        "apps/web/app/(designed)/more/feature-menu.test.tsx",
+        "apps/web/app/(designed)/home-screens.tsx",
+        "apps/web/app/(designed)/prices/page.test.tsx",
+        "apps/web/app/ui/v2-job-profit.tsx",
+        "apps/web/app/ui/job-work-state.tsx",
+        "tools/v2/feature-menu.browser.test.mjs",
+        "apps/web/app/ui/workspace-lifecycle.ts",
+        "apps/web/app/ui/workspace-lifecycle.test.ts",
+        "apps/web/app/ui/workspace-shell.tsx"
+      ]
+    }
+  }
+}

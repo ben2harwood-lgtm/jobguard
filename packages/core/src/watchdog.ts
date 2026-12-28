@@ -96,6 +96,8 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "command:WorkState.link": "pre_live_allowed",
   // SV-7A: new diary notes and customer messages are live-only source intake.
   "/api/jobs/[id]/diary": "watchdog_live_only",
+  // V2-DV1: marking a diary note for the Friday update is not site work.
+  "/api/jobs/[id]/friday-update/diary": "pre_live_allowed",
   "nest:/jobs/:id/diary": "watchdog_live_only",
   "command:JobSource.diary": "watchdog_live_only",
   "/api/jobs/[id]/customer-messages": "watchdog_live_only",
@@ -168,10 +170,26 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "/api/jobs/[id]/practice-facts": "pre_live_allowed",
   // V2 practice replies to open questions: no money, scope, order or send; usable before the job goes live.
   "/api/jobs/[id]/fact-replies": "pre_live_allowed",
+  // V2-E7 practice reminders for those replies: local catcher only, no money, scope, order or send.
+  "/api/jobs/[id]/fact-reminders": "pre_live_allowed",
+  // V2-DF-7: spoken-quote questions offered as open facts; only the builder's confirm makes one, and nothing is sent.
+  "/api/jobs/[id]/spoken-questions": "pre_live_allowed",
+  // V2-DF-12: the deed answer and erasing saved spoken words once the keep period is over; no money, scope or send.
+  "/api/jobs/[id]/data-keeping": "pre_live_allowed",
   "/api/jobs/[id]/prevention-checks/[action]": "pre_live_allowed",
   // Practice forecasts are operational inputs, available before the job goes live.
   "/api/jobs/[id]/exposure-schedule": "pre_live_allowed",
   "/api/jobs/[id]/proof": "watchdog_live_only",
+  // QW-4: the snag list is new site work on a live job; reads stay unclassified like the diary.
+  "/api/jobs/[id]/snags": "watchdog_live_only",
+  "/api/jobs/[id]/snags/[snagId]/events": "watchdog_live_only",
+  "/api/jobs/[id]/snags/[snagId]/photos": "watchdog_live_only",
+  // V2-G1: owner, the person on each event and the agreed mark; events are site work, as main's are.
+  "/api/jobs/[id]/snag-register": "watchdog_live_only",
+  // V2-G2: saving a handover pack version reads records; it is not site work.
+  "/api/jobs/[id]/handover": "pre_live_allowed",
+  // V2-G3: releasing a saved handover version by link reads records; it is not site work.
+  "/api/jobs/[id]/handover/releases": "pre_live_allowed",
   "/api/jobs/[id]/purchase-orders/merchant-order": "watchdog_live_only",
   "/api/jobs/[id]/purchase-orders/placement": "watchdog_live_only",
   "/api/jobs/[id]/purchase-orders/revisions": "watchdog_live_only",
@@ -212,6 +230,8 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "/api/jobs/[id]/things-to-check/[action]": "watchdog_live_only",
   "/api/jobs/[id]/variations": "post_live_billing",
   "/api/jobs/capture": "pre_live_allowed",
+  // WALK-PHOTO: the walk photo bytes are stored on a draft job before the quote, like capture; nothing here is a watchdog input.
+  "PUT /api/jobs/[id]/walk-photos/[photoId]": "pre_live_allowed",
   // ENT-2: the work-order import creates each job, binds its parties and enters live in one transaction; tenant administration and SoR imports are outside this registry.
   "/api/contractor/work-order-imports": "pre_live_allowed",
   "/api/contractor/work-order-imports/connector-promotions": "pre_live_allowed",
@@ -316,6 +336,10 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "command:rate.suggestion_accept": "pre_live_allowed",
   "/api/jobs/[id]/rate-suggestions": "pre_live_allowed",
   "/api/jobs/[id]/final-account/lock": "post_live_billing",
+  // Q74 V2-G6A: V2's close-out reaches main's same final-account, lock, Final Check and invoice methods.
+  "/api/jobs/[id]/close-out/account": "post_live_billing",
+  // Q149 V2-K5B-2: a stage or deposit VAT invoice, its receipts and reversals: billing, never a watchdog input.
+  "/api/jobs/[id]/stage-invoices": "post_live_billing",
   "nest:/jobs/:id/final-account/lock": "post_live_billing",
   "/api/jobs/[id]/final-account/dispositions": "post_live_billing",
   "nest:/jobs/:id/final-account/dispositions": "post_live_billing",

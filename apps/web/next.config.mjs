@@ -13,7 +13,8 @@ const nextConfig = {
   // the flag is absent, so the browser makes no extra request.
   ...(process.env.JOBGUARD_LOCAL_V2 === "1" ? { env: { NEXT_PUBLIC_JOBGUARD_V2_QUOTE_PROMPTS: "1", NEXT_PUBLIC_JOBGUARD_V2_PROFIT: "1" } } : {}),
   ...(localV2Api ? {
-    allowedDevOrigins: [new URL(process.env.AUTH_ALLOWED_ORIGIN).hostname],
+    // next dev only. The pilot image builds with JOBGUARD_LOCAL_V2=1 but no AUTH_ALLOWED_ORIGIN (PH-1).
+    allowedDevOrigins: process.env.AUTH_ALLOWED_ORIGIN ? [new URL(process.env.AUTH_ALLOWED_ORIGIN).hostname] : [],
     async rewrites() {
       // Existing Next API routes still handle sign-in and the web workflow.
       return { fallback: [{ source: "/api/v2-backend/:path*", destination: "http://127.0.0.1:3401/:path*" }] };

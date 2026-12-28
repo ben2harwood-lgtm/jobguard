@@ -50,18 +50,8 @@ END $$;
 REVOKE ALL ON app.v2_inbound_attachment FROM PUBLIC;
 GRANT SELECT, INSERT ON app.v2_inbound_attachment TO jobguard_runtime;
 REVOKE UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON app.v2_inbound_attachment FROM jobguard_runtime;
--- FL (K6B): a forwarded file becomes a supplier document, its first version, an empty proposal and the builder's
--- typed figures. Those five job-bound tables were waiting in FL-5; they take 2047's direct job join here, so a
--- second practice firm sharing the tenant can't read another firm's supplier documents. FL-5 keeps the rest.
-DO $$ DECLARE relation regclass; BEGIN
- FOREACH relation IN ARRAY ARRAY['app.supplier_document','app.supplier_document_version','app.supplier_document_intake',
-   'app.supplier_fact_proposal','app.supplier_fact_revision']::regclass[] LOOP
-  IF NOT EXISTS (SELECT FROM pg_policy WHERE polrelid = relation AND polname = 'v2_practice_firm') THEN
-   EXECUTE format('CREATE POLICY v2_practice_firm ON %s AS RESTRICTIVE FOR ALL TO jobguard_runtime
-     USING (EXISTS (SELECT FROM app.job j WHERE (j.tenant_id,j.id)=(%s.tenant_id,%s.job_id)))', relation, relation, relation);
-  END IF;
- END LOOP;
-END $$;
+-- FL: the five supplier document and fact tables a forwarded file is filed into are firm-locked by 2356 (SUP-LOCK,
+-- carried over from this piece onto the main branch), so this migration no longer defines that policy.
 -- Q124: a forwarded file's figures count once the builder has typed them. Main has no held-to-ready rule
 -- (supplier_document is append-only for runtime), so when main's confirm records a manual_transcription revision
 -- for a forwarded file still held for typing, an owner-run trigger moves that one document to ready in the

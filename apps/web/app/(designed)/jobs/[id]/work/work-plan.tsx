@@ -3,11 +3,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Card, Empty, Note, Tag, shortDate } from "../../../designed-ui";
 import { JOB_SAVED_EVENT } from "../../../../ui/job-page-fetch";
-import { CrewAddForm, CrewProvider, useCrewContacts } from "../../../crew/crew-contacts";
-import { PlanClashWarning } from "./plan-clash-warning";
+import { CrewAddForm, CrewProvider, awayOn, useCrewContacts } from "../../../crew/crew-contacts";
+import { PlanClashWarning, awayFor, clashesFor, uncheckedFor, usePlanClashes } from "./plan-clash-warning";
 
 // Sent after a task edit is saved, so other cards on the Work tab (the crew briefs) reread the plan.
 export const PLAN_SAVED_EVENT = "v2-plan-saved";
+
+/** CW-06: a task's time in plain words ("4 hours", "Half a day"), never a count of minutes over an hour. */
+export function taskTime(minutes: number): string {
+  if (minutes === 240) return "Half a day";
+  if (minutes === 480) return "A day";
+  const hours = Math.floor(minutes / 60), rest = minutes % 60;
+  const hourText = hours === 1 ? "1 hour" : `${hours} hours`;
+  if (!hours) return `${minutes} min`;
+  return rest ? `${hourText} ${rest} min` : hourText;
+}
 
 // The work-plan route's JSON, as this card reads it. Client code keeps server packages out.
 type Task = {
@@ -16,6 +26,8 @@ type Task = {
 };
 type PlanView = {
   state: "draft" | "accepted" | "live"; tasks: Task[]; quoteRevisionId: string; version: number;
+  // CW-06: the quote line (or approved extra) each task is for, by scope item.
+  lines?: Record<string, string>;
   changes: { added: Task[]; changed: { before: Task; after: Task }[]; removed: Task[] };
   acceptanceCancelled: boolean;
   unplanned: { scopeItemId: string; title: string; key: string }[];
@@ -41,12 +53,17 @@ export function notPlannedReason(item: Pick<NotPlannedExtra, "reason" | "plannin
 type TaskChanges = Partial<Pick<Task, "position" | "durationMinutes" | "trade" | "scheduledDate" | "assignee" | "assigneeRef">>;
 type EditableTask = Pick<Task, "title" | "key" | "scopeItemId"> &
   Partial<Pick<Task, "trade" | "position" | "durationMinutes" | "scheduledDate" | "assignee" | "assigneeRef">>;
-type Problem = { message: string; reload?: boolean };
+// `read` marks a failed plan read, which the next good read clears; a save's problem stays until the user acts.
+type Problem = { message: string; reload?: boolean; read?: true };
 // V2-C9: the read never makes the plan; until "Make the plan" is pressed it answers planMade: false.
 type PlanRead = PlanView | { planMade: false };
 const made = (view: PlanRead): view is PlanView => !("planMade" in view) || view.planMade !== false;
 
-class PlanRequestError extends Error {}
+class PlanRequestError extends Error {
+  constructor(code: string, readonly status: number) { super(code); }
+}
+// A refusal (signed out, another firm, no such job) is not a passing outage: the card must not keep showing the plan.
+const refused = (error: unknown) => error instanceof PlanRequestError && error.status < 500;
 
 async function requestPlan<T>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(path, {
@@ -56,7 +73,7 @@ async function requestPlan<T>(path: string, body?: unknown): Promise<T> {
     }),
   });
   const data = await response.json();
-  if (!response.ok) throw new PlanRequestError(data.code);
+  if (!response.ok) throw new PlanRequestError(data.code, response.status);
   return data;
 }
 
@@ -79,8 +96,9 @@ export function editFields(fields: FormData, task: EditableTask): TaskChanges {
 }
 
 // The firm's crew, read once and shared with "Your crew", so someone added here is offered at once.
-export function CrewPicker({ assigneeRef, disabled }: { assigneeRef?: string | null | undefined; disabled: boolean }) {
-  const { crew, failed, complete, reload } = useCrewContacts();
+export function CrewPicker({ assigneeRef, disabled, day = "" }: { assigneeRef?: string | null | undefined; disabled: boolean;
+  day?: string }) {
+  const { crew, availability, failed, complete, reload } = useCrewContacts();
   const [selected, setSelected] = useState(assigneeRef ?? "");
   const [adding, setAdding] = useState(false);
   // An assigned crew member is shown even while the list loads or has failed (pre-review P2), never "No crew member".
@@ -96,12 +114,20 @@ export function CrewPicker({ assigneeRef, disabled }: { assigneeRef?: string | n
     {/* Desktop Codex P2 (04c7fa275): a disabled select is left out of the form, so someone added here while the
         list is still loading (or failed) is carried by a hidden field instead, and the task save includes them. */}
     {!disabled && !complete && selected !== (assigneeRef ?? "") && <input type="hidden" name="assigneeRef" value={selected}/>}
+    {/* DF-3: a warning only, while picking; the task still saves. */}
+    <CrewAwayNote away={selected ? awayOn(availability?.find(row => row.crewId === selected), day) : null}/>
     {failed && <p role="status">Your crew could not load. The task keeps its crew member.{" "}
       <button type="button" className="btn small" onClick={reload}>Try again</button></p>}
     {adding
       ? <CrewAddForm onSaved={contact => { setSelected(contact.crewId); setAdding(false); }} onCancel={() => setAdding(false)}/>
       : <div className="form-actions"><button type="button" className="btn small" disabled={disabled} onClick={() => setAdding(true)}>Add someone</button></div>}
   </div>;
+}
+
+function CrewAwayNote({ away }: { away: "day_off" | "not_working_day" | null }) {
+  if (!away) return null;
+  return <p role="note" data-testid="crew-away-note">{away === "day_off" ? "They have that day off." :
+    "That isn't one of their working days."} You can still give them the task.</p>;
 }
 
 // The crew member's name on a task, from the shared crew list.
@@ -124,6 +150,7 @@ function TaskForm({ task, positions, busy, save, cancel }: {
   task: EditableTask; positions: number; busy: boolean;
   save: (changes: TaskChanges) => void; cancel: () => void;
 }) {
+  const [day, setDay] = useState(task.scheduledDate ?? "");
   return <form className="form" onSubmit={event => { event.preventDefault(); save(editFields(new FormData(event.currentTarget), task)); }}>
     <fieldset disabled={busy} className="field-pair" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       <label>Trade<input name="trade" defaultValue={task.trade} maxLength={100} required/></label>
@@ -131,11 +158,11 @@ function TaskForm({ task, positions, busy, save, cancel }: {
         {Array.from({ length: positions }, (_, i) => <option key={i}>{i + 1}</option>)}
       </select></label>
       <label>Duration (minutes)<input name="duration" type="number" min={1} max={2147483647} defaultValue={task.durationMinutes} required/></label>
-      <label>Day<input name="day" type="date" defaultValue={task.scheduledDate ?? ""}/></label>
+      <label>Day<input name="day" type="date" defaultValue={task.scheduledDate ?? ""} onChange={event => setDay(event.currentTarget.value)}/></label>
       <label>Assignee<input name="assignee" defaultValue={task.assignee ?? ""} maxLength={100}
         placeholder={task.assigneeRef ? "Crew member assigned" : undefined}/></label>
     </fieldset>
-    <CrewPicker assigneeRef={task.assigneeRef} disabled={busy}/>
+    <CrewPicker assigneeRef={task.assigneeRef} disabled={busy} day={day}/>
     <div className="form-actions">
       <button type="button" className="btn" onClick={cancel} disabled={busy}>Cancel</button>
       <button className="btn primary" disabled={busy}>{busy ? "Saving…" : "Save task"}</button>
@@ -144,6 +171,35 @@ function TaskForm({ task, positions, busy, save, cancel }: {
 }
 
 const taskId = ({ scopeItemId, key }: EditableTask) => `${scopeItemId}/${key}`;
+
+/** CW-23: the first weekday after today, as YYYY-MM-DD in London, the "Start on" day a suggestion offers first. */
+export function nextWeekday(now: Date = new Date()): string {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  const day = new Date(`${today}T12:00:00Z`);
+  do day.setUTCDate(day.getUTCDate() + 1); while (day.getUTCDay() === 0 || day.getUTCDay() === 6);
+  return day.toISOString().slice(0, 10);
+}
+
+/** CW-23: what the builder sees after "Suggest days". Says when bank holidays could not be checked for every day. */
+export function suggestedNotice(count: number, holidays: { checked: boolean; through: string | null } = { checked: true, through: null }): string {
+  if (!count) return "Every task already has a day. Nothing was changed.";
+  const unchecked = holidays.checked ? ""
+    : holidays.through ? ` Bank holidays are only known up to ${shortDate(holidays.through)}, so check any day after that.`
+    : " Bank holidays could not be checked, so check the days. Change any that fall on a bank holiday.";
+  return `${count === 1 ? "1 task has" : `${count} tasks have`} a suggested day. Change any day with Edit task. Nothing was sent.${unchecked}`;
+}
+
+// CW-23: "Suggest days" fills each task with no day from its time and order, starting on the day the builder picks.
+function SuggestDays({ busy, suggest }: { busy: boolean; suggest: (startDate: string) => void }) {
+  const [start, setStart] = useState(nextWeekday);
+  return <form className="card-body form" data-testid="suggest-days" onSubmit={event => { event.preventDefault(); if (start) suggest(start); }}>
+    <p>Some tasks have no day yet. Pick when work can start and we'll fill in the days from each task's time, Monday to Friday, skipping the bank holidays we know.</p>
+    <fieldset disabled={busy} className="field-pair" style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+      <label>Start on<input name="start" type="date" required value={start} onChange={event => setStart(event.currentTarget.value)}/></label>
+    </fieldset>
+    <div className="form-actions"><button className="btn" style={{ minHeight: 48 }} disabled={busy || !start}>{busy ? "Suggesting…" : "Suggest days"}</button></div>
+  </form>;
+}
 const stages = { draft: "Draft plan", accepted: "Accepted plan", live: "Live plan" };
 
 export function WorkPlan({ jobId }: { jobId: string }) {
@@ -156,6 +212,9 @@ export function WorkPlan({ jobId }: { jobId: string }) {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [unmade, setUnmade] = useState(false);
+  // E5A: a failed re-read on return keeps the card (and any open task form) as it was, marked out of date.
+  const [outOfDate, setOutOfDate] = useState(false);
+  const loaded = useRef(false);
   const inFlight = useRef(false);
   const editReplay = useRef<{ payload: string; commandId: string }>(null);
   const activationId = useRef<string>(null);
@@ -163,6 +222,9 @@ export function WorkPlan({ jobId }: { jobId: string }) {
   // Each read takes a number; only the newest read may replace the card.
   const reads = useRef(0);
   const show = useCallback((view: PlanRead) => {
+    loaded.current = true;
+    setOutOfDate(false);
+    setProblem(current => current?.read ? null : current);
     setUnmade(!made(view));
     setPlan(made(view) ? view : null);
   }, []);
@@ -171,28 +233,38 @@ export function WorkPlan({ jobId }: { jobId: string }) {
     const view = await requestPlan<PlanRead>(path);
     return { view, current: read === reads.current };
   }, [path]);
-  const refresh = useCallback(() => {
+  // Resolves false only when this read failed and no newer read has started.
+  const refresh = useCallback((onReturn = false) => {
     const read = reads.current + 1;
-    readPlan().then(({ view, current }) => {
+    return readPlan().then(({ view, current }) => {
       if (current) show(view);
+      return true;
     }).catch(error => {
-      if (read !== reads.current) return;
-      if (error instanceof PlanRequestError && error.message === "QUOTE_REVISION_NOT_FOUND") { setUnmade(false); setPlan(null); }
-      else setProblem({ message: "The plan could not open. Your job is unchanged.", reload: true });
+      if (read !== reads.current) return true;
+      if (error instanceof PlanRequestError && error.message === "QUOTE_REVISION_NOT_FOUND") { loaded.current = true; setUnmade(false); setPlan(null); return true; }
+      // E5A: an outage on return keeps the card and any open form; a refusal clears them.
+      if (onReturn && loaded.current && !refused(error)) setOutOfDate(true);
+      else {
+        if (refused(error)) { loaded.current = false; setEditing(null); setPlan(undefined); setOutOfDate(false); }
+        setProblem({ message: "The plan could not open. Your job is unchanged. Reload the page to try again.", reload: true, read: true });
+      }
+      return false;
     });
-  }, [readPlan]);
+  }, [readPlan, show]);
 
   useEffect(() => {
-    refresh();
+    void refresh();
     return () => { reads.current++; };
   }, [refresh]);
+  const refreshOnReturn = useCallback(() => refresh(true), [refresh]);
+  const clashView = usePlanClashes(jobId, plan, refreshOnReturn); // E5A: one clash read per plan read
 
   // Quote saves and lifecycle changes in the workspace below change the plan's source.
   useEffect(() => {
     const changed = (event: Event) => {
       const detail: unknown = (event as CustomEvent).detail;
       const id = typeof detail === "string" ? detail : (detail as { jobId?: unknown } | null)?.jobId;
-      if (id === jobId) refresh();
+      if (id === jobId) void refresh();
     };
     const names = [JOB_SAVED_EVENT, "job-lifecycle-changed"];
     names.forEach(name => window.addEventListener(name, changed));
@@ -228,7 +300,7 @@ export function WorkPlan({ jobId }: { jobId: string }) {
         const { view, current } = await readPlan();
         if (current) show(view);
       } catch {
-        setProblem({ message: "The task was saved, but the updated plan could not open.", reload: true });
+        setProblem({ message: "The task was saved, but the updated plan could not open. Reload the page to see it.", reload: true, read: true });
       }
     } catch (error) {
       const stale = error instanceof PlanRequestError && error.message === "WORK_PLAN_VERSION_CONFLICT";
@@ -283,6 +355,33 @@ export function WorkPlan({ jobId }: { jobId: string }) {
     }
   }
 
+  async function suggestDays(startDate: string) {
+    if (!plan || inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setProblem(null);
+    setNotice("");
+    try {
+      const { suggested, bankHolidaysChecked, bankHolidaysCheckedThrough, plan: view } = await requestPlan<{ suggested: number;
+        bankHolidaysChecked: boolean; bankHolidaysCheckedThrough: string | null; plan: PlanView }>(`${path}/suggest-days`, {
+        version: "work-plan-suggest-days.v1", quoteRevisionId: plan.quoteRevisionId, expectedVersion: plan.version, startDate,
+      });
+      reads.current++;
+      show(view);
+      setNotice(suggestedNotice(suggested, { checked: bankHolidaysChecked, through: bankHolidaysCheckedThrough }));
+      if (suggested) window.dispatchEvent(new CustomEvent(PLAN_SAVED_EVENT, { detail: { jobId } }));
+    } catch (error) {
+      const stale = error instanceof PlanRequestError && error.message === "WORK_PLAN_VERSION_CONFLICT";
+      const invalid = error instanceof PlanRequestError && error.message === "WORK_PLAN_INVALID_EDIT";
+      setProblem(stale ? { message: "The plan changed since you opened it. No days were saved.", reload: true }
+        : invalid ? { message: "Pick a start day from today up to three years ahead." }
+        : { message: "The days could not be saved. Your plan is unchanged. Try again." });
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
   function taskEditor(task: EditableTask) {
     const existing = task.position !== undefined;
     const action = existing ? "Edit task" : "Plan task";
@@ -300,6 +399,7 @@ export function WorkPlan({ jobId }: { jobId: string }) {
       {problem.reload && <div className="form-actions"><button type="button" className="btn small" onClick={reload}>Reload plan</button></div>}
     </Note></div>}
     {notice && <p className="card-body" role="status">{notice}</p>}
+    {outOfDate && <p className="card-body" role="status">The plan could not be refreshed and may be out of date. Reload the page to see the latest.</p>}
     {plan === undefined && !problem && <p className="card-body" role="status">Loading plan…</p>}
     {plan && <div className="card-body form">
       <div role="status"><Note><strong>{stages[plan.state]}</strong>{plan.acceptanceCancelled && " · Acceptance cancelled"}</Note></div>
@@ -307,6 +407,8 @@ export function WorkPlan({ jobId }: { jobId: string }) {
         <div className="form-actions"><button type="button" className="btn primary" disabled={busy || problem?.reload || editing !== null}
           onClick={() => void switchLive()}>Switch live</button></div>}
     </div>}
+    {plan && plan.tasks.some(task => !task.scheduledDate) && editing === null && !problem?.reload &&
+      <SuggestDays busy={busy} suggest={startDate => void suggestDays(startDate)}/>}
     {(plan === null || (plan && !plan.tasks.length && !plan.unplanned.length && !plan.extrasNotPlanned?.length)) &&
       <Empty title="No planned tasks yet" text={unmade ? "Make the plan from this quote's scope." : "Start with the scope from a quote revision."}/>}
     {unmade && plan === null && <div className="card-body form-actions">
@@ -317,13 +419,14 @@ export function WorkPlan({ jobId }: { jobId: string }) {
         plan.changes.changed.some(row => taskId(row.after) === taskId(task));
       return <article className="card-body" key={taskId(task)}>
         <h3>{task.position}. {task.title}</h3>
-        <p>{task.trade} · {task.durationMinutes} min{plan.templateKey === "trades.v1" ? " (Typical time, change to suit)" : ""} · {shortDate(task.scheduledDate ?? "") || "Day to set"}{task.assignee ? ` · ${task.assignee}` : task.assigneeRef ? <> · <CrewName crewId={task.assigneeRef}/></> : ""}</p>
+        {plan.lines?.[task.scopeItemId] && <p data-testid="task-line">For: {plan.lines[task.scopeItemId]}</p>}
+        <p>{task.trade} · {taskTime(task.durationMinutes)}{plan.templateKey === "trades.v1" ? " (Typical time, change to suit)" : ""} · {shortDate(task.scheduledDate ?? "") || "Day to set"}{task.assignee ? ` · ${task.assignee}` : task.assigneeRef ? <> · <CrewName crewId={task.assigneeRef}/></> : ""}</p>
         <div className="job-caption">
           <Tag tone={task.scheduledDate ? "green" : "amber"}>{task.scheduledDate ? "Scheduled" : "Planned"}</Tag>
           {changed && <Tag tone="amber">Changed since last quote revision</Tag>}
           {task.needsReview && <Tag tone="amber">Review previous edits</Tag>}
         </div>
-        <PlanClashWarning jobId={jobId} task={task} version={plan.version}/>{/* E5A mount: warning only */}
+        <PlanClashWarning clashes={clashesFor(clashView, task)} away={awayFor(clashView, task)} unchecked={uncheckedFor(clashView, task)}/>{/* E5A mount: warning only; DF-3 adds away */}
         {taskEditor(task)}
       </article>;
     })}

@@ -5,6 +5,7 @@ import { variationWorkspaceResponseV1 } from "../../api/src/variation/contracts"
 import { finalAccountResponseV1 } from "../../api/src/final-account.contracts";
 import { practiceInvoiceResponseV1 } from "../../api/src/customer-invoice.contracts";
 import { derivePracticeNextStep } from "../app/ui/practice-next-step";
+import { openLineMore } from "./helpers/line-more";
 
 // These selections mirror the existing proof/lock/reveal screen read contracts.
 // They validate actual authenticated responses, never supply server facts.
@@ -59,12 +60,13 @@ test("walk 2 saved facts select the no-extra account and paid end states", async
   await click("Save customer and site");
   await expect(page.getByTestId("party-customer")).toHaveText("Practice Customer");
   for (const name of ["Protect room", "Prepare walls", "Paint walls", "Finish trim", "Clean site"]) await click(`Accept ${name}`);
+  await openLineMore(page, "Replace shelves");
   await click("Dismiss Replace shelves");
   await page.getByLabel("Dismissal reason Replace shelves").fill("Not in this fictional job");
   await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes fictional waste");
   await click("Confirm scope"); await click("Price the work");
   await expect(page.locator(".quote-editor")).toHaveAttribute("data-quote-ready", "true");
-  await expect(page.getByTestId("quote-net")).toHaveText("GBP 900.00");
+  await expect(page.getByTestId("quote-net")).toHaveText("£900.00");
   await click("Save draft revision"); await expect(page.getByTestId("quote-revision")).toHaveText("1");
   await click("Preview this quote"); await click("Simulate sending this quote");
   await expect(page.getByTestId("quote-delivery")).toHaveText(/^(Queued — not sent|Simulated delivery — nothing sent)$/u);
@@ -95,7 +97,7 @@ test("walk 2 saved facts select the no-extra account and paid end states", async
   await expect(panel.getByTestId("lock-state")).toHaveText("Final account completed");
   const checkPanel = page.getByTestId("final-check-reveal");
   const readCheck = async () => {
-    await click("Load the saved final check"); await expect(checkPanel).toHaveAttribute("aria-busy", "false");
+    await click("Check again"); await expect(checkPanel).toHaveAttribute("aria-busy", "false");
     return read("/final-check", checkView);
   };
   const initialCheck = await readCheck();
@@ -105,7 +107,7 @@ test("walk 2 saved facts select the no-extra account and paid end states", async
     await expect.poll(async () => (await readCheck()).state, { timeout: 180_000, intervals: [3000] }).not.toBe("pending");
   }
   expect((await readCheck()).state).toBe("completed");
-  await expect(page.getByTestId("final-check-status")).toHaveText("JobGuard's final check didn't spot anything missing from your bill. It looks for prices and agreed extras in your notes and messages and can miss other wording, so read them through before you send the bill.");
+  await expect(page.getByTestId("final-check-status")).toHaveText("Complete Works' final check didn't spot anything missing from your bill. It looks for prices and agreed extras in your notes and messages and can miss other wording, so read them through before you send the bill.");
   expect((await savedFacts("completed-check-no-invoice")).result.nextStep).toBe("issue_invoice");
   await click("Issue and simulate this invoice");
   await expect(page.getByTestId("invoice-gross")).toHaveText("GBP 1,080.00");

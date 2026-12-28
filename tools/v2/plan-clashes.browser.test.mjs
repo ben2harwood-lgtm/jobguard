@@ -66,7 +66,7 @@ before(async () => {
 after(async () => Promise.all([browser?.close(), runtime.end()]));
 
 for (const [width, day, moved] of [[360, "2027-04-06", "2027-04-07"], [1280, "2027-04-13", "2027-04-14"]]) {
-  test(`E5A double-booking warning on the Plan card at ${width}px`, { timeout: 240_000 }, async () => {
+  test(`E5A double-booking warning on the Plan card at ${width}px`, { timeout: 360_000 }, async () => {
     const crew = await workspace.crewContacts.record({ version: "crew-contact.v1", commandId: randomUUID(), crewId: randomUUID(),
       expectedRevision: 0, displayName: "Tia Fictional", trade: "tiler", phone: "07700 900321", email: null });
     const kitchen = await bookedJob(`E5A kitchen ${width}`, crew.crewId, day);
@@ -83,7 +83,7 @@ for (const [width, day, moved] of [[360, "2027-04-06", "2027-04-07"], [1280, "20
       };
       const { tab: page, card: plan, notes: warning } = await open();
 
-      await page.goto(`${origin}/jobs/${kitchen.jobId}/work`);
+      await page.goto(`${origin}/jobs/${kitchen.jobId}/work#work-plan`);
       // The dev server may compile the route on first use.
       await expect(warning).toHaveCount(1, { timeout: 30_000 });
       await expect(warning).toContainText(`Also booked that day on E5A bathroom ${width}`);
@@ -98,7 +98,7 @@ for (const [width, day, moved] of [[360, "2027-04-06", "2027-04-07"], [1280, "20
       // The warning never blocks the edit: move the bathroom day from its own Plan card, in a second tab,
       // while the kitchen stays open in the first.
       const other = await open();
-      await other.tab.goto(`${origin}/jobs/${bathroom.jobId}/work`);
+      await other.tab.goto(`${origin}/jobs/${bathroom.jobId}/work#work-plan`);
       await expect(other.notes).toContainText(`Also booked that day on E5A kitchen ${width}`, { timeout: 30_000 });
       await other.card.getByRole("button", { name: /^Edit task /u }).first().click();
       await other.card.getByLabel("Day", { exact: true }).fill(moved);
@@ -121,11 +121,20 @@ for (const [width, day, moved] of [[360, "2027-04-06", "2027-04-07"], [1280, "20
       await returnToKitchen();
       await expect(warning).toContainText(`Also booked that day on E5A bathroom ${width}`, { timeout: 30_000 });
       await bathroom.move(moved);
+      await returnToKitchen();
+      await expect(warning).toHaveCount(0, { timeout: 30_000 });
+
+      // The kitchen's own task moves elsewhere onto the bathroom's day. Coming back re-reads the kitchen's
+      // plan too, so the card shows the new day, and the warning (bound to the day shown) appears beside it.
+      await kitchen.move(moved);
+      await returnToKitchen();
+      await expect(warning).toContainText(`Also booked that day on E5A bathroom ${width}`, { timeout: 30_000 });
+      await kitchen.move(day);
 
       // After a reload the kitchen's own check reads no clash, and its card shows no warning.
       const kitchenCheck = page.waitForResponse(response => response.url().endsWith(`/jobs/${kitchen.jobId}/plan-clashes`),
         { timeout: 60_000 });
-      await page.goto(`${origin}/jobs/${kitchen.jobId}/work`);
+      await page.goto(`${origin}/jobs/${kitchen.jobId}/work#work-plan`);
       assert.deepEqual((await (await kitchenCheck).json()).tasks, []);
       await expect(plan.getByRole("heading", { level: 3 }).first()).toBeVisible({ timeout: 30_000 });
       await expect(warning).toHaveCount(0);

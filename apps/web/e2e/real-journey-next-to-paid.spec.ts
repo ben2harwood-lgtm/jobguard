@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openAllLineMores } from "./helpers/line-more";
 
 const ordinary = "Paint the hall, stairs and landing for Mr Example at 9 Notreal Road, two coats, woodwork in gloss, should be about 900 quid, four days.";
 const fiveItems = `JOB: Practice decorating
@@ -29,9 +30,11 @@ async function start(page: Page, text = ordinary) {
   expect(proposal.proposal.questions.map((question: { question: { value: string } }) => question.question.value).join(" ")).toContain("900 quid");
  }
  for (const line of await lines.all()) {
+  await openAllLineMores(page);
   const description = await line.getByRole("textbox", { name: /^Description /u }).inputValue();
   if (description === "Replace shelves") { await click(page, "Dismiss Replace shelves"); await page.getByLabel("Dismissal reason Replace shelves").fill("Not in this fictional job"); continue; }
   await line.getByRole("textbox", { name: /^Quantity /u }).fill("1");
+  await openAllLineMores(page);
   await line.getByRole("textbox", { name: /^Unit /u }).fill("item");
   await click(page, `Accept ${description}`);
  }
@@ -44,7 +47,7 @@ async function start(page: Page, text = ordinary) {
  await expect(page.locator(".quote-editor")).toHaveAttribute("data-quote-ready", "true");
  const rates = page.getByRole("textbox", { name: /^Unit rate /u });
  for (let i = 0; i < await rates.count(); i++) await rates.nth(i).fill(text === ordinary ? i === 0 ? "900.00" : "0.00" : i === 4 ? "100.00" : "200.00");
- await expect(page.getByTestId("quote-net")).toHaveText("GBP 900.00");
+ await expect(page.getByTestId("quote-net")).toHaveText("£900.00");
  await click(page, "Save draft revision"); await expect(page.getByTestId("quote-revision")).toHaveText("1");
  await click(page, "Preview this quote"); await click(page, "Simulate sending this quote");
  await expect(page.getByTestId("quote-delivery")).toHaveText("Simulated delivery — nothing sent");
@@ -96,7 +99,7 @@ for (const scenario of [ordinary, fiveItems]) test(scenario === ordinary ? "walk
   await expect(extra).toContainText("Rejected — retained in history");
   expect((await saved(page, jobId, "final-account/lock")).captures).toContainEqual(expect.objectContaining({ id: capture.id, state: "rejected", netPence: 0 }));
   const rebuilt = page.waitForResponse(response => response.url().endsWith(`/api/jobs/${jobId}/final-account`) && response.request().method() === "POST");
-  await click(page, "Rebuild from approved sources");
+  await click(page, "Update with approved extras");
   const rebuiltResponse = await rebuilt; expect(rebuiltResponse.ok(), await rebuiltResponse.text()).toBe(true);
   await expect(page.getByTestId("final-net")).toHaveText("£900.00");
   await expect(panel.getByTestId("lock-state")).toHaveText("Final account review");
@@ -115,16 +118,16 @@ for (const scenario of [ordinary, fiveItems]) test(scenario === ordinary ? "walk
  for (let i = 0; i < await dispositions.count(); i++) { await dispositions.nth(i).selectOption("done"); await expect(panel).toHaveAttribute("aria-busy", "false"); }
  const terms = panel.getByRole("button", { name: "Accept final check terms", exact: true }); if (await terms.isEnabled()) await terms.click();
  await expect(panel).toHaveAttribute("aria-busy", "false");
- const complete = panel.getByRole("button", { name: "Complete final account", exact: true }); if (!(await complete.isEnabled())) await click(page, "Rebuild from approved sources");
+ const complete = panel.getByRole("button", { name: "Complete final account", exact: true }); if (!(await complete.isEnabled())) await click(page, "Update with approved extras");
  await expect(complete).toBeEnabled(); await complete.click();
  await expect(panel.getByTestId("lock-state")).toHaveText("Final account completed");
  // Locking records pending work; the synthetic worker requires an explicit request.
- await click(page, "Load the saved final check");
+ await click(page, "Check again");
  await expect(page.getByTestId("final-check-reveal")).toHaveAttribute("aria-busy", "false");
  const initialCheck = await saved(page, jobId, "final-check");
  expect(initialCheck.state).not.toBe("failed");
  if (initialCheck.state === "pending") await click(page, "Run the final check (practice)");
- await expect(page.getByTestId("final-check-status")).toHaveText("JobGuard's final check didn't spot anything missing from your bill. It looks for prices and agreed extras in your notes and messages and can miss other wording, so read them through before you send the bill.", { timeout: 180_000 });
+ await expect(page.getByTestId("final-check-status")).toHaveText("Complete Works' final check didn't spot anything missing from your bill. It looks for prices and agreed extras in your notes and messages and can miss other wording, so read them through before you send the bill.", { timeout: 180_000 });
  await expect(onward).toHaveText("Issue the customer invoice"); await onward.click();
  await click(page, "Issue and simulate this invoice"); await expect(page.getByTestId("invoice-gross")).toHaveText("GBP 1,080.00");
  await expect(onward).toHaveText("Record the next customer payment"); await onward.click();
@@ -141,7 +144,7 @@ for (const scenario of [ordinary, fiveItems]) test(scenario === ordinary ? "walk
  await expect(page.locator("#captured-job-workspace > header .status")).toHaveText("Complete — customer paid");
  await page.getByRole("navigation", { name: "Saved job sections" }).getByRole("link", { name: "Final account and invoices", exact: true }).click();
  await expect(page.getByTestId("uiwire12-receipt-history")).toContainText(date);
- await expect(page.getByTestId("final-check-status")).toHaveText("JobGuard's final check didn't spot anything missing from your bill. It looks for prices and agreed extras in your notes and messages and can miss other wording, so read them through before you send the bill.");
+ await expect(page.getByTestId("final-check-status")).toHaveText("Complete Works' final check didn't spot anything missing from your bill. It looks for prices and agreed extras in your notes and messages and can miss other wording, so read them through before you send the bill.");
  await expect(page.getByRole("button", { name: "Issue and simulate this invoice", exact: true })).toHaveCount(0);
  const foreign = await browser.newContext({ baseURL: new URL(page.url()).origin });
  try {
@@ -158,7 +161,7 @@ test("walk 2: Continue opens the pending extra approval", async ({ page }, info)
  const extra = page.locator(".variation-entry");
  await extra.getByLabel("Description", { exact: true }).fill("Fictional ceiling extra"); await extra.getByLabel("Variation price (£, optional)").fill("150.00");
  const proposed = page.waitForResponse(response => response.url().endsWith(`/api/jobs/${jobId}/variations`) && response.request().method() === "POST");
- await click(page, "Add proposed variation");
+ await click(page, "Add extra");
  const proposalResponse = await proposed; expect(proposalResponse.ok(), await proposalResponse.text()).toBe(true);
  await expect(extra.getByLabel("Description", { exact: true })).toHaveValue("");
  const view = await saved(page, jobId, "variations"); const pending = view.variations.find((item: { description: string }) => item.description === "Fictional ceiling extra"); expect(pending).toBeTruthy();
@@ -167,9 +170,9 @@ test("walk 2: Continue opens the pending extra approval", async ({ page }, info)
  await page.getByTestId("uiwire15-journey").scrollIntoViewIfNeeded();
  await expect(page.getByTestId("uiwire15-continue")).toHaveAttribute("href", `#variation-${pending.id}`);
  await page.getByTestId("uiwire15-continue").click();
- await expect(article.getByRole("button", { name: "Approve exact revision", exact: true })).toBeFocused();
+ await expect(article.getByRole("button", { name: "Approve this price", exact: true })).toBeFocused();
  await expect(article).toContainText("£150.00");
  // Repeat the same navigation: a matching hash must still open and focus the control.
  await page.getByTestId("uiwire15-journey").scrollIntoViewIfNeeded(); await page.getByTestId("uiwire15-continue").click();
- await expect(article.getByRole("button", { name: "Approve exact revision", exact: true })).toBeFocused();
+ await expect(article.getByRole("button", { name: "Approve this price", exact: true })).toBeFocused();
 });

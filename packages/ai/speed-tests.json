@@ -1,0 +1,19 @@
+{
+  "note": "Test files that assert on elapsed time. CI runs them on their own, one file at a time, after every other workspace test, so other test files can't slow them down (vitest.config.ts, JOBGUARD_AI_SPEED_TESTS). tools/ai-speed-tests.test.mjs keeps this list complete.",
+  "files": [
+    "src/long-digit-run.test.ts",
+    "src/redteam/fuzz.test.ts",
+    "src/redteam/plain-draft-perf.test.ts",
+    "src/redteam/q132-linear.test.ts",
+    "src/redteam/q134-unsure-figures.test.ts",
+    "src/redteam/q137-bare-amounts.test.ts",
+    "src/redteam/redos-trim.test.ts",
+    "src/redteam/rt-fix-21-r5.test.ts",
+    "src/redteam/rt-fix-21-speed.test.ts",
+    "src/redteam/rt-fix-21.test.ts",
+    "src/redteam/sq-st-02.test.ts",
+    "src/redteam/xm-9-aside-price.test.ts",
+    "src/relative-price-rows.test.ts",
+    "src/spoken-ai-read.test.ts"
+  ]
+}

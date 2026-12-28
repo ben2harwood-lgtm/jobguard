@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
-import { appendAuditBatch } from "./audit.js";
+import { appendAuditBatch, type AuditEventInput } from "./audit.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 
 const uuid = z.uuid().transform(value => value.toLowerCase());
@@ -39,6 +39,14 @@ export class CrewContactError extends Error {
 const columns = `crew_id AS "crewId", revision, display_name AS "displayName", trade, phone, email,
   actor_membership_id AS "actorMembershipId", recorded_at AS "recordedAt"`;
 
+/** The signed-in person's membership, resolved from their verified credential and bound firm. */
+export async function crewEditor(client: PoolClient, sessionId: string): Promise<string> {
+  const digest = createHash("sha256").update(sessionId).digest("hex");
+  const { rows: [editor] } = await client.query<{ id: string | null }>("SELECT app.v2_work_plan_editor($1) AS id", [digest]);
+  if (!editor?.id) throw new CrewContactError("CREW_CONTACT_EDITOR_REQUIRED");
+  return editor.id;
+}
+
 export class CrewContactRepository {
   constructor(private readonly pool: Pool) {}
 
@@ -51,46 +59,53 @@ export class CrewContactRepository {
   }
 
   async record(context: VerifiedTenantContext, sessionId: string, input: CrewContactCommand): Promise<CrewContact> {
-    const parsed = crewContactV1.safeParse(input);
-    if (!parsed.success) throw new CrewContactError("CREW_CONTACT_INVALID");
-    const command = { ...parsed.data, email: parsed.data.email ?? null };
+    if (!crewContactV1.safeParse(input).success) throw new CrewContactError("CREW_CONTACT_INVALID");
     return withTenant(this.pool, context, async database => {
-      const { $client: client } = database;
-      const digest = createHash("sha256").update(sessionId).digest("hex");
-      // The signed-in person's membership, resolved from their verified credential and bound firm.
-      const { rows: [editor] } = await client.query<{ id: string | null }>("SELECT app.v2_work_plan_editor($1) AS id", [digest]);
-      if (!editor?.id) throw new CrewContactError("CREW_CONTACT_EDITOR_REQUIRED");
-
-      // Serialise commands for one crew record so a race resolves to one revision.
-      await client.query("SELECT pg_advisory_xact_lock(hashtext('v2_crew_contact:' || $1))", [command.crewId]);
-      const receipt = await this.replay(client, editor.id, command);
-      if (receipt) return receipt;
-      const { rows: [head] } = await client.query<{ revision: number }>(
-        "SELECT max(revision) AS revision FROM app.v2_crew_contact WHERE crew_id = $1", [command.crewId]);
-      if ((head?.revision ?? 0) !== command.expectedRevision) throw new CrewContactError("CREW_CONTACT_VERSION_CONFLICT");
-
-      const saved = await client.query<CrewContact>(`
-        INSERT INTO app.v2_crew_contact (tenant_id, firm_key, crew_id, revision, previous_revision, command_id,
-          display_name, trade, phone, email, actor_membership_id)
-        VALUES ($1, app.current_firm_profile_key(), $2, $3::int + 1, nullif($3::int, 0), $4, $5, $6, $7, $8, $9)
-        RETURNING ${columns}`, [context.tenantId, command.crewId, command.expectedRevision, command.commandId,
-        command.displayName, command.trade, command.phone, command.email, editor.id])
-        .catch((error: { code?: string }) => {
-          // A crewId another firm holds is refused as stale, never revealed.
-          if (error.code === "23505") throw new CrewContactError("CREW_CONTACT_VERSION_CONFLICT");
-          throw error;
-        });
-      const contact = saved.rows[0]!;
-      // A replay returned above, so each recorded contact appends exactly one event in this transaction.
-      await this.audit(database, editor.id, command, contact.revision);
-      return contact;
+      const editor = await crewEditor(database.$client, sessionId);
+      return this.recordIn(database, context.tenantId, editor, input);
     });
   }
 
-  private audit(database: TenantTransaction, actor: string, command: CrewContactCommand & { email: string | null },
-    revision: number) {
+  /**
+   * One crew-contact.v1 command inside the caller's transaction (DF-3 import records many in one). The editor is the
+   * membership crewEditor resolved in the same transaction. With `events`, the audit event is collected there for the
+   * caller to append once after all its writes (AGENTS 5.4: the audit head is the transaction's last lock).
+   */
+  async recordIn(database: TenantTransaction, tenantId: string, editor: string, input: CrewContactCommand,
+    events?: AuditEventInput[]): Promise<CrewContact> {
+    const parsed = crewContactV1.safeParse(input);
+    if (!parsed.success) throw new CrewContactError("CREW_CONTACT_INVALID");
+    const command = { ...parsed.data, email: parsed.data.email ?? null };
+    const { $client: client } = database;
+    // Serialise commands for one crew record so a race resolves to one revision.
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('v2_crew_contact:' || $1))", [command.crewId]);
+    const receipt = await this.replay(client, editor, command);
+    if (receipt) return receipt;
+    const { rows: [head] } = await client.query<{ revision: number }>(
+      "SELECT max(revision) AS revision FROM app.v2_crew_contact WHERE crew_id = $1", [command.crewId]);
+    if ((head?.revision ?? 0) !== command.expectedRevision) throw new CrewContactError("CREW_CONTACT_VERSION_CONFLICT");
+
+    const saved = await client.query<CrewContact>(`
+      INSERT INTO app.v2_crew_contact (tenant_id, firm_key, crew_id, revision, previous_revision, command_id,
+        display_name, trade, phone, email, actor_membership_id)
+      VALUES ($1, app.current_firm_profile_key(), $2, $3::int + 1, nullif($3::int, 0), $4, $5, $6, $7, $8, $9)
+      RETURNING ${columns}`, [tenantId, command.crewId, command.expectedRevision, command.commandId,
+      command.displayName, command.trade, command.phone, command.email, editor])
+      .catch((error: { code?: string }) => {
+        // A crewId another firm holds is refused as stale, never revealed.
+        if (error.code === "23505") throw new CrewContactError("CREW_CONTACT_VERSION_CONFLICT");
+        throw error;
+      });
+    const contact = saved.rows[0]!;
+    // A replay returned above, so each recorded contact appends exactly one event in this transaction.
+    const event = this.event(editor, command, contact.revision);
+    if (events) events.push(event); else await appendAuditBatch(database, [event]);
+    return contact;
+  }
+
+  private event(actor: string, command: CrewContactCommand & { email: string | null }, revision: number): AuditEventInput {
     const { displayName, trade, phone, email } = command;
-    return appendAuditBatch(database, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${actor}`,
+    return { id: randomUUID(), version: "audit.v1", actorRef: `membership:${actor}`,
       eventType: "v2.crew_contact.recorded", subjectType: "crew_contact", subjectRef: command.crewId,
       payload: {
         references: { commandId: command.commandId, crewId: command.crewId,
@@ -98,7 +113,7 @@ export class CrewContactRepository {
         // Name, phone and email stay out of the payload; only their digest is kept.
         hashes: { contact: createHash("sha256").update(JSON.stringify({ displayName, trade, phone, email })).digest("hex") },
         classifications: { action: "operational" },
-      } }]);
+      } };
   }
 
   private async replay(client: PoolClient, actor: string, command: CrewContactCommand & { email: string | null }) {

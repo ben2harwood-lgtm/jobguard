@@ -36,9 +36,12 @@ export const reviewLineV1 = z.object({
 export const reviewQuestionV1 = z.object({
   id: uuid, question: z.string().min(1).max(500), blocking: z.boolean(),
   disposition: z.enum(["unresolved", "answered", "carry_to_quote"]), answer: z.string().trim().min(1).max(500).nullable(),
+  /** CW-02 LATER (b): set only when the builder pressed a confirm button for this answer, never by typing. */
+  confirmedBy: z.literal("button").optional(),
 }).strict().superRefine((question, context) => {
   if (question.disposition === "answered" && !question.answer) context.addIssue({ code: "custom", message: "Answered questions require an answer" });
   if (question.disposition !== "answered" && question.answer) context.addIssue({ code: "custom", message: "Only answered questions may contain an answer" });
+  if (question.confirmedBy && question.disposition !== "answered") context.addIssue({ code: "custom", message: "Only answered questions may be confirmed by a button" });
 });
 
 export const proposalReviewV1 = z.object({

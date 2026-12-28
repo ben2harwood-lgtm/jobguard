@@ -168,12 +168,13 @@ function fit(rate: PriceBookRate, line: PriceableLine, lineWords: Set<string>, l
   const named = [...words(plain(rate.name))].filter(word => rate.kind !== "labour" || !LABOUR_UNIT_WORDS.has(word));
   const nameFits = named.length > 0 && named.every(word => lineWords.has(word));
   if (!nameFits) return null;
-  // "Supply and fit fencing" includes materials, so a labour rate never prices a line that supplies anything, anywhere.
+  // A labour rate cannot cover supply, even when the line just says "with materials".
   if (rate.kind === "labour") {
     const text = plain(line.description);
     // A decimal or fraction ("1.1 days", "1/2 day") splits into numbers that can each equal the quantity, so it is never checked token by token.
     const amountUnclear = line.quantity !== undefined && /\p{N}\s*[.,/]\s*\p{N}/u.test(text);
-    return lineUnit === rateUnit && !/\bsuppl(?:y|ied|ying|ies)\b/u.test(text) && !amountUnclear && numbersAreQuantity(lineTokens, line.quantity)
+    const includesSupply = /\b(?:suppl(?:y|ied|ying|ies)|(?:with(?: all)?|including|includes|incl?\.?|inclusive of) (?:all )?materials?|materials? (?:included|inclusive|inc|incl))\b/u.test(text);
+    return lineUnit === rateUnit && !includesSupply && !amountUnclear && numbersAreQuantity(lineTokens, line.quantity)
       ? named.length : null;
   }
   if (!nameIsTheLine(rate, lineTokens, rawTokens, line.quantity)) return null;
@@ -195,6 +196,14 @@ function unitsAgree(rate: PriceBookRate, line: PriceableLine, named: readonly st
 function namesSeveralItems(description: string): boolean {
   const text = plain(description).trim().replace(/^supply and (?:fit|install)\b/u, "");
   return /(?:^|[^\p{L}\p{N}])(?:and|plus|then)(?=$|[^\p{L}\p{N}])|[;,+]/u.test(text);
+}
+
+/**
+ * V2-Q127: two rates with the same key are the same price twice: the same kind, trade and unit (as the matcher reads
+ * them, so "days" is "day") and the same name, ignoring case, spacing, punctuation and plain plurals.
+ */
+export function priceBookRateKey(rate: Pick<PriceBookRate, "kind" | "trade" | "unit" | "name">): string {
+  return JSON.stringify([rate.kind, rate.trade, normalUnit(rate.unit), tokens(plain(rate.name)).filter(token => token !== "|").join(" ")]);
 }
 
 /**
@@ -221,7 +230,8 @@ export function priceFromBook(lines: readonly PriceableLine[], rates: readonly P
     const best = Math.max(...scored.map(item => item.score));
     // A closer rate that names more of the line but does not fit it exactly means the line is not what the looser rate
     // covers ("Fencing including panels in the garden" against a "Fencing including panels" rate and a "Fencing day"
-    // rate): it needs a price, never the looser rate.
+    // rate): it needs a price, never the looser rate, whatever the closer rate's unit (PB-07 review: "Fencing including
+    // panels" in days must not take the "Fencing day" labour rate because the panels rate is per metre).
     // Equally, a labour rate never takes a line that an item or material rate in the same unit names just as closely
     // but does not fit ("Fencing with materials" in days, against a fitted "Fencing" day rate and a "Fencing day" rate):
     // the line may include materials the labour rate does not cover.

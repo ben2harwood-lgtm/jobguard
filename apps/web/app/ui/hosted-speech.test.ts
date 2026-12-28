@@ -225,3 +225,12 @@ it("passes the server's refusal code to the screen, and names a lost request", a
   expect(await transcribeHostedClip(clip, undefined, (async () => { throw new TypeError("offline"); }) as unknown as typeof fetch)).toEqual({ ok: false, code: "NETWORK" });
   expect(await transcribeHostedClip(clip, undefined, answer(200, { text: " Kitchen. " }))).toEqual({ ok: true, text: "Kitchen." });
 });
+
+it("Q134: passes on unsure figure spans that fit the words, and leaves them out when none fit", async () => {
+  const clip = { blob: new Blob(["a"], { type: "audio/webm" }), seconds: 2 };
+  const answer = (body: unknown) => (async () => new Response(JSON.stringify(body), { status: 200 })) as unknown as typeof fetch;
+  expect(await transcribeHostedClip(clip, undefined, answer({ text: "Fit fifty", unsure: [{ start: 4, end: 9 }] }))).toEqual({ ok: true, text: "Fit fifty", unsure: [{ start: 4, end: 9 }] });
+  expect(await transcribeHostedClip(clip, undefined, answer({ text: "Fit fifty", unsure: [{ start: 4, end: 10 }] }))).toEqual({ ok: true, text: "Fit fifty" });
+  // Spans index the server's own text: if it had to be trimmed here, they would be one off, so none are kept.
+  expect(await transcribeHostedClip(clip, undefined, answer({ text: " Fit fifty", unsure: [{ start: 5, end: 10 }] }))).toEqual({ ok: true, text: "Fit fifty" });
+});

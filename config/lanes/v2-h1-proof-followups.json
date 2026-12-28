@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-proof-followups": {
+      "branches": [
+        "claude/h1-proof-followups-1797330000"
+      ],
+      "note": "H1 #1383 follow-ups (desktop Codex 7707691418, no migration): a stale tab can't attach over checked proof; a new Yes/No choice drops the other choice's held id; Show me replaces an upload that expired during Check once; a replayed press shows the saved state read afterwards; a lost answer with a failed recovery read says the state is unknown.",
+      "allow": [
+        "apps/api/src/proof/v2-proof.application.ts",
+        "apps/web/app/api/jobs/[id]/proof/route.ts",
+        "apps/web/app/ui/proof-stage.tsx",
+        "apps/web/app/ui/proof-stage.test.tsx",
+        "apps/web/app/practice-company/walkthrough/voice-journey.tsx",
+        "apps/web/app/practice-company/walkthrough/voice-journey.test.tsx",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

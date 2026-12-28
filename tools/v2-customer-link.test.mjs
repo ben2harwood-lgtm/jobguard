@@ -80,7 +80,7 @@ test("Q99: the V2 predicate never turns NULL, so a NULL tenant can't skip the re
 });
 
 test("Q99: the bootstrap applies 2103 after the firm lock and price book", () => {
-  const bootstrap = readFileSync(new URL("./v2/bootstrap.mjs", import.meta.url), "utf8");
+  const bootstrap = readFileSync(new URL("./v2/schema.mjs", import.meta.url), "utf8");
   const at = name => bootstrap.indexOf(name);
   assert.ok(at("2103_v2_customer_link.sql") > at("2047_v2_firm_lock_core.sql"));
   assert.ok(at("2103_v2_customer_link.sql") > at("2095_v2_price_book.sql"));

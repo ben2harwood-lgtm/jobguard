@@ -14,6 +14,11 @@ test.setTimeout(180_000);
 const LINKED = "Start a linked job for this customer and site";
 const E2E_RUNTIME_URL = "postgresql://jobguard_runtime:sbox-e2e-runtime@127.0.0.1:55432/jobguard_synthetic_demo";
 const panel = (page: Page) => page.getByTestId("job-work-state");
+// CW-06: Close job sits behind a closed "•••" menu.
+const openCloseMenu = async (page: Page) => {
+  const menu = panel(page).getByTestId("close-job-menu");
+  if (!await menu.evaluate(element => (element as HTMLDetailsElement).open)) await menu.locator("summary").click();
+};
 async function click(page: Page, name: string) {
   const button = panel(page).getByRole("button", { name, exact: true });
   await expect(button).toBeEnabled(); await button.click();
@@ -99,6 +104,7 @@ test("resume and unlocked reopen persist, retry exactly after an unknown outcome
   await click(page, "Cancel finished on site");
   await expect(panel(page).getByTestId("work-state")).toHaveText("Work under way");
 
+  await openCloseMenu(page);
   await expect(panel(page).getByRole("button", { name: "Close job", exact: true })).toBeDisabled();
   await panel(page).getByLabel("Reason").selectOption("abandoned");
   await panel(page).getByLabel("Note (required)").fill("Fictional customer stopped the work");
@@ -116,6 +122,8 @@ test("resume and unlocked reopen persist, retry exactly after an unknown outcome
 
   // Close again, fill the six Solo places with distinct synthetic jobs, then prove
   // the seventh place is refused through the saved-job Reopen button.
+  await openCloseMenu(page);
+  await panel(page).getByLabel("Reason").selectOption("abandoned");
   await panel(page).getByLabel("Note (required)").fill("Fictional pause before the cap");
   await click(page, "Close job");
   const beforeCap = await eventIds(page);
@@ -184,6 +192,7 @@ test("close requires an allowed reason, displays it, and replay preserves the ex
   await expect.poll(() => eventIds(page)).toEqual(before);
   await expect(panel(page).getByTestId("work-state")).toHaveText("Work under way");
 
+  await openCloseMenu(page);
   await panel(page).getByLabel("Reason").selectOption("abandoned");
   await panel(page).getByLabel("Note (required)").fill("Fictional customer stopped the work");
   const sent = page.waitForRequest(request => request.method() === "POST" && new URL(request.url()).pathname === url);
@@ -210,11 +219,12 @@ test("locked close can reopen for invoicing while new site work still requires a
   await expect(panel(page).getByTestId("linked-job-offer")).toContainText(LINKED);
   const workPath = `/api/jobs/${jobId}/work-state`;
   const original = await (await page.request.get(workPath)).json();
+  await openCloseMenu(page);
   await panel(page).getByLabel("Reason").selectOption("completed_outside_jobguard");
   await panel(page).getByLabel("Note (required)").fill("Fictional post-lock administration");
   await click(page, "Close job");
   await expect(panel(page).getByTestId("work-state")).toHaveText("Closed");
-  await expect(panel(page).getByTestId("work-state-event").last()).toContainText("Completed outside JobGuard: Fictional post-lock administration");
+  await expect(panel(page).getByTestId("work-state-event").last()).toContainText("Completed outside Complete Works: Fictional post-lock administration");
   const issue = () => page.request.post(`/api/jobs/${jobId}/customer-invoices`, { data: {
     version: "practice-customer-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
     expectedSourceHash: account.sourceHash, recipient: "practice-customer@example.invalid", issuedOn: "2026-11-01",

@@ -188,11 +188,15 @@ describe("continuous spoken quotes", () => {
       ["paint the walls", "1", "item", null]]);
     expect(result.questions.map(q => q.question.value)).toContain("You said “eight hundred pounds for the whole job”. Add a price to each line, or put it on one line.");
   });
-  it("keeps a price for several items as the line price and asks about it", () => {
+  // SQ-ST-09 (coordinator ruling, 7 Dec): a count with no each, per or lot word is never read either way; it asks.
+  it("opens a price for several items and asks whether it is each or for all", () => {
     const text = "strip out the old kitchen fit six base units for six hundred pounds";
     const result = citations(text);
-    expect(rows(text)).toEqual([["strip out the old kitchen", "1", "item", null], ["fit six base units", "1", "item", 60000]]);
-    expect(result.questions.map(q => q.question.value)).toContain("Check “fit six base units”: six hundred pounds is kept as the price for the whole line, not for each.");
+    expect(rows(text)).toEqual([["strip out the old kitchen", "1", "item", null], ["fit six base units", "1", "item", null]]);
+    expect(result.questions.map(q => q.question.value)).toContain("Check “fit six base units for six hundred pounds”: is six hundred pounds each or for all six? Confirm before quoting.");
+    expect(result.questions.map(q => q.question.value).filter(q => /Which work is this price for/u.test(q))).toEqual([]);
+    const pair = "strip out the old kitchen fit two base units for six hundred pounds the pair";
+    expect(rows(pair)[1]![3]).toBe(60000);
   });
   // Independent check, 26 Nov: these two read as £50 and £20 before, with no question.
   it("reads a price each as the unit price for the spoken count", () => {
@@ -325,6 +329,13 @@ describe("continuous spoken quotes", () => {
     expect(result.lines[0]!.unitPricePence.value).toBeNull();
     expect(result.questions.map(q => q.question.value)).toContain(`Confirm price: ${text}`);
   });
+  it("SQ-18: leaves nested scale words open and asks: fit the worktop for two thousand and forty five hundred pounds", () => {
+    const text = "fit the worktop for two thousand and forty five hundred pounds";
+    const result = citations(text);
+    expect(result.lines.map(line => line.unitPricePence.value)).not.toContain(650000);
+    expect(result.lines[0]!.unitPricePence.value).toBeNull();
+    expect(result.questions.map(q => q.question.value)).toContain(`Confirm price: ${text}`);
+  });
   it("keeps a line price said with VAT words unchanged and asks about VAT", () => {
     const text = "supply and fit one door for two hundred pounds plus VAT";
     const result = citations(text);
@@ -337,7 +348,10 @@ describe("continuous spoken quotes", () => {
   });
 });
 it.each([["two hundred pounds", 200], ["sixty quid", 60], ["a thousand pounds", 1000], ["one thousand two hundred and fifty pounds", 1250],
-  ["twenty five pounds", 25], ["two two pounds", null], ["hundred pounds", null], ["fifteen hundred pounds", 1500], ["two hundred three hundred pounds", null]])("reads spoken pounds: %s", (words, value) => {
+  ["twenty five pounds", 25], ["two two pounds", null], ["hundred pounds", null], ["fifteen hundred pounds", 1500], ["two hundred three hundred pounds", null],
+  // SQ-18: scale words never nest; after "thousand" only 1-999 follows.
+  ["two thousand and forty five hundred pounds", null], ["one thousand twelve hundred pounds", null], ["two thousand and nine hundred pounds", 2900],
+  ["forty five hundred pounds", 4500]])("reads spoken pounds: %s", (words, value) => {
   expect(spokenPounds(words)).toBe(value);
 });
 

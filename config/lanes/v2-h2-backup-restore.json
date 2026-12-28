@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h2-backup-restore": {
+      "branches": [
+        "claude/project-thread-dhtmmg-h2"
+      ],
+      "note": "H2 pre-pilot hardening: a backup of the V2 database restores into a fresh server with its firm locks, money and replay guards intact. Test and CI only, no product code. Runs after the seed suite on pushes to v2/main and on full-ci PRs. The seed's planted Q89 import row also gets its command receipt, so the seeded database keeps every foreign key true (a restore re-checks them).",
+      "test": "tools/v2/backup-restore.test.mjs",
+      "allow": [
+        "tools/v2/backup-restore.test.mjs",
+        "tools/v2/seed.integration.test.mjs",
+        ".github/workflows/ci.yml"
+      ]
+    }
+  }
+}

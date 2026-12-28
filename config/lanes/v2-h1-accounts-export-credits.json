@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-accounts-export-credits": {
+      "branches": [
+        "claude/h1-accounts-export-left-out-1797080000"
+      ],
+      "note": "H1 pre-pilot EX-01 (DF-11 #1341 follow-up): the accounts export checks its read cap before QuickBooks' credits are taken out, refuses more than 20 left-out credits (the list travels in one header and is typed by hand), names each left-out credit note with its stored VAT and total, and the screen treats a missing left-out list as unknown. Read only; no table, migration or route change. RED: money.",
+      "allow": [
+        "packages/db/src/v2-accounts-export.ts",
+        "packages/db/src/v2-accounts-export.test.ts",
+        "apps/web/app/(designed)/accounts/accounts-screen.tsx",
+        "apps/web/app/(designed)/accounts/accounts-export.test.tsx",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

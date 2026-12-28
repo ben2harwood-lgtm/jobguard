@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-q140-same-customer": {
+      "branches": ["claude/q140-jqx6zw"],
+      "note": "RED (personal data). Q140 / DF-9: a customer and site saved on one of the firm's jobs are offered again on its next job as \"same customer?\" when the name and postcode match. Reused by id only after the builder says yes; never merged automatically; never offered to another firm (the 2106 party firm lock). No migration.",
+      "test": "tools/v2/seed.integration.test.mjs",
+      "allow": [
+        "packages/core/src/job-parties.ts",
+        "packages/core/src/job-parties.test.ts",
+        "packages/db/src/job-parties-repository.ts",
+        "apps/web/app/ui/job-parties.tsx",
+        "apps/web/app/ui/job-parties.test.tsx",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

@@ -1,10 +1,10 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
-import { runMigrations } from "../../apps/api/node_modules/graphile-worker/dist/index.js";
-import { provisionSyntheticSchema } from "../../packages/db/dist/demo-bootstrap.js";
-import { database, migrationUrl, validateSettings } from "./settings.mjs";
+import { migrationUrl, validateSettings } from "./settings.mjs";
 import { authSecret, checkLocalTargets, storageData, verifyDatabaseTarget } from "./local-targets.mjs";
 import { printSeedLinks, seedV2 } from "./seed.mjs";
+import { refusePilotSeed } from "./pilot-bootstrap.mjs";
+import { provisionV2Schema, rehearsalLogins } from "./schema.mjs";
 
 const { NODE_OPTIONS, ...env } = process.env;
 const { settings } = validateSettings(env);
@@ -30,105 +30,15 @@ try {
   await verifyDatabaseTarget(client, expectedSystemId, embedded);
 
   await client.query("SELECT pg_advisory_lock(hashtext('jobguard_v2_local_bootstrap'))");
-  // The common schema bootstrap requires the shadow group to have no ordinary
-  // holder during setup. Only the V2-created login is detached on restart.
-  await client.query(`DO $$ BEGIN IF EXISTS (SELECT FROM pg_roles WHERE rolname='jobguard_v2_shadow') THEN
-    REVOKE jobguard_shadow FROM jobguard_v2_shadow;
-  END IF; END $$`);
-  const runtimePassword = new URL(settings.DATABASE_URL).password;
-  const migrations = await provisionSyntheticSchema(client, database, runtimePassword);
-  await client.query(`
-    ALTER ROLE jobguard_identity LOGIN PASSWORD 'v2-local-identity-only';
-    DO $$ BEGIN
-      IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='jobguard_v2_actions') THEN
-        CREATE ROLE jobguard_v2_actions LOGIN PASSWORD 'v2-local-actions-only';
-      END IF;
-      IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='jobguard_v2_queue') THEN
-        CREATE ROLE jobguard_v2_queue LOGIN PASSWORD 'v2-local-queue-only';
-      END IF;
-      IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='jobguard_v2_shadow') THEN
-        CREATE ROLE jobguard_v2_shadow LOGIN PASSWORD 'v2-local-shadow-only';
-      END IF;
-    END $$;
-    GRANT jobguard_worker TO jobguard_v2_actions;
-    GRANT jobguard_infrastructure TO jobguard_v2_queue;
-    GRANT jobguard_shadow TO jobguard_v2_shadow;
-    GRANT CREATE ON DATABASE "${database}" TO jobguard_v2_queue;
-  `);
-  try {
-    await runMigrations({ connectionString: settings.GRAPHILE_DATABASE_URL });
-  } finally {
-    await client.query(`REVOKE CREATE ON DATABASE "${database}" FROM jobguard_v2_queue`);
-  }
+  await refusePilotSeed(client);
+  // P1c: the schema step (roles, logins, graphile, every V2 migration) is shared with the pilot bootstrap.
+  const migrations = await provisionV2Schema(client, {
+    runtimePassword: new URL(settings.DATABASE_URL).password, logins: rehearsalLogins,
+    graphileUrl: settings.GRAPHILE_DATABASE_URL,
+  });
+  // P1a: 2273 (v2_deployment) runs in the schema step's late list; the rehearsal stack marks itself after it.
+  await client.query("INSERT INTO app.v2_deployment(mode) VALUES ('rehearsal') ON CONFLICT DO NOTHING");
   process.env.AUTH_CODE_SECRET = authSecret();
-  await client.query(readFileSync(new URL("./migrations/2001_practice_quote.sql", import.meta.url), "utf8"));
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2002_v2_work_plan.sql", import.meta.url), "utf8"));
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2003_v2_work_plan_edits.sql", import.meta.url), "utf8"));
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2004_v2_plan_disposition.sql", import.meta.url), "utf8"));
-  // V2-K5A: payment schedule working records only.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2138_v2_payment_schedule.sql", import.meta.url), "utf8"));
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2020_v2_plan_variation_scope.sql", import.meta.url), "utf8"));
-  // V2-K2A: reserved calendar link migration.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2091_v2_calendar_feed.sql", import.meta.url), "utf8"));
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2076_v2_measurement.sql", import.meta.url), "utf8"));
-  // V2-PX photo lock (2025): evidence and photo rows follow the firm's job visibility.
-  await client.query(readFileSync(new URL("./migrations/2025_v2_evidence_firm_lock.sql", import.meta.url), "utf8"));
-  // V2-C3C crew records (2027).
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2027_v2_crew_contact.sql", import.meta.url), "utf8"));
-  // V2-F8 who was on site today (2061), after the crew records it checks. Rule 30: stays above FL-6's 2054 line.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2061_v2_site_attendance.sql", import.meta.url), "utf8"));
-  // Q06 V2-K9: after the work-plan, photo lock, crew and site attendance migrations.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2068_v2_rams_draft.sql", import.meta.url), "utf8"));
-  // Q81 V2-AUTH-1: the linked builder's proof requirement read, and the firm lock on stage completions (2136).
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2136_v2_job_proof_requirement.sql", import.meta.url), "utf8"));
-  // V2-AUTH-1 review: the firm lock on the watchdog command tables the linked proof commands write (2137).
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2137_v2_watchdog_command_firm_lock.sql", import.meta.url), "utf8"));
-  // V2-K5A-2: custom-task triggers and frozen due amounts.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2139_v2_payment_stage_due.sql", import.meta.url), "utf8"));
-  // V2-K5B-1: stage invoice drafts (2140), after their frozen stages.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2140_v2_stage_invoice_draft.sql", import.meta.url), "utf8"));
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2107_v2_crew_brief.sql", import.meta.url), "utf8"));
-  // V2-FL-1 firm lock on the V2 core tables (2047).
-  await client.query(readFileSync(new URL("./migrations/2047_v2_firm_lock_core.sql", import.meta.url), "utf8"));
-  // V2-D1 measurement firm lock (2059).
-  await client.query(readFileSync(new URL("./migrations/2059_v2_measurement_firm_lock.sql", import.meta.url), "utf8"));
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2079_v2_materials_enquiry.sql", import.meta.url), "utf8"));
-  // V2-E3: separate stock deliveries (2126), after D3 material lines.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2126_v2_stock.sql", import.meta.url), "utf8"));
-  // V2-D4 crew brief firm lock (2060).
-  await client.query(readFileSync(new URL("./migrations/2060_v2_crew_brief_firm_lock.sql", import.meta.url), "utf8"));
-  // V2-Q92 the firm's price book (2095), after the firm lock.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2095_v2_price_book.sql", import.meta.url), "utf8"));
-  // V2-Q93 a quote line can say its rate came from the price book (2117), after the book.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2117_v2_price_book_provenance.sql", import.meta.url), "utf8"));
-  // Q99 V2-CUST-LINK (2103): main's six customer-link routines, with only their database-name predicate widened.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2103_v2_customer_link.sql", import.meta.url), "utf8"));
-  // V2-K4: local-only chasing tables, after the checked V2 boundary.
-  await client.query(readFileSync(new URL("./migrations/2019_automatic_chasing.sql", import.meta.url), "utf8"));
-  // Q89 V2-FL-JOB: app.job's firm lock closes imported jobs to other firms (2106), after every lock that reaches it.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2106_v2_job_firm_owned_import.sql", import.meta.url), "utf8"));
-  // V2 seed speed (2135): 2106's walk and firm key, same answers with fewer calls. Straight after 2106.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2135_v2_firm_policy_speed.sql", import.meta.url), "utf8"));
-  // V2-SQ-E quote laid out by room (2113).
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2113_v2_quote_section.sql", import.meta.url), "utf8"));
-  // V2-EXTRAS-GUARD (2116): Extras' price, approve and withdraw refuse a closed job, and a re-price of an extra a choice withdrew.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2116_v2_extras_guard.sql", import.meta.url), "utf8"));
-  // V2-E1 open facts (2124) and their firm lock (2125).
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2124_v2_open_fact.sql", import.meta.url), "utf8"));
-  await client.query(readFileSync(new URL("./migrations/2125_v2_open_fact_firm_lock.sql", import.meta.url), "utf8"));
-  // V2-K3: append-only weekly snapshots and local inbox.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2142_v2_friday_update.sql", import.meta.url), "utf8"));
-  // LP11-SCOPE-DEADLOCK (2145): main's worker-scope open, with a cleanup that skips rows another worker holds.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2145_v2_worker_scope_cleanup.sql", import.meta.url), "utf8"));
-  // V2-E2 fact replies (2158) and their firm lock (2159).
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2158_v2_fact_reply.sql", import.meta.url), "utf8"));
-  await client.query(readFileSync(new URL("./migrations/2159_v2_fact_reply_firm_lock.sql", import.meta.url), "utf8"));
-  // V2-K8 hire records (2176), firm-locked in the same migration.
-  await client.query(readFileSync(new URL("../../packages/db/migrations/2176_v2_hire.sql", import.meta.url), "utf8"));
-  // V2-K6A inbound fixture routing (2184), after K8 2176; app.v2_inbound_item locks its firm_key (FL-K6).
-  await client.query(readFileSync(new URL("./migrations/2184_v2_inbound_mail.sql", import.meta.url), "utf8"));
-  // V2-K6B forwarded merchant files (2198), after K6A 2184; the attachment reaches its firm through its inbox item.
-  await client.query(readFileSync(new URL("./migrations/2198_v2_inbound_attachment.sql", import.meta.url), "utf8"));
   const jobId = await seedV2(client, expectedSystemId);
   printSeedLinks(settings.AUTH_ALLOWED_ORIGIN, jobId);
   // V2-K4: discover the local reminders view from the rehearsal launcher.

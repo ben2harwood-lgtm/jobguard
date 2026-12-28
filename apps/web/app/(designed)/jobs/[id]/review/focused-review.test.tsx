@@ -14,7 +14,7 @@ vi.mock("react", async original => ({ ...(await original<typeof import("react")>
 }));
 import { editorState, FocusedReview, leavesReview, liveChecks, pendingRoomChange, renameRoom, savedChecks, staleRoomPrice, savedConfirmable, summaryFromLabel, totalSummary, withChecks } from "./focused-review";
 import { ReviewProposal } from "../../../../ui/review-proposal";
-import { Legacy, Shell } from "../../../designed-ui";
+import { Shell } from "../../../designed-ui";
 
 const jobId = "00000000-0000-4000-8000-0000000000a1";
 const line = (n: number, room: string, pence: number | null) => ({ id: `00000000-0000-4000-8000-00000000010${n}`, scopeItemId: `00000000-0000-4000-8000-00000000020${n}`,
@@ -62,11 +62,10 @@ describe("V2-SQ-N focused review screen", () => {
     // Nothing from the Work page's other sections: every proof, practice and final-account slot is explicitly empty,
     // as the quote editor fills finalAccount and practiceTools with its own panels unless they are null.
     for (const slot of ["proofStage", "beforeProof", "beforeInvoices", "finalAccount", "practiceTools"]) expect(reviews[0]!.props[slot]).toBeNull();
-    // The only components on the screen are the shell, the review (inside Legacy, so the app's review styles apply) and the total line.
+    // The only components on the screen are the shell, the designed review (no legacy wrapper) and the total line.
     const components = new Set(all.map(node => node.type).flatMap(type => typeof type === "function" ? [type.name] : []));
-    expect([...components].sort()).toEqual(["Legacy", "ReviewProposal", "Shell", "Summary"]);
-    const legacy = all.find(node => node.type === Legacy)!;
-    expect(nodes(legacy.props.children as React.ReactNode).filter(node => node.type === ReviewProposal)).toHaveLength(1);
+    expect([...components].sort()).toEqual(["ReviewProposal", "Shell", "Summary"]);
+    expect(reviews[0]!.props.designed).toBe(true);
     // The total line, once above the review and once below it.
     const order = all.filter(node => node.type === ReviewProposal || (typeof node.type === "function" && node.type.name === "Summary"));
     expect(order.map(node => node.type === ReviewProposal ? "review" : node.props.where)).toEqual(["top", "review", "bottom"]);
@@ -142,6 +141,22 @@ describe("V2-SQ-N focused review screen", () => {
     expect(savedConfirmable(saved([row(1, { unit: null })]))).toBe(false);
     // A unit of only spaces saves, but Confirm scope trims it and asks for a unit, so it is not complete either.
     expect(savedConfirmable(saved([row(1, { unit: " " })]))).toBe(false);
+  });
+
+  it("SQ-29 review round 2: a saved review with a refused bare amount still on its row is not complete", () => {
+    const question = (answer: string, pressed = false) => ({ id: "00000000-0000-4000-8000-0000000000f1", blocking: true, disposition: "answered", answer,
+      question: "You said “one hundred” with no pounds. Is that £100 for “Item 1”?", ...(pressed ? { confirmedBy: "button" } : {}) });
+    const saved = (answer: string, pence: number, pressed = false) => ({ ...capture, review: { version: "proposal_review_v1", reviewId: capture.reviewId, proposalId: capture.proposalId, jobId, revision: 1,
+      lines: [{ id: "00000000-0000-4000-8000-000000000101", scopeItemId: "00000000-0000-4000-8000-000000000201", origin: "proposal", description: "Item 1", room: "Kitchen",
+        category: "Other", quantity: "1", unit: "item", unitPricePence: pence, disposition: "accepted", dismissalReason: null, parentScopeItemIds: [], sourceExcerpt: "Item 1" }],
+      questions: [question(answer, pressed)] } }) as never;
+    expect(savedConfirmable(saved("Correct it to £45", 10000))).toBe(false);
+    expect(savedConfirmable(saved("Correct it to £45", 4500))).toBe(true);
+    // Narrowed after Codex round 5: a typed "yes" is not a confirmation; the confirm button's answer is.
+    expect(savedConfirmable(saved("yes", 10000))).toBe(false);
+    expect(savedConfirmable(saved("Yes, £100 is right", 10000, true))).toBe(true);
+    // CW-02 LATER (b): the button's words typed by hand are not a press.
+    expect(savedConfirmable(saved("Yes, £100 is right", 10000))).toBe(false);
   });
 
   it("reads rows still proposed and empty answers from the review on screen", () => {
@@ -297,6 +312,53 @@ describe("V2-SQ-N focused review screen", () => {
       expect(assign).toHaveBeenCalledWith(`/jobs/${jobId}/work`);
     });
 
+    it("CW-26 (Codex P2): holds a reload, Back and leaving while customer details are typed but not saved", async () => {
+      // A fresh reply per read: the draft is read again when the screen's effects run, and the customer read follows.
+      request.mockImplementation(async input => String(input).endsWith("/parties") ? Response.json({ jobRevision: 1, current: null }) : Response.json(capture));
+      await ready();
+      const step = () => {
+        const proposal = nodes(render()).find(node => node.type === ReviewProposal)!;
+        return (proposal.props.straight as { step: React.ReactElement<{ onChange: (form: unknown) => void }> | null }).step;
+      };
+      await vi.waitFor(() => expect(step()).not.toBeNull());
+      const empty = { name: "", email: "", address: "", town: "", postcode: "" };
+      step()!.props.onChange({ ...empty, name: "Mrs Example" });
+      openFull();
+      expect(assign).not.toHaveBeenCalled();
+      expect(alert()).toBe("You have typed customer details that aren't saved. Press the button at the bottom to save them, or clear them, then open the full job.");
+      const reload = { preventDefault: vi.fn() };
+      windowListeners.beforeunload?.forEach(fn => fn(reload));
+      expect(reload.preventDefault).toHaveBeenCalled();
+      expect(pushState).toHaveBeenCalledTimes(1);
+      windowListeners.popstate?.forEach(fn => fn({}));
+      expect(pushState).toHaveBeenCalledTimes(2);
+      expect(back).not.toHaveBeenCalled();
+      // Cleared again: nothing to lose, so leaving and reloading go ahead.
+      step()!.props.onChange(empty);
+      const clean = { preventDefault: vi.fn() };
+      windowListeners.beforeunload?.forEach(fn => fn(clean));
+      expect(clean.preventDefault).not.toHaveBeenCalled();
+      openFull();
+      expect(assign).toHaveBeenCalledWith(`/jobs/${jobId}/work`);
+    });
+    it("CW-26 (Codex P2): keeps holding an email typed for the quote after the button checks it, until the hand-off", async () => {
+      request.mockImplementation(async input => String(input).endsWith("/parties")
+        ? Response.json({ jobRevision: 1, current: { customer: { name: "Mrs Example", email: null } } }) : Response.json(capture));
+      await ready();
+      const proposal = () => nodes(render()).find(node => node.type === ReviewProposal)!;
+      const straight = () => proposal().props.straight as { before: () => Promise<boolean>; step: React.ReactElement<{ onChange: (form: unknown) => void }> | null };
+      await vi.waitFor(() => expect(straight().step).not.toBeNull());
+      const empty = { name: "", email: "", address: "", town: "", postcode: "" };
+      straight().step!.props.onChange({ ...empty, email: "mrs.example@fictional.invalid" });
+      render();
+      // The button checks the email and keeps it for the quote (nothing saved to the job), then confirm stops.
+      expect(await straight().before()).toBe(true);
+      openFull();
+      expect(assign).not.toHaveBeenCalled();
+      const reload = { preventDefault: vi.fn() };
+      windowListeners.beforeunload?.forEach(fn => fn(reload));
+      expect(reload.preventDefault).toHaveBeenCalled();
+    });
     it("holds the app's own navigation while edits are unsaved", async () => {
       await ready();
       // The app's rail and bottom bar are buttons that change route, outside this screen.
@@ -496,7 +558,7 @@ describe("V2-SQ-N focused review screen", () => {
         expect(event.stopPropagation).toHaveBeenCalled();
         expect(event.preventDefault).toHaveBeenCalled();
       }
-      expect(alert()).toBe("A price above is not a number JobGuard can read. Fix it, or clear it to leave that row without a price, then save.");
+      expect(alert()).toBe("A price above is not a number Complete Works can read. Fix it, or clear it to leave that row without a price, then save.");
       expect(editor.hasAttribute("inert")).toBe(false);
     });
 

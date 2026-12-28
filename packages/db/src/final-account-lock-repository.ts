@@ -8,6 +8,7 @@ import {
   JobWorkStateError, FinalAccountLockError, type FinalAccountLockErrorCode, type FinalAccountLockHashes,
 } from "@jobguard/core";
 import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
+import { assertV2CloseOutOnV2Database, recordV2CloseOutActor } from "./v2-close-out-authority.js";
 
 export const FINAL_LOCK_UPLOAD_WAIT_MS = 5000;
 const uuid = z.guid({ error: "Invalid uuid" });
@@ -72,11 +73,15 @@ export class FinalAccountLockRepository {
  async lock(context: VerifiedTenantContext, raw: z.infer<typeof lockInput>): Promise<PersistedFinalAccountLock> {
   const input = parse(lockInput, raw);
   try { return await withTenant(this.pool, context, async db => {
+   // Q74 V2-G6A (jobguard_v2_local only; never refuses elsewhere): a V2 session locks only through V2's close-out.
+   await assertV2CloseOutOnV2Database(db.$client);
    // Evidence writes hold SHARE on the job; the lock takes UPDATE, so it waits for uploads already in progress and then sees them.
    await db.$client.query("SELECT set_config('lock_timeout',$1,true)", [`${Math.trunc(this.lockWaitMs)}ms`]);
    const row = (await db.$client.query<any>(`SELECT l.*,r.source_hash locked_source_hash,to_char(l.locked_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') locked_at_text FROM app.lock_final_account($1,$2,$3,$4,$5,$6,$7) l JOIN app.final_account_revision r ON(r.tenant_id,r.job_id,r.id)=(l.tenant_id,l.job_id,l.final_account_revision_id)`, [context.tenantId, input.jobId, input.actorMembershipId, input.commandId, input.finalAccountRevisionId, input.expectedRevision, input.declarationVersion])).rows[0]!;
    const snapshot = createFinalAccountLockSnapshot(row.snapshot);
    if (snapshot.digest !== row.snapshot_digest.trim() || snapshot.captureRegisterHash !== row.capture_register_hash.trim() || snapshot.lineSetHash !== row.line_set_hash.trim() || snapshot.scopeDispositionHash !== row.scope_disposition_hash.trim()) throw new FinalAccountLockError("FINAL_ACCOUNT_SOURCE_CHANGED");
+   // Q74-D (jobguard_v2_local only): the V2 record of who locked, in this transaction.
+   await recordV2CloseOutActor(db, { event: "lock", tenantId: context.tenantId, jobId: input.jobId, rowId: String(row.id), commandId: input.commandId });
    return lockProjection(row);
   }); } catch (error) {
    if ((error as { code?: string }).code === "55P03") {
@@ -105,12 +110,15 @@ export class FinalAccountLockRepository {
    catch { return { verified: false, mismatches: ["digest"] as const }; }
   }); } catch (error) { return typed(error); }
  }
- async issueInvoice(context: VerifiedTenantContext, raw: z.infer<typeof invoiceInput>) {
+ /** `noVat` (Q152, V2 only): the V2 VAT checklist recorded no VAT number, so the issue routine charges no VAT. */
+ async issueInvoice(context: VerifiedTenantContext, raw: z.infer<typeof invoiceInput>, options: { noVat?: boolean } = {}) {
   const c = parse(invoiceInput, raw);
   // Command-level guard and routine-level guard are separate: SQL rechecks under serialization.
   const view = await this.read(context,c.jobId);
   assertFinalAccountInvoiceGuard(c.invoiceKind,view.lock ? { id:view.lock.id,tenantId:context.tenantId,jobId:c.jobId,serverTimestamp:view.lock.lockedAt } : null,view.check);
   try { return await withTenant(this.pool, context, async db => {
+   // Q74 V2-G6A (jobguard_v2_local only; never refuses elsewhere): a V2 session invoices only through V2's close-out.
+   await assertV2CloseOutOnV2Database(db.$client);
    // Existing immutable receipts may predate the signed split. SQL still
    // authenticates and validates the exact payload before returning a replay.
    const priorInvoice = (await db.$client.query<{ invoice_id: string }>("SELECT result->>'invoiceId' invoice_id FROM app.command_receipt WHERE tenant_id=$1 AND command_id=$2 AND status='succeeded'", [context.tenantId,c.commandId])).rows[0]?.invoice_id;
@@ -118,11 +126,13 @@ export class FinalAccountLockRepository {
    // Reuse the merged exact money and tax primitives; disagreement rolls back every issue effect.
    const lines = (await db.$client.query<{ final_account_line_id: string; net_pence: string; tax_pence: string; gross_pence: string }>(`SELECT final_account_line_id,net_pence::text,tax_pence::text,gross_pence::text FROM app.final_account_invoiced_line WHERE tenant_id=$1 AND job_id=$2 AND invoice_id=$3 ORDER BY final_account_line_id`,[context.tenantId,c.jobId,result.invoiceId])).rows;
    const net = lines.reduce((sum,l)=>addMoney(sum,money(Number(l.net_pence))),money(0));
-   const tax = candidateM1TaxPolicy.calculateGroup(net,"standard_rate_20");
+   const tax = options.noVat ? money(0) : candidateM1TaxPolicy.calculateGroup(net,"standard_rate_20");
    const allocation = allocateSignedInvoiceTax(tax,lines.map(l=>({id:l.final_account_line_id,net:money(Number(l.net_pence))})));
    const matches = (split: ReadonlyMap<string, { readonly pence: number }>) => lines.every(l=>split.get(l.final_account_line_id)?.pence===Number(l.tax_pence));
    const historicalReplay = priorInvoice===result.invoiceId && !matches(allocation) && matches(allocateGroupTax(tax,lines.map(l=>({id:l.final_account_line_id,net:money(Number(l.net_pence))}))));
    if (net.pence!==result.netPence || tax.pence!==result.taxPence || addMoney(net,tax).pence!==result.totalPence || (!matches(allocation) && !historicalReplay) || lines.some(l=>addMoney(money(Number(l.net_pence)),money(Number(l.tax_pence))).pence!==Number(l.gross_pence))) throw new Error("INVOICE_AMOUNT_INVALID");
+   // Q74-D (jobguard_v2_local only): the V2 record of who issued, in this transaction.
+   await recordV2CloseOutActor(db, { event: "invoice", tenantId: context.tenantId, jobId: c.jobId, rowId: result.invoiceId, commandId: c.commandId });
    return result;
   }); } catch (error) {
    // Classify only the new revoked-member replay refusal, after SQL's original

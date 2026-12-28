@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { practiceInvoiceResponseV1 } from "@jobguard/api/customer-invoice-contracts";
-import { deriveJobPaymentState, type JobPaymentState } from "../lib/invoice-payment-state";
+import { deriveJobPaymentState, jobPaymentFacts, type JobPaymentState } from "../lib/invoice-payment-state";
 
 export const INVOICE_CHANGED_EVENT = "jobguard:invoice-changed";
 export function notifyInvoiceChanged(jobId:string):void {
@@ -28,7 +28,7 @@ export function CustomerPaymentStatus({jobId}:{jobId:string}) {
         if(!response.ok)throw new Error("PAYMENT_STATUS_UNAVAILABLE");
         const data=practiceInvoiceResponseV1.parse(await response.json());
         if(data.jobId!==jobId)throw new Error("WRONG_JOB_PAYMENT_RESPONSE");
-        const result=deriveJobPaymentState(data.invoices);
+        const result=deriveJobPaymentState(jobPaymentFacts(data));
         if(!disposed && current===generation)setView(result);
       } catch {
         if(!disposed && current===generation && !request.signal.aborted)setFailed(true);

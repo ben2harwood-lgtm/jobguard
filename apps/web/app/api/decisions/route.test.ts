@@ -15,6 +15,7 @@ vi.mock("../../lib/synthetic-server", async original => ({
   hasSyntheticSession: (value?: string) => !!value,
 }));
 import { GET, POST } from "./route";
+import { pageSessionBinding } from "../../lib/page-session";
 const ownInbox = { version: "decision-inbox.v1", decisions: [{ id: "own-finding" }], counts: { mandatory: 1, advisory: 0, pending: 1 } };
 const request = (query = "") => new NextRequest(`http://localhost/api/decisions?tenantId=own-tenant${query}`);
 beforeEach(() => {
@@ -204,4 +205,24 @@ it("preserves the evaluate REQUEST_BINDING_REFUSED public response", async () =>
   expect(stub.evaluate).toHaveBeenCalledExactlyOnceWith(evaluation);
   expect(stub.dismiss).not.toHaveBeenCalled();
   expect(response.cookies.get("jg_decision_job")).toBeUndefined();
+});
+
+it("refuses a page bound to another session before reading the inbox, and lists for its own", async () => {
+  for (const binding of [pageSessionBinding("old-session"), ""]) {
+    const response = await GET(new NextRequest("http://localhost/api/decisions?tenantId=own-tenant", { headers: { "x-jobguard-page-session": binding } }));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ code: "SESSION_CHANGED" });
+  }
+  expect(stub.workspace).not.toHaveBeenCalled(); expect(stub.list).not.toHaveBeenCalled();
+  const own = await GET(new NextRequest("http://localhost/api/decisions?tenantId=own-tenant", { headers: { "x-jobguard-page-session": pageSessionBinding("new-session") } }));
+  expect(own.status).toBe(200);
+  expect(await own.json()).toEqual(ownInbox);
+});
+
+it("refuses a dismissal from a page bound to another session before changing anything", async () => {
+  const body = JSON.stringify({ version: "decision-resolution-command.v1" });
+  const response = await POST(new Request("http://localhost/api/decisions", { method: "POST", headers: { "content-type": "application/json", "x-jobguard-page-session": pageSessionBinding("old-session") }, body }));
+  expect(response.status).toBe(409);
+  expect(await response.json()).toEqual({ code: "SESSION_CHANGED" });
+  expect(stub.workspace).not.toHaveBeenCalled(); expect(stub.dismiss).not.toHaveBeenCalled(); expect(stub.evaluate).not.toHaveBeenCalled();
 });

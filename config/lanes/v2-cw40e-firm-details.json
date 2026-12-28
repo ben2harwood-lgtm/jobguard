@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw40e-firm-details": {
+      "branches": [
+        "claude/project-thread-qd5g8m-cw40e"
+      ],
+      "note": "CW-40e: /firm-details moves into the designed shell (same fields and save, one full-width 48px main button at the bottom, a way back to More). The classic form markup used by sign-in is unchanged.",
+      "test": "apps/web/app/firm-details/firm-details.test.tsx",
+      "allow": [
+        "apps/web/app/(designed)/firm-details/firm-details-screen.tsx",
+        "apps/web/app/(designed)/firm-details/page.tsx",
+        "apps/web/app/firm-details/firm-details.test.tsx",
+        "apps/web/app/firm-details/firm-details.tsx",
+        "apps/web/app/firm-details/page.tsx"
+      ]
+    }
+  }
+}

@@ -21,7 +21,7 @@ function runScript(block) {
 }
 
 test("CI has concurrent core/web jobs behind an always-running checks gate", () => {
-  assert.deepEqual(Object.keys(jobs).sort(), ["checks", "core", "core-checks", "core-db", "dependency-review", "plan", "secrets", "v2-seed", "web", "web-shards"]);
+  assert.deepEqual(Object.keys(jobs).sort(), ["checks", "core", "core-checks", "core-db", "dependency-review", "pilot-stack", "plan", "secrets", "v2-seed", "web", "web-shards"]);
   const needs = jobs.checks.match(/^    needs: \[([^\]]+)\]$/m)?.[1].split(",").map((name) => name.trim());
   assert.deepEqual(needs?.sort(), ["core", "dependency-review", "plan", "secrets", "v2-seed", "web"]);
   assert.match(jobs.checks, /^    if: \$\{\{ always\(\) \}\}$/m);
@@ -122,11 +122,19 @@ const v2Scope = "github.event_name == 'pull_request' || github.event_name == 'pu
 
 test("v2-seed runs the V2 seed suite for every V2 pull request and v2/main push the plan allows", () => {
   const body = jobs["v2-seed"];
+  // Seed parts (15 Dec 2026): the longest part takes about 25 minutes; 120 minutes leaves room for a slow runner.
+  assert.match(body, /^    timeout-minutes: 120$/m);
+  // The four seed parts and the Q104B journey run side by side, each on its own fresh stack.
+  assert.match(body, /^      fail-fast: false$/m);
+  assert.ok(body.includes('        part: ["1", "2", "3", "4", "journey"]\n'));
+  assert.ok(body.includes("        if: ${{ matrix.part == 'journey' || matrix.part == '1' }}\n"), "only browser parts install Chromium");
+  assert.ok(body.includes("      SEED_PART: ${{ matrix.part }}\n"));
   assert.ok(body.includes(`    if: \${{ needs.plan.outputs.run_seed == 'true' && (${v2Scope}) }}\n`));
   assert.ok(jobs.checks.includes(`          V2_SEED_REQUIRED: \${{ ${v2Scope} }}\n`));
   assert.ok(workflow.includes("  push:\n    branches: [main, v2/main]\n"));
   assert.match(body, /^    needs: \[plan\]$/m);
-  assert.ok(body.includes(hosted));
+  // Pinned like web: the V2 browser journeys need a Playwright Chromium build for the runner image.
+  assert.ok(body.includes("    runs-on: ubuntu-24.04\n"));
   assert.ok(body.includes("actions/checkout@v4.2.2\n        with: { fetch-depth: 0, persist-credentials: false }\n      - name: Verify the candidate SHA\n"));
   assert.ok(body.includes("pnpm/action-setup@v4.1.0\n        with: { version: 10.28.1, run_install: false }"));
   assert.ok(body.includes("actions/setup-node@v4.0.3\n        with: { node-version: 24.15.0, cache: pnpm }"));
@@ -134,8 +142,14 @@ test("v2-seed runs the V2 seed suite for every V2 pull request and v2/main push 
   const script = body.slice(body.indexOf("      - name: Run the V2 seed suite"));
   assert.ok(script.includes('"JOBGUARD_V2_BACKEND=embedded"'));
   assert.ok(script.includes("setsid node tools/v2/start.mjs"));
-  assert.ok(script.includes("JOBGUARD_ENV=synthetic_demo node --test tools/v2/seed.integration.test.mjs"));
+  assert.ok(script.includes('"${clean[@]}" JOBGUARD_ENV=synthetic_demo "V2_SEED_PART=$SEED_PART" node --test tools/v2/seed.integration.test.mjs'));
+  assert.ok(script.includes('if [ "$status" -eq 0 ] && [ "$SEED_PART" = "1" ]; then'), "the prices browser test runs in part 1 only");
+  assert.doesNotMatch(script, /V2_SEED_SHARD/);
+  // The journey part exits early unless it is a v2/main push or a full-ci PR; it never runs the seed suite.
+  assert.ok(script.includes('if [ "$SEED_PART" = "journey" ] && [ "$RUN_JOURNEY" != "true" ]; then'));
+  assert.ok(script.includes("node --test tools/v2/quote-to-paid.browser.test.mjs"));
   assert.ok(script.includes("clean=(env -i "));
+  assert.ok(script.includes('"${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/prices.browser.test.mjs'));
   assert.doesNotMatch(script, /\$\{\{|DATABASE_URL|JOBGUARD_V2_BACKEND=docker|continue-on-error/);
 });
 
@@ -229,13 +243,14 @@ test("each DB and browser shard builds its workspace prerequisites before testin
 });
 
 test("no job uses a self-hosted runner, and the plan job only reads event data through env", () => {
-  for (const file of ["ci.yml", "cloudflare-build.yml"]) {
+  for (const file of ["ci.yml", "cloudflare-build.yml", "v2-browser.yml"]) {
     const text = readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), "utf8");
     assert.doesNotMatch(text, /CI_MAC_RUNNER|self-hosted/, file);
   }
-  for (const name of ["plan", "core", "checks", "dependency-review", "core-checks", "core-db", "secrets", "v2-seed"]) {
+  for (const name of ["plan", "core", "checks", "dependency-review", "core-checks", "core-db", "secrets"]) {
     assert.match(jobs[name], /^    runs-on: ubuntu-latest$/m, name);
   }
+  assert.match(jobs["v2-seed"], /^    runs-on: ubuntu-24\.04$/m, "v2-seed");
   assert.ok(jobs.plan.includes("        run: node tools/ci-plan.mjs\n"));
   assert.ok(jobs.plan.includes("PR_DRAFT: ${{ github.event.pull_request.draft }}"));
   assert.doesNotMatch(jobs.plan, /^      - run: .*\$\{\{/m);
@@ -265,4 +280,14 @@ test("every gate fails a draft (quick) run and any unknown plan, even when every
   for (const value of ["success", "failure", "cancelled", ""]) assert.equal(run({ ...ok, RUN_DB: "false", CORE_DB: value }), 1, value);
   assert.equal(run({ ...ok, RUN_DB: "true", CORE_DB: "skipped" }), 1);
   assert.equal(run({ ...ok, RUN_DB: "", CORE_DB: "skipped" }), 1);
+});
+
+test("pilot-stack builds and checks the pilot compose stack, never the pilot host", () => {
+  const body = jobs["pilot-stack"];
+  assert.match(body, /^    needs: \[plan\]$/m);
+  assert.ok(body.includes("      - name: Build, start and check the pilot compose stack\n        run: bash deploy/pilot/smoke.sh\n"));
+  assert.doesNotMatch(body, /\$\{\{\s*secrets\./);
+  const smoke = readFileSync(new URL("../deploy/pilot/smoke.sh", import.meta.url), "utf8");
+  assert.doesNotMatch(smoke, /completeworkshq|frmsystems|tunnel run/i);
+  assert.match(smoke, /down -v/);
 });

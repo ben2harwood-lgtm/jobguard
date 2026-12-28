@@ -1,0 +1,521 @@
+{
+  "oracleCommit": "579b854b78778614d81e6c54bd43c5638b9db937",
+  "integrationCommit": "74bb80bd6e7dd3300fd94350389e9d167ef360a5",
+  "previousDraftCommit": "4ba081f10405cfd7a48ce8851c9c338feb9b8bae",
+  "fingerprintMethod": "SHA-256 of sorted UTF-8 <path><tab><Git blob SHA><LF> records. Includes pnpm-lock.yaml, package.json and tsconfig.json of packages/core and packages/ai, and their src/**/*.ts excluding redteam, test and __tests__ path segments and .test.ts/.spec.ts. Fixture and scorer changes must be checked separately.",
+  "readerFingerprints": {
+    "integration": {
+      "count": 238,
+      "sha256": "cfc390cedcfa1e57c464a40ecbf23af9277183020bc9a3102fe1bbaf12395461"
+    },
+    "previousDraft": {
+      "count": 239,
+      "sha256": "c22505e056970765e46fea90c681efa7e2dbd1fca15f1b15f33c00ffc6bb4843"
+    },
+    "firstBlind": {
+      "count": 241,
+      "sha256": "d5366f4e1f0156016245fbf8b6cdb9d81409499c033a08c57215b757c2a39cd5"
+    },
+    "testedDraft": {
+      "count": 241,
+      "sha256": "1cb7f4b832a46bbb10309c4fa9d5f8805ccda60c630d86be2fb5f2451c2c81da"
+    }
+  },
+  "inputAndScoreFileSha256": {
+    "cases.jsonl": "45547136570aba023091dc6895188816972ce199a161ba0e4d312785bfeeeb9c",
+    "followup-holdout.jsonl": "1d3a504f2c38496f4be554dd8c1b50e1bfc0bcd4dffb9c7969c32e1f76d216b4",
+    "audio-transcripts.json": "914026307ed1ea783f8e4c902b784c8fcb26d7b2f1652106dce5b572982ef6d5",
+    "scores.csv": "20aec8642853418581a1c47151061f411c60e60ee4cd7b85da499404cbd19925"
+  },
+  "historicalReplays": {
+    "savedTotal": {
+      "exact": 931,
+      "asks": 622,
+      "knownMissingQuestion": [
+        "J-flat-186",
+        "K-demo-003"
+      ],
+      "withdrawals": {
+        "ids": [
+          "J-flat-138",
+          "J-flat-147",
+          "J-flat-150"
+        ],
+        "fixedChargesPencePerCase": [
+          125000
+        ],
+        "withdrawnPence": 8500
+      }
+    },
+    "original304": {
+      "exact": 284,
+      "asks": 20,
+      "namedRecapsWithExactRowCount": 101,
+      "namedRecaps": 101
+    },
+    "previous35": {
+      "exact": 10,
+      "asks": 25
+    }
+  },
+  "caseCounts": {
+    "authored": 480,
+    "freshFollowup": 18,
+    "textVariants": 861,
+    "recordings": 48,
+    "scoredInputsPerRevision": 1407,
+    "additionalIndependentProbes": 144
+  },
+  "snapshotOutcomes": {
+    "previous": {
+      "authored": {
+        "n": 480,
+        "capture": {
+          "verdicts": {
+            "asks": 276,
+            "exact": 31,
+            "incorrect money": 56,
+            "missing clarification": 91,
+            "missing work": 26
+          },
+          "inputsWithForbiddenAmount": 22,
+          "inputsWithRowRoomFlag": 79,
+          "inputsWithMissingRoomName": 69
+        },
+        "context": {
+          "verdicts": {
+            "asks": 192,
+            "exact": 44,
+            "incorrect money": 76,
+            "missing clarification": 73,
+            "missing work": 95
+          },
+          "inputsWithForbiddenAmount": 19,
+          "inputsWithRowRoomFlag": 61,
+          "inputsWithMissingRoomName": 69
+        }
+      },
+      "authored.held-out": {
+        "n": 96,
+        "capture": {
+          "verdicts": {
+            "asks": 54,
+            "exact": 6,
+            "incorrect money": 9,
+            "missing clarification": 17,
+            "missing work": 10
+          },
+          "inputsWithForbiddenAmount": 3,
+          "inputsWithRowRoomFlag": 12,
+          "inputsWithMissingRoomName": 14
+        },
+        "context": {
+          "verdicts": {
+            "asks": 35,
+            "exact": 10,
+            "incorrect money": 15,
+            "missing clarification": 13,
+            "missing work": 23
+          },
+          "inputsWithForbiddenAmount": 4,
+          "inputsWithRowRoomFlag": 10,
+          "inputsWithMissingRoomName": 14
+        }
+      },
+      "clean": {
+        "n": 24,
+        "capture": {
+          "verdicts": {
+            "asks": 8,
+            "exact": 2,
+            "incorrect money": 2,
+            "missing work": 12
+          },
+          "inputsWithForbiddenAmount": 0,
+          "inputsWithRowRoomFlag": 1,
+          "inputsWithMissingRoomName": 3
+        },
+        "context": {
+          "verdicts": {
+            "asks": 8,
+            "exact": 2,
+            "missing clarification": 1,
+            "missing work": 13
+          },
+          "inputsWithForbiddenAmount": 0,
+          "inputsWithRowRoomFlag": 1,
+          "inputsWithMissingRoomName": 3
+        }
+      },
+      "noisy": {
+        "n": 24,
+        "capture": {
+          "verdicts": {
+            "asks": 6,
+            "exact": 2,
+            "incorrect money": 2,
+            "missing work": 14
+          },
+          "inputsWithForbiddenAmount": 0,
+          "inputsWithRowRoomFlag": 1,
+          "inputsWithMissingRoomName": 3
+        },
+        "context": {
+          "verdicts": {
+            "asks": 6,
+            "exact": 2,
+            "incorrect money": 1,
+            "missing clarification": 1,
+            "missing work": 14
+          },
+          "inputsWithForbiddenAmount": 0,
+          "inputsWithRowRoomFlag": 1,
+          "inputsWithMissingRoomName": 3
+        }
+      },
+      "followup.authored": {
+        "n": 18,
+        "capture": {
+          "verdicts": {
+            "asks": 14,
+            "exact": 2,
+            "incorrect money": 1,
+            "missing clarification": 1
+          },
+          "inputsWithForbiddenAmount": 1,
+          "inputsWithRowRoomFlag": 2,
+          "inputsWithMissingRoomName": 1
+        },
+        "context": {
+          "verdicts": {
+            "asks": 11,
+            "exact": 1,
+            "incorrect money": 2,
+            "missing clarification": 3,
+            "missing work": 1
+          },
+          "inputsWithForbiddenAmount": 1,
+          "inputsWithRowRoomFlag": 1,
+          "inputsWithMissingRoomName": 1
+        }
+      }
+    },
+    "blind": {
+      "authored": {
+        "n": 480,
+        "capture": {
+          "verdicts": {
+            "asks": 262,
+            "exact": 128,
+            "incorrect money": 27,
+            "missing clarification": 48,
+            "missing work": 15
+          },
+          "inputsWithForbiddenAmount": 3,
+          "inputsWithRowRoomFlag": 63,
+          "inputsWithMissingRoomName": 58
+        },
+        "context": {
+          "verdicts": {
+            "asks": 213,
+            "exact": 122,
+            "incorrect money": 35,
+            "missing clarification": 44,
+            "missing work": 66
+          },
+          "inputsWithForbiddenAmount": 3,
+          "inputsWithRowRoomFlag": 52,
+          "inputsWithMissingRoomName": 58
+        }
+      },
+      "authored.held-out": {
+        "n": 96,
+        "capture": {
+          "verdicts": {
+            "asks": 53,
+            "exact": 14,
+            "incorrect money": 9,
+            "missing clarification": 13,
+            "missing work": 7
+          },
+          "inputsWithForbiddenAmount": 3,
+          "inputsWithRowRoomFlag": 12,
+          "inputsWithMissingRoomName": 13
+        },
+        "context": {
+          "verdicts": {
+            "asks": 38,
+            "exact": 16,
+            "incorrect money": 13,
+            "missing clarification": 9,
+            "missing work": 20
+          },
+          "inputsWithForbiddenAmount": 3,
+          "inputsWithRowRoomFlag": 10,
+          "inputsWithMissingRoomName": 13
+        }
+      },
+      "clean": {
+        "n": 24,
+        "capture": {
+          "verdicts": {
+            "asks": 8,
+            "exact": 2,
+            "incorrect money": 3,
+            "missing work": 11
+          },
+          "inputsWithForbiddenAmount": 0,
+          "inputsWithRowRoomFlag": 1,
+          "inputsWithMissingRoomName": 3
+        },
+        "context": {
+          "verdicts": {
+            "asks": 8,
+            "exact": 2,
+            "incorrect money": 1,
+            "missing clarification": 1,
+            "missing work": 12
+          },
+          "inputsWithForbiddenAmount": 0,
+          "inputsWithRowRoomFlag": 1,
+          "inputsWithMissingRoomName": 3
+        }
+      },
+      "noisy": {
+        "n": 24,
+        "capture": {
+          "verdicts": {
+            "asks": 6,
+            "exact": 2,
+            "incorrect money": 2,
+            "missing work": 14
+          },
+          "inputsWithForbiddenAmount": 0,
+          "inputsWithRowRoomFlag": 1,
+          "inputsWithMissingRoomName": 3
+        },
+        "context": {
+          "verdicts": {
+            "asks": 6,
+            "exact": 2,
+            "incorrect money": 1,
+            "missing clarification": 1,
+            "missing work": 14
+          },
+          "inputsWithForbiddenAmount": 0,
+          "inputsWithRowRoomFlag": 1,
+          "inputsWithMissingRoomName": 3
+        }
+      },
+      "followup.authored": {
+        "n": 18,
+        "capture": {
+          "verdicts": {
+            "asks": 14,
+            "exact": 1,
+            "incorrect money": 1,
+            "missing clarification": 2
+          },
+          "inputsWithForbiddenAmount": 1,
+          "inputsWithRowRoomFlag": 2,
+          "inputsWithMissingRoomName": 1
+        },
+        "context": {
+          "verdicts": {
+            "asks": 11,
+            "exact": 1,
+            "incorrect money": 1,
+            "missing clarification": 3,
+            "missing work": 2
+          },
+          "inputsWithForbiddenAmount": 1,
+          "inputsWithRowRoomFlag": 1,
+          "inputsWithMissingRoomName": 1
+        }
+      }
+    },
+    "draft": {
+      "authored": {
+        "n": 480,
+        "capture": {
+          "verdicts": {
+            "asks": 265,
+            "exact": 124,
+            "incorrect money": 24,
+            "missing clarification": 52,
+            "missing work": 15
+          },
+          "inputsWithForbiddenAmount": 0,
+          "inputsWithRowRoomFlag": 63,
+          "inputsWithMissingRoomName": 58
+        },
+        "context": {
+          "verdicts": {
+            "asks": 214,
+            "exact": 118,
+            "incorrect money": 35,
+            "missing clarification": 47,
+            "missing work": 66
+          },
+          "inputsWithForbiddenAmount": 3,
+          "inputsWithRowRoomFlag": 52,
+          "inputsWithMissingRoomName": 58
+        }
+      },
+      "authored.held-out": {
+        "n": 96,
+        "capture": {
+          "verdicts": {
+            "asks": 56,
+            "exact": 14,
+            "incorrect money": 5,
+            "missing clarification": 14,
+            "missing work": 7
+          },
+          "inputsWithForbiddenAmount": 0,
+          "inputsWithRowRoomFlag": 12,
+          "inputsWithMissingRoomName": 13
+        },
+        "context": {
+          "verdicts": {
+            "asks": 39,
+            "exact": 16,
+            "incorrect money": 12,
+            "missing clarification": 9,
+            "missing work": 20
+          },
+          "inputsWithForbiddenAmount": 3,
+          "inputsWithRowRoomFlag": 10,
+          "inputsWithMissingRoomName": 13
+        }
+      },
+      "clean": {
+        "n": 24,
+        "capture": {
+          "verdicts": {
+            "asks": 8,
+            "exact": 2,
+            "incorrect money": 3,
+            "missing work": 11
+          },
+          "inputsWithForbiddenAmount": 0,
+          "inputsWithRowRoomFlag": 1,
+          "inputsWithMissingRoomName": 3
+        },
+        "context": {
+          "verdicts": {
+            "asks": 8,
+            "exact": 2,
+            "incorrect money": 1,
+            "missing clarification": 1,
+            "missing work": 12
+          },
+          "inputsWithForbiddenAmount": 0,
+          "inputsWithRowRoomFlag": 1,
+          "inputsWithMissingRoomName": 3
+        }
+      },
+      "noisy": {
+        "n": 24,
+        "capture": {
+          "verdicts": {
+            "asks": 6,
+            "exact": 2,
+            "incorrect money": 2,
+            "missing work": 14
+          },
+          "inputsWithForbiddenAmount": 0,
+          "inputsWithRowRoomFlag": 1,
+          "inputsWithMissingRoomName": 3
+        },
+        "context": {
+          "verdicts": {
+            "asks": 6,
+            "exact": 2,
+            "missing clarification": 1,
+            "missing work": 15
+          },
+          "inputsWithForbiddenAmount": 0,
+          "inputsWithRowRoomFlag": 1,
+          "inputsWithMissingRoomName": 3
+        }
+      },
+      "followup.authored": {
+        "n": 18,
+        "capture": {
+          "verdicts": {
+            "asks": 14,
+            "exact": 1,
+            "missing clarification": 3
+          },
+          "inputsWithForbiddenAmount": 0,
+          "inputsWithRowRoomFlag": 2,
+          "inputsWithMissingRoomName": 1
+        },
+        "context": {
+          "verdicts": {
+            "asks": 12,
+            "exact": 1,
+            "missing clarification": 3,
+            "missing work": 2
+          },
+          "inputsWithForbiddenAmount": 0,
+          "inputsWithRowRoomFlag": 1,
+          "inputsWithMissingRoomName": 1
+        }
+      }
+    }
+  },
+  "nativeSuites": {
+    "ai": {
+      "filesPassed": 64,
+      "testsPassed": 16791,
+      "expectedFailures": 267
+    },
+    "core": {
+      "filesPassed": 237,
+      "testsPassed": 5009
+    },
+    "savedTotalSeed20261130": {
+      "fuzz": {
+        "asks": 1128,
+        "exact": 872
+      },
+      "hostile": {
+        "asks": 1653,
+        "exact": 347
+      }
+    }
+  },
+  "postgresQuoteChecks": [
+    {
+      "scenario": "reversed recap",
+      "netPence": 41000
+    },
+    {
+      "scenario": "withdrawn work",
+      "netPence": 30500
+    },
+    {
+      "scenario": "hall rail and bathroom handle",
+      "netPence": 17000,
+      "grossPence": 20400
+    }
+  ],
+  "phoneWidthBrowser": {
+    "width": 360,
+    "height": 800,
+    "finalAttempts": 1,
+    "passed": true,
+    "source": "pinned test WAV via Chromium fake microphone and bundled Vosk",
+    "reopenedQuoteNetPence": 90000,
+    "confirmedCounts": [
+      {
+        "work": "doors",
+        "quantity": 6,
+        "builderEnteredRatePence": 5000
+      }
+    ],
+    "earlierBuildObservation": "An earlier build recognised doors as board once. Identical-bundle retry passed."
+  }
+}

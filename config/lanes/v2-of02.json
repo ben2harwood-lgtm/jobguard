@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-of02": {
+      "branches": [
+        "claude/of02-reply-limit-1797040000"
+      ],
+      "note": "RED (definer path). OF-02 pre-pilot MUST, migration 2259: V2-gated redefine of 2158's app.v2_fact_reply_scope_open so a live reply link is looked up before the global failed-token count and always opens; the count applies only to tokens that open nothing, and at the limit they add no failure row. Signature, owner, security and grants unchanged. Seed: the E2 limit case now proves a live link opens and answers past the count, plus an OF-02 catalog and rerun test.",
+      "allow": [
+        "packages/db/migration-notes/2259_v2_fact_reply_link_limit.md",
+        "packages/db/migrations/2259_v2_fact_reply_link_limit.sql",
+        "packages/db/test/migration-proofs/2259_v2_fact_reply_link_limit.proof.json",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

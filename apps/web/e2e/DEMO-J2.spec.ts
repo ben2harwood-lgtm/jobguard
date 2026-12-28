@@ -145,7 +145,7 @@ test("DEMO-J2 recovery-18800 reaches all five figures through the complete fresh
   await expect(page.getByTestId("confirmed-line-count")).toHaveText("5");
   await click(page, "Price the work");
   await expect(page.locator(".quote-editor")).toHaveAttribute("data-quote-ready", "true");
-  await expect(page.getByTestId("quote-net")).toHaveText("GBP 18,800.00");
+  await expect(page.getByTestId("quote-net")).toHaveText("£18,800.00");
   await click(page, "Save draft revision");
   await expect(page.getByTestId("quote-revision")).toHaveText("1");
   for (const step of ["Preview this quote", "Simulate sending this quote", "Continue fake worker", "Record practice acceptance", "Start this practice job"]) await click(page, step);
@@ -158,11 +158,11 @@ test("DEMO-J2 recovery-18800 reaches all five figures through the complete fresh
   await click(page, "Check file integrity");
   await click(page, "Complete this stage");
   await expect(page.getByTestId("stage-status")).toHaveText("Complete");
-  await click(page, "Rebuild from approved sources");
+  await click(page, "Update with approved extras");
   await expect(page.getByTestId("final-gross")).toHaveText("£22,560.00");
   for (const name of ["Protect room", "Prepare walls", "Paint walls", "Finish trim", "Clean site"]) {
-    await page.getByLabel(`Disposition ${name}`, { exact: true }).selectOption("done");
-    await expect(page.getByLabel(`Disposition ${name}`, { exact: true })).toHaveValue("done");
+    await page.getByLabel(`Status ${name}`, { exact: true }).selectOption("done");
+    await expect(page.getByLabel(`Status ${name}`, { exact: true })).toHaveValue("done");
   }
   const terms = button(page, "Accept final check terms");
   await expect(page.getByTestId("final-account-lock")).toHaveAttribute("aria-busy", "false");
@@ -174,7 +174,7 @@ test("DEMO-J2 recovery-18800 reaches all five figures through the complete fresh
   await click(page, "Run the final check (practice)");
   // Read-only wait for the real worker, as in DEMO-J1.
   await expect.poll(async () => (await (await page.request.get(`/api/jobs/${jobId}/final-check`)).json()).state, { timeout: 180_000, intervals: [3_000] }).toBe("completed");
-  await click(page, "Load the saved final check");
+  await click(page, "Check again");
   await page.goto(`/jobs/${jobId}#final-account-title`);
   await click(page, "Issue and simulate this invoice");
   await expect(page.getByTestId("invoice-gross")).toHaveText("GBP 22,560.00");

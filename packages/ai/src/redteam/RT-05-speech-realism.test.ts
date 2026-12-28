@@ -5,7 +5,7 @@ import { parseCaptureFixture } from "../capture-fixture-parser.js";
 import { checkSpokenNumbers, readSpokenJob } from "../context-reader.js";
 
 const sourceId = "00000000-0000-4000-8000-000000000005";
-const cases: { id: string; transcript: string; finding?: string }[] = JSON.parse(
+const cases: { id: string; transcript: string; finding?: string; status?: string }[] = JSON.parse(
   readFileSync(new URL("./corpus/RT-05-speech-realism.v1.json", import.meta.url), "utf8"),
 );
 function words(number: number): string {
@@ -33,8 +33,11 @@ describe("RT-05 disfluent money qualifiers", () => {
   // and a missing question must not conceal a repaired price (or the other way round).
   const p0 = cases.filter(item => /^RT-05-F00[1-4]$/u.test(item.finding ?? ""));
   for (const item of p0) for (const path of paths) {
-    const before = item.finding !== "RT-05-F004";
-    const keepsWrongMoney = before || path === "capture" || path === "gateway";
+    // SQ-ST-03 closed RT-05-206, 208, 218 and 230 (an allowance, limit or range is never a fixed price): a case marked
+    // pass must pass on every path.
+    const open = item.status !== "pass";
+    const before = open && item.finding !== "RT-05-F004";
+    const keepsWrongMoney = open && (before || path === "capture" || path === "gateway");
     (keepsWrongMoney ? it.fails : it)(`${item.finding} ${item.id} ${path}: qualified money stays open`, async () => {
       expect((await outcome(path, item.transcript)).prices).toEqual([null]);
     });

@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-seed-final-check-race": {
+      "branches": [
+        "claude/project-thread-trp08u-fcrace"
+      ],
+      "note": "Test only: the seed's Q74 tests hold the job's Final Check cycle lock so the scheduled worker can't finish the check before the explicit request and the refused issue.",
+      "allow": [
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

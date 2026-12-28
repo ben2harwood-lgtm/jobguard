@@ -5,7 +5,7 @@ import { verifySignedAuditExport } from "../dist/audit-export-repository.js";
 const usage = "Usage: node packages/db/tools/verify-audit-export.mjs <export.json> [--trusted-public-key <public.pem>]";
 const args = process.argv.slice(2);
 if (args.length === 1 && args[0] === "--help") {
-  console.log(`${usage}\nExit 0: integrity verified against independently obtained public key; 1: invalid integrity or signer not independently trusted; 2: invalid input/unreadable file. The signature proves export integrity only. A key copied from the same untrusted export does not independently establish trust. Checkpoint origin is asserted by the export signer, not externally timestamped.`);
+  console.log(`${usage}\nExit 0: integrity verified against independently obtained public key, with every event in full; 1: invalid integrity, signer not independently trusted, or some events left out as stubs (redactedCount); 2: invalid input/unreadable file. The signature proves export integrity only. A key copied from the same untrusted export does not independently establish trust. Checkpoint origin is asserted by the export signer, not externally timestamped.`);
 } else if ((args.length !== 1 && args.length !== 3) || !args[0] || args[0].startsWith("--") || (args.length === 3 && (args[1] !== "--trusted-public-key" || !args[2]))) {
   console.error(usage); process.exitCode = 2;
 } else {

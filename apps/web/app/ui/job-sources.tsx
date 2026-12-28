@@ -3,13 +3,14 @@ import { jobPageFetch as fetch } from "./job-page-fetch";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LINKED_JOB_COPY, customerMessageInputV1, customerMessageReadV1, diaryInputV1, diaryReadV1, type CustomerMessageRead, type DiaryRead } from "@jobguard/core";
 import styles from "./practice-receipts.module.css";
+import { BRAND_NAME } from "../brand";
 
 const when = (value: string) => new Date(value).toLocaleString("en-GB", { timeZone: "Europe/London", dateStyle: "medium", timeStyle: "short" });
 type Kind = "diary" | "customer-messages";
 const refusal = (status: number, code: string | undefined) =>
  code === "POST_LOCK_WORK_REQUIRES_LINKED_JOB" ? `${LINKED_JOB_COPY}. This job's final account is locked.` :
  code === "METER_UPGRADE_REQUIRED" ? "Your plan has no room for another job on site. Review your jobs or upgrade your plan, then try again." :
- code === "METER_PROJECTION_MISMATCH" ? "The jobs-on-the-go record needs checking. Reload the job and try again. Your note has not been saved." :
+ code === "METER_PROJECTION_MISMATCH" ? "This job needs checking. Reload the job and try again. Your note has not been saved." :
  code === "JOB_WORK_CLOSED" ? "Work on this job is closed. Your note has not been saved." :
  code === "JOB_NOT_LIVE" ? "Notes and messages can only be added while the job is live." :
  status === 409 ? "That save conflicted with an earlier one. The saved list has been reloaded." :
@@ -54,14 +55,16 @@ export function JobDiary({ jobId, extrasHref }: { jobId: string; extrasHref?: st
  const { view, busy, error, save, pending } = useSource<DiaryRead>(jobId, "diary", raw => diaryReadV1.parse(raw));
  const [onSite, setOnSite] = useState(false);
  const [text, setText] = useState(""), [mode, setMode] = useState<"typed" | "dictated_text">("typed");
- const extrasLabel = "Log an extra", extrasIndex = view?.notice.indexOf(extrasLabel) ?? -1;
+ // CW-03: the stored diary notice still names the old product; show the current brand (display only, the API keeps it).
+ const notice = view?.notice.replaceAll("JobGuard", BRAND_NAME) ?? "";
+ const extrasLabel = "Log an extra", extrasIndex = notice.indexOf(extrasLabel);
  const submit = async (retry: boolean) => {
   const command = retry && pending.current ? pending.current : diaryInputV1.parse({ version: "job-diary-input.v1", commandId: crypto.randomUUID(), entryMode: mode, onSite, text });
   if (await save(command)) { setText(""); setOnSite(false); }
  };
  return <section id="job-diary" className={styles.panel} aria-labelledby="job-diary-title" aria-busy={busy} data-testid="job-diary">
   <h2 id="job-diary-title">Job diary</h2>
-  {view && <p data-testid="diary-notice">{extrasHref && extrasIndex >= 0 ? <>{view.notice.slice(0, extrasIndex)}<a href={extrasHref}>{extrasLabel}</a>{view.notice.slice(extrasIndex + extrasLabel.length)}</> : view.notice}</p>}
+  {view && <p data-testid="diary-notice">{extrasHref && extrasIndex >= 0 ? <>{notice.slice(0, extrasIndex)}<a href={extrasHref}>{extrasLabel}</a>{notice.slice(extrasIndex + extrasLabel.length)}</> : notice}</p>}
   {error && <p role="alert">{error}</p>}
   <div className={styles.field}><label htmlFor="diary-text">Note</label><textarea id="diary-text" value={text} maxLength={8000} disabled={busy} onChange={e => setText(e.target.value)}/></div>
   <div className={styles.actions}>

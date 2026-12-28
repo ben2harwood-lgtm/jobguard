@@ -30,3 +30,24 @@ Synthetic version IDs prove this adapter contract, not S3 verification or durabl
 No new dependency or migration is required. Live intake remains behind D04 and G2 and needs
 an approved provider/data-flow entry, durable storage and command processing, real attachment
 inspection and release evidence before it can be registered. This entry grants no approval.
+
+## P3 pilot identity email seam (16 December 2026)
+
+A Brevo (EU) transport for pilot sign-in codes and owner invites exists in
+`apps/api/src/auth/pilot-identity-email.ts`, but is unconstructable while this record is
+`proposed`: `requirePilotEmailApproval` refuses unless its narrow entry
+`d04_pilot_identity_email_brevo_v1` (`apps/api/src/auth/pilot-email-decision.ts`) is `approved`;
+approving it approves nothing else under D04. Approval would need to enumerate Brevo's EU processing,
+storage, logging, subprocessors, retention and DPA. Data flow:
+`docs/operations/identity-email-data-flow.md` (P3 section). No send has happened.
+
+## Pilot identity email: Brevo (approved entry `d04_pilot_identity_email_brevo_v1`)
+
+- **Route entry status:** `approved` for this single route only. The record's own Status and the broad `provider_residency_policy_v1` stay `proposed`.
+- **Approver / evidence:** Ben Harwood (founder), FRM SYSTEMS LTD. Intent was given on 12 Dec 2026 (project message cmsg_017sAKPbdvcrmzH55hP5zkSL4yCDHqk19QwsQUXwCkDCYJ). Confirmation in his own words: 16 Dec 2026 22:17 UTC, project message cmsg_017sAKPbdvcrmzH55hP5zkSL81J4LrG4rA3M9oZDXp9MGH ("I approve Brevo for pilot sign-in and invite emails only").
+- **Route:** Brevo (Sendinblue SAS, France) transactional API `https://api.brevo.com/v3/smtp/email`, free tier, called by the JobGuard API on the OVH UK pilot server.
+- **Data sent:** recipient email address, an eight-digit sign-in code, or a single-use https invite link. Nothing else: no names, firm data, ids, digests or customer content. Only `identity_challenge` and `pilot_owner_invite` are accepted; every other kind is refused before the network.
+- **Residency (Brevo's statement, checked 16 Dec 2026):** stored in the EU. Primary hosting is OVH (France, Germany) with Google Cloud (Belgium) copies; backups are encrypted. Brevo's DPA and subprocessor list must be accepted and saved at sign-up, and re-checked before production.
+- **Retention:** Brevo's transactional logs follow its default retention. JobGuard keeps only the keyed digest of the code (0111) and no message copy.
+- **Kill switch:** remove `JOBGUARD_PILOT_BREVO_KEY` or revert this entry to `proposed`. Sign-in then fails closed, with no fallback.
+- **Scope limits:** pilot (`pilot_no_charge`) only. No customer, crew, marketing or payment email. Production needs a new entry.

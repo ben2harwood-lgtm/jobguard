@@ -1,0 +1,34 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-e6-apply-tell": {
+      "branches": [
+        "codex/sandbox/v2-e6-apply-tell"
+      ],
+      "note": "RED Q108 V2-E6 apply and tell. Applying the afternoon check's swap moves the two plan tasks, makes each affected trade's crew brief again once and asks the customer one access question through E2's reply link (local catcher only), all in one transaction with a swap record. A retry with the same command id returns the first outcome. Migration 2220 (append-only, firm-locked). Base v2/main. Local V2 only.",
+      "allow": [
+        "packages/db/migrations/2220_v2_swap_tell.sql",
+        "packages/db/migration-notes/2220_v2_swap_tell.md",
+        "packages/db/test/migration-proofs/2220_v2_swap_tell.proof.json",
+        "packages/db/test/purchase-order-audit.integration.test.ts",
+        "packages/db/src/v2-swap-tell-repository.ts",
+        "packages/db/src/v2-work-plan-repository.ts",
+        "packages/db/src/v2-crew-brief-repository.ts",
+        "packages/db/src/v2-fact-reply-repository.ts",
+        "packages/db/src/index.ts",
+        "tools/v2/bootstrap.mjs",
+        "apps/api/src/workspace/afternoon-check.application.ts",
+        "apps/api/src/workspace/swap-tell.application.ts",
+        "apps/api/src/workspace/swap-tell.application.test.ts",
+        "apps/api/src/workspace/application.ts",
+        "apps/api/src/workspace/index.ts",
+        "apps/web/app/api/v2-backend/jobs/[id]/swap-tell/route.ts",
+        "apps/web/app/(designed)/jobs/[id]/work/afternoon-check.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/afternoon-check.test.tsx",
+        "tools/v2/firm-lock/FL-E6.checks.mjs",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/afternoon-check.browser.test.mjs"
+      ]
+    }
+  }
+}

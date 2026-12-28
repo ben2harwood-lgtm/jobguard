@@ -10,7 +10,7 @@ import { expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
 
 import { launchV2Browser, signInOnce, v2Context } from "./test/browser-session.mjs";
 
-const warning = "Prepared by JobGuard from your plan. You must check and complete it. It is not a certificate.";
+const warning = "Prepared by Complete Works from your plan. You must check and complete it. It is not a certificate.";
 let origin, browser, storageState, jobId, jobTitle, jobAddress;
 before(async () => {
   browser = await launchV2Browser();

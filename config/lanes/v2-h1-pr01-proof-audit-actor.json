@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-pr01-proof-audit-actor": {
+      "branches": [
+        "claude/h1-pr01-proof-audit-actor-1797360000"
+      ],
+      "note": "H1 pre-pilot PR-01 (RED audit, no migration): main's canonical proof.completed audit event names the linked V2 builder's own membership, not the shared practice membership the proof service acts through.",
+      "allow": [
+        "packages/db/src/proof-repository.ts",
+        "packages/db/src/proof-replacement.test.ts",
+        "apps/api/src/proof/v2-proof.application.ts",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

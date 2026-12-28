@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-sq18-scale-words": {
+      "branches": ["claude/sq18-scale-words-4lzypu"],
+      "note": "SQ-18 (Ben approved 18 Dec): spoken scale words never nest. After 'thousand' only 1-999 may follow, so 'two thousand and forty five hundred pounds' is not read as one amount (stays open and asked), never £6,500. Both number readers (capture spokenPounds and the cited-figure reader) plus the golden parser hash.",
+      "test": "pnpm --filter @jobguard/ai exec vitest run --maxWorkers=2 src/capture-plain-words.test.ts src/spoken-ai-read.test.ts",
+      "allow": ["packages/ai/src/capture-fixture-parser.ts", "packages/ai/src/spoken-figure.ts", "packages/ai/src/capture-plain-words.test.ts", "packages/ai/src/spoken-ai-read.test.ts", "docs/fixtures/ai/golden-run.v1.json"]
+    }
+  }
+}

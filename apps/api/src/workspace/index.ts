@@ -2,9 +2,17 @@ export * from "./application.js";
 export * from "./work-plan.application.js";
 export * from "./measurement.application.js";
 export * from "./materials.application.js";
+// V2 b1a walk session record
+export * from "./walk.application.js";
 export * from "./crew-contact.application.js";
+export * from "./accounts-export.application.js";
 export * from "./crew-brief.application.js";
 export * from "./price-book.application.js";
+export * from "./customer-import.application.js";
+export * from "./practice-job.application.js";
+export * from "./vat-registration.application.js";
+export * from "./stage-invoice.application.js";
+export * from "./invoice-number-run.application.js";
 export * from "./site-attendance.application.js";
 // V2-C6
 export * from "./quote-add-line.application.js";
@@ -12,6 +20,8 @@ export * from "./quote-add-line.application.js";
 export * from "./plan-clashes.application.js";
 export * from "./open-fact.application.js";
 export * from "./fact-reply.application.js";
+// V2-E7 reminders.
+export * from "./fact-reminder.application.js";
 export * from "./contracts.js";
 export * from "./workspace.service.js";
 export * from "./workspace-session.js";
@@ -29,7 +39,13 @@ export * from "../decisions/contracts.js";
 export * from "../decisions/decisions.application.js";
 
 export * from "../proof/contracts.js";
+// QW-4 snag list and the V2-G1 snag register.
+export * from "../snag.application.js";
+export * from "./snag-register.application.js";
 export * from "../proof/proof.application.js";
+// V2-G2 handover pack versions and V2-G3 release.
+export * from "./handover.application.js";
+export * from "./handover-release.application.js";
 export * from "./fee-illustration.contracts.js";
 export * from "./fee-illustration.application.js";
 
@@ -146,6 +162,8 @@ export { NoticeFixtureApplication, assertNoticeFixtureMode, noticeFixtureFailure
 export { InterimDraftApplication, interimDraftFailure } from "../interim-draft.application.js";
 export { ConnectorPromotionApplication } from "../connectors/promotion.application.js";
 
+// V2-D4B
+export * from "./crew-brief-translation.application.js";
 // Q06 V2-K9 RAMS draft (separate registration block).
 export { RamsApplication, RamsError, type RamsScreen } from "./rams.application.js";
 // V2-K2A: builder-only calendar link application.
@@ -158,7 +176,15 @@ export { V2InboundMailApplication } from "../v2-inbound-mail.application.js";
 export * from "./stock.application.js";
 // V2-E4: afternoon check.
 export * from "./afternoon-check.application.js";
+// V2-E6: apply and tell.
+export * from "./swap-tell.application.js";
+// V2-E8: tomorrow's crew lists.
+export * from "./crew-day-list.application.js";
+// V2-F1: builder-recorded trade progress.
+export * from "./task-progress.application.js";
 // V2-K10: read-only builder budget.
 export { V2JobProfitApplication } from "./v2-job-profit.application.js";
 // V2-K8: builder-only hire application.
 export { HireApplication, type HireItem, type HireTask } from "./hire.application.js";
+// V2-DF-12: keeping and deleting a job's data.
+export * from "./data-keeping.application.js";

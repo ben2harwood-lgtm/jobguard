@@ -46,6 +46,6 @@ export function activationEffects(mode: ActivationMode): Readonly<{activations:1
 }
 
 export const activationDisclosure = Object.freeze({
-  pilot: "No charge — this real-pilot activation creates no JobGuard fee, obligation, journal, or collection request.",
+  pilot: "No charge — this real-pilot activation creates no Complete Works fee, obligation, journal, or collection request.",
   illustration: "Illustrative only until D01 approval: £79.00 principal and a 1.5% accepted-net-value recovery cap. No real charge or collection.",
 });

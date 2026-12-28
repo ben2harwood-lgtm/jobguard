@@ -1,0 +1,30 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-df11-accounts-export": {
+      "branches": [
+        "codex/sandbox/v2-df11-accounts-export"
+      ],
+      "note": "RED Q142 V2-DF-11 accounts CSV export (money, read only, no migration). The signed-in builder downloads their own firm's issued invoices, recorded payments (with reversals as money taken back out) or confirmed supplier bills for a date range of up to a year, laid out for Xero's or QuickBooks' import. Every typed cell goes through core's space-aware csvCell (main's cb_csv_cell rule plus a leading space); amounts are exact pounds from stored pence. Every read joins app.job, whose v2_practice_firm rule keeps other firms out; v2_work_plan_editor makes it builder-only. Over 5,000 rows is refused, never trimmed. Writes and sends nothing. Base v2/main. Local V2 only.",
+      "allow": [
+        "apps/api/src/workspace/accounts-export.application.ts",
+        "apps/api/src/workspace/application.ts",
+        "apps/api/src/workspace/index.ts",
+        "apps/web/app/(designed)/accounts/accounts-export.test.tsx",
+        "apps/web/app/(designed)/accounts/accounts-screen.tsx",
+        "apps/web/app/(designed)/accounts/page.test.tsx",
+        "apps/web/app/(designed)/accounts/page.tsx",
+        "apps/web/app/(designed)/home-screens.tsx",
+        "apps/web/app/(designed)/more/page.tsx",
+        "apps/web/app/(designed)/prices/page.test.tsx",
+        "apps/web/app/api/v2-backend/accounts/export/route.test.ts",
+        "apps/web/app/api/v2-backend/accounts/export/route.ts",
+        "packages/core/src/index.ts",
+        "packages/db/src/index.ts",
+        "packages/db/src/v2-accounts-export.test.ts",
+        "packages/db/src/v2-accounts-export.ts",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

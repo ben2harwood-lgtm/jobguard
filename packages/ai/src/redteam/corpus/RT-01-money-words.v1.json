@@ -947,7 +947,7 @@
       ],
       "lineCount": 1
     },
-    "status": "open-finding",
+    "status": "pass",
     "finding": "RT-01-F041"
   },
   {

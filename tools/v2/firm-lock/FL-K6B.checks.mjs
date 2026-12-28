@@ -1,11 +1,8 @@
-// K6B (migration 2198): firm A/B proof for the supplier document tables a forwarded file is filed into.
+// K6B (migration 2198): firm A/B proof for the forwarded file a mail item keeps. The supplier document tables it is filed
+// into are proved by FL-SUP (2356, carried over from this piece onto the main branch).
 import { registerFirmChecks } from "./checks-lib.mjs";
 
 export const families = {
-  "supplier documents": [
-    ["app.supplier_document", "job_id"], ["app.supplier_document_version", "job_id"], ["app.supplier_document_intake", "job_id"],
-    ["app.supplier_fact_proposal", "job_id"], ["app.supplier_fact_revision", "job_id"],
-  ],
   "forwarded files": [["app.v2_inbound_attachment", "item_id"]],
 };
 

@@ -59,13 +59,13 @@ test("paid main bill still flags an approved unbilled catch on Today and overvie
   if (await terms.isEnabled()) await terms.click();
   await expect(panel).toHaveAttribute("aria-busy", "false");
   // Known stale account state belongs to REAL-OWN-JOB-TO-PAID.
-  if (!(await complete.isEnabled())) await click(page, "Rebuild from approved sources");
+  if (!(await complete.isEnabled())) await click(page, "Update with approved extras");
   await expect(complete).toBeEnabled(); await complete.click();
   await expect(panel.getByTestId("lock-state")).toHaveText("Final account completed");
-  await click(page, "Load the saved final check");
+  await click(page, "Check again");
   await click(page, "Run the final check (practice)");
   await expect.poll(async () => {
-    await click(page, "Load the saved final check");
+    await click(page, "Check again");
     return page.getByTestId("final-check-status").textContent();
   }, { timeout: 180_000, intervals: [1000, 3000, 5000] }).toMatch(/found [1-9]/u);
   const item = page.getByTestId("final-check-item").filter({ hasText: "kitchen ceiling" });
@@ -85,7 +85,7 @@ test("paid main bill still flags an approved unbilled catch on Today and overvie
   const draft = page.getByTestId(`variation-${catches[0].id}`);
   await expect(draft).toContainText("kitchen ceiling");
   await expect(draft.getByRole("button", { name: "Change price", exact: true })).toBeVisible();
-  await expect(draft.getByRole("button", { name: "Approve exact revision", exact: true })).toHaveCount(0);
+  await expect(draft.getByRole("button", { name: "Approve this price", exact: true })).toHaveCount(0);
 
   // Issue and pay the original locked account without treating its payment as
   // coverage of the ceiling's later commercial revision.
@@ -108,7 +108,7 @@ test("paid main bill still flags an approved unbilled catch on Today and overvie
   await draft.getByLabel(/New price/u).fill("150.00");
   await draft.getByRole("button", { name: "Save new proposed revision", exact: true }).click();
   await expect(draft).toContainText("Price revision 1 · £150.00");
-  await draft.getByRole("button", { name: "Approve exact revision", exact: true }).click();
+  await draft.getByRole("button", { name: "Approve this price", exact: true }).click();
   await expect(draft).toContainText("Approved and saved");
   const paid = await page.request.post(`/api/jobs/${jobId}/customer-invoices/${main.id}/receipts`, { data: {
     version: "practice-customer-receipt.record.v1", commandId: crypto.randomUUID(), invoiceId: main.id,

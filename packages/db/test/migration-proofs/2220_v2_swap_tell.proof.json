@@ -1,0 +1,6 @@
+{
+  "migration": "2220_v2_swap_tell.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}
