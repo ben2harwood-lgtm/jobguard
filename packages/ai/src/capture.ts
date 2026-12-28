@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { CAPTURE_PROMPT_VERSION, CAPTURE_SCHEMA_VERSION, jobRecordProposalV1, type JobRecordProposal } from "@jobguard/core";
 import { FixtureAiProvider } from "./fixture-provider.js";
 import { AiGateway } from "./gateway.js";
-import { parseCaptureFixture } from "./capture-fixture-parser.js";
+import { CaptureFixtureError, consecutiveDigitSeparators, parseCaptureFixture } from "./capture-fixture-parser.js";
 import { withoutUncitedRows } from "./uncited-rows.js";
 import { withRelativePriceRows } from "./relative-price-rows.js";
 import { withOneItemPrice } from "./one-item-price.js";
@@ -14,6 +14,8 @@ export const PINNED_CAPTURE_MODEL = "fixture-capture-v1" as const;
 /** Zero-spend structured fixture route. Labels/evaluation expectations are never
  * passed to the parser or provider. This is not a live-model evaluation. */
 export async function extractCaptureFixture(sourceId: string, text: string, fixtureId: string, options?: { unsure?: readonly UnsureSpan[] }): Promise<JobRecordProposal> {
+  // Reject new input before drafting. Older saved notes can still be read with a malformed price left open.
+  if (consecutiveDigitSeparators.test(text)) throw new CaptureFixtureError("INVALID_FIXTURE_SOURCE");
   // ONE-ITEM (Ben 23 Dec): last, so it sees exactly what today's reader made of a one-item recording.
   const proposal = withOneItemPrice(text, withRelativePriceRows(text, withoutUncitedRows(text, parseCaptureFixture(sourceId, text, options))), options);
   const gateway = new AiGateway(new FixtureAiProvider({ [fixtureId]: { output: proposal, citations: collectSpans(proposal) } }), () => ({ tenantId: "tenant-a" }));
