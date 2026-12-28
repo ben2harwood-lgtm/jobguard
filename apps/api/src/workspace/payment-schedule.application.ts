@@ -1,6 +1,7 @@
 import type { Pool } from "pg";
 import { PaymentScheduleRepository, PracticeAccessError } from "@jobguard/db";
 import { PracticeAccess } from "../practice-access.js";
+import { v2FeatureMode } from "@jobguard/core";
 
 export class PaymentScheduleApplication {
   private readonly access: PracticeAccess;
@@ -10,7 +11,8 @@ export class PaymentScheduleApplication {
     this.schedules = new PaymentScheduleRepository(pool);
   }
   private async authorize(jobId: string) {
-    if (process.env.JOBGUARD_LOCAL_V2 !== "1" || process.env.JOBGUARD_ENV !== "synthetic_demo") {
+    // CW-46: rehearsal and the V2 pilot; the repository checks the pilot database marker.
+    if (v2FeatureMode(process.env) === null) {
       throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
     }
     return this.access.job(jobId);
