@@ -1,3 +1,4 @@
+import { v2FeatureMode } from "@jobguard/core";
 import { CrewBriefError, WorkPlanError, crewBriefCommandV1, crewBriefQueryV1, type CrewBriefCommand } from "@jobguard/db";
 import { NextResponse } from "next/server";
 import { isTrustedBrowserOrigin } from "../../../../contractor/origin";
@@ -14,6 +15,8 @@ function failure(error: unknown) {
 }
 
 export async function GET(request: Request, { params }: Route) {
+  // CW-46 plan area: crew briefs open in the pilot with the crew pages (after the crew-list session fix), not before.
+  if (process.env.JOBGUARD_LOCAL_V2 === "1" && v2FeatureMode(process.env) === "pilot") return reply({ trades: [], briefs: [], code: "PILOT_OFF" });
   if (!enabled()) return reply({ code: "NOT_FOUND" }, 404);
   const search = new URL(request.url).searchParams;
   const query = crewBriefQueryV1.safeParse({ version: "v2-crew-brief-query.v1",
