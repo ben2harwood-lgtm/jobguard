@@ -237,21 +237,23 @@ const paidBill = z.object({
   lock: z.object({ finalAccountRevisionId: z.guid() }),
   account: z.object({ id: z.guid(), lines: z.array(z.object({ kind: z.string(), commercialRevisionId: z.guid().nullish() })) }),
 });
-/** null: an answer left something out, so this can't be said either way. Never read as "no extras". */
+/** null: an answer left something out, so this can't be said either way. Never read as "no extras". Anything that rules the
+ * job out is looked at first, so a job that can't count is never "unknown" and never hides the yearly figure. */
 function paidWithExtras(value: JobValue, invoices: PracticeInvoiceResponse["invoices"], raw: unknown): boolean | null {
-  const extras = value.approvedExtras, paid = value.recordedGross.pence;
+  const extras = value.approvedExtras, paid = value.recordedGross.pence, invoiced = value.invoicedGross.pence, owed = value.outstandingGross.pence;
+  // No approved extras is a null total: the server's own answer, not a missing one.
   if (!extras.pence || extras.pence < 0) return false;
-  if (!extras.sources?.length || paid === null || value.invoicedGross.pence === null || value.outstandingGross.pence === null ||
-      invoices.some(i => i.creditedPence === undefined || i.paidPence === undefined)) return null;
-  if (paid <= 0 ||
-      value.outstandingGross.pence !== 0 || paid !== value.invoicedGross.pence ||
-      invoices.some(i => i.creditedPence !== 0 || i.customerCreditPence !== 0)) return false;
+  if (owed !== null && owed !== 0 || paid !== null && (paid <= 0 || invoiced !== null && paid !== invoiced) ||
+      invoices.some(i => Boolean(i.creditedPence) || i.customerCreditPence !== 0)) return false;
   if (!lockReadV1.parse(raw).lock) return false;
-  const bill = paidBill.safeParse(raw);
-  if (!bill.success || bill.data.account.lines.some(line => line.kind === "variation" && !line.commercialRevisionId)) return null;
+  const bill = paidBill.safeParse(raw), sources = extras.sources ?? [];
+  if (!bill.success) return null;
   const { lock, account } = bill.data;
-  return account.id === lock.finalAccountRevisionId && invoices.some(i => i.finalAccountRevisionId === account.id)
-    && extras.sources.every(source => account.lines.some(line => line.kind === "variation" && line.commercialRevisionId === source.id));
+  if (account.id !== lock.finalAccountRevisionId || !invoices.some(i => i.finalAccountRevisionId === account.id)) return false;
+  const billed = account.lines.filter(line => line.kind === "variation").map(line => line.commercialRevisionId);
+  if (billed.every(Boolean) && !sources.every(source => billed.includes(source.id))) return false;
+  return sources.length && billed.every(Boolean) && paid !== null && invoiced !== null && owed !== null &&
+    invoices.every(i => i.creditedPence !== undefined && i.paidPence !== undefined) ? true : null;
 }
 
 // Today uses the latest payment day across the job, excluding reversed receipts: the final invoices' receipts and, on V2,

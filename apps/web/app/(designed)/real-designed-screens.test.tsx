@@ -609,6 +609,28 @@ it.each([
   state.facts = { [job.id]: whole, [second.id]: part };
   expect(renderToStaticMarkup(<Today workspace={workspace}/>)).not.toContain("Extras kept this year");
 });
+it.each([
+  ["a credit", "/customer-invoices", (body: any) => { body.invoices[0].creditedPence = 500; }],
+  ["money still owed", "/value", (body: any) => { body.outstandingGross.pence = 500; }],
+  ["an extra that isn't on the bill", "/close-out/account", (body: any) => { body.account.lines = []; }],
+  ["no locked bill", "/close-out/account", (body: any) => { body.lock = null; }],
+])("CW-34 a settled job with %s can't count, so an amount missing from it doesn't hide the other jobs' figure", async (_what, suffix, change) => {
+  const year = new Date().getUTCFullYear(), paid = paidReads({ paidOn: `${year}-01-01` });
+  vi.stubGlobal("fetch", paid);
+  const counts = await readJobFacts(job.id, job.tenantId, undefined, true, true);
+  vi.stubGlobal("fetch", async (url: string) => {
+    const body = structuredClone(await (await paid(url)).json());
+    if (url.endsWith("/customer-invoices")) delete body.invoices[0].paidPence;
+    if (url.endsWith(suffix)) change(body);
+    return response(body);
+  });
+  const ruledOut = await readJobFacts(job.id, job.tenantId, undefined, true, true);
+  expect([ruledOut.payment?.state, ruledOut.checksAvailable, ruledOut.paidExtras, ruledOut.paidExtrasUnknown]).toEqual(["settled", true, undefined, undefined]);
+  const second = { ...job, id: "10000000-0000-4000-8000-000000000002" };
+  state.jobs = [job, second].map(item => ({ ...item, customerPayment: "settled" }));
+  state.facts = { [job.id]: counts, [second.id]: ruledOut };
+  expect(renderToStaticMarkup(<Today workspace={workspace}/>)).toContain("Extras kept this year: £1.01");
+});
 it("CW-34 the paid screen survives a failed refresh after the last penny, and a job that turns out not paid never shows it", async () => {
   vi.stubGlobal("fetch", paidReads());
   const paid = await readJobFacts(job.id, job.tenantId, undefined, true);
