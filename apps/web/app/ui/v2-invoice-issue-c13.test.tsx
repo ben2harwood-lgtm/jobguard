@@ -285,7 +285,7 @@ describe("G1 fault 9: the next invoice on a job starts from the last issued invo
     render(); await tick();
     let tree = render();
     expect(selects(tree).map(node => node.props.value)).toEqual(["private", "existing_home", "no", "no"]);
-    expect(renderToStaticMarkup(tree as React.ReactElement)).toContain("These are the answers you gave on invoice FA-1001. Check each one and change any that&#x27;s different.");
+    expect(renderToStaticMarkup(tree as React.ReactElement)).toContain("These answers are from invoice FA-1001. Change any that&#x27;s different for this invoice.");
     expect(issueButton(tree)!.props.disabled).toBe(false);
     // Each stays the builder's to change.
     choose(selects(render())[3]!, "yes");

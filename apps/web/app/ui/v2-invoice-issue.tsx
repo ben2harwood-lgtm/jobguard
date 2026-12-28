@@ -57,7 +57,7 @@ export function startingAnswers(last: LastAnswers | null | undefined, registered
 }
 /** The line above prefilled answers: which invoice they came from, and that each can still be changed. */
 export function startingNote(last: LastAnswers) {
-  return `These are the answers you gave on ${last.invoiceNumber ? `invoice ${last.invoiceNumber}` : "this job's last invoice"}. Check each one and change any that's different.`;
+  return `These answers are from ${last.invoiceNumber ? `invoice ${last.invoiceNumber}` : "this job's last invoice"}. Change any that's different for this invoice.`;
 }
 export type LockedRevision = { id: string; sourceHash: string };
 
@@ -66,8 +66,9 @@ const RUN = "/api/v2-backend/firm/invoice-number-run";
 const tap = { minHeight: 44, minWidth: 44 } as const;
 const today = () => new Date().toISOString().slice(0, 10);
 export const V2_ISSUED_NUMBER_PENDING = "The invoice was issued, but its number isn't showing yet. Check again in a moment.";
-/** G1 walk fault 9: a deposit or stage invoice can't be credited yet; the way to correct one is on the final invoice. */
-export const STAGE_CREDIT_NOT_YET = "You can't issue a credit note against a deposit or stage invoice yet. If this one needs correcting, credit the difference on the final invoice once it's issued.";
+/** G1 walk fault 9: a deposit or stage invoice can't be credited yet (CREDIT-NOTE B, 2373). Only what is true of the app;
+ * no advice on how to correct it (planner, 28 Dec). */
+export const STAGE_CREDIT_NOT_YET = "A credit note for a deposit or stage invoice can't be made here yet. It's coming. Until then this invoice stands as issued. If it's wrong, speak to your accountant or contact Complete Works.";
 export const V2_ISSUE_UNCONFIRMED = "Complete Works couldn't tell whether the invoice was issued. Press Issue again: it won't issue it twice.";
 
 /** The issue command for the locked account and these answers. The VAT number shown is the firm's own, as saved:
