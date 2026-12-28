@@ -1,3 +1,4 @@
+import { pageSessionRefusal } from "../../../../lib/page-session";
 import {JobSourceError} from "@jobguard/core";
 import {PracticeAccessError} from "@jobguard/db";
 import {cookies} from "next/headers";
@@ -16,6 +17,9 @@ export async function GET(request:Request,{params}:{params:Promise<{id:string}>}
 }
 
 export async function POST(request:Request,{params}:{params:Promise<{id:string}>}){
+ const deniedSession=pageSessionRefusal(request,(await cookies()).get("jg_session")?.value);
+ if(deniedSession)return deniedSession;
+
  if(process.env.JOBGUARD_ENV!=="synthetic_demo"){const failure=jobSourceFailure(new JobSourceError("SYNTHETIC_MODE_REQUIRED"));return NextResponse.json(failure.body,{status:failure.status,headers})}
  if(!hasSyntheticSession((await cookies()).get("jg_session")?.value)){const failure=jobSourceFailure(new PracticeAccessError("UNAUTHENTICATED"));return NextResponse.json(failure.body,{status:failure.status,headers})}
  let raw:unknown;

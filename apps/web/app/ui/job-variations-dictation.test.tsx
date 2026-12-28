@@ -35,7 +35,7 @@ const hooks = vi.hoisted(() => {
 vi.mock("react", async importOriginal => ({ ...await importOriginal<typeof React>(), ...hooks }));
 
 beforeEach(()=>{vi.stubGlobal("React",React);vi.stubGlobal("window",new EventTarget());});
-afterEach(()=>{hooks.reset();vi.unstubAllGlobals();hiddenPanel=false;});
+afterEach(()=>{hooks.reset();vi.unstubAllGlobals();hiddenPanel=false;phoneProp=null;});
 
 // Q144 desktop review (7635799986): consecutive spoken extras, controls during a save, and erasure refresh.
 const id=(n:number)=>`19000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
@@ -49,7 +49,8 @@ function nodes(node:React.ReactNode):Element[]{
 }
 const tick=()=>new Promise<void>(resolve=>setImmediate(resolve));
 let hiddenPanel=false;
-const render=()=>{hooks.render();const tree=JobVariations({jobId,designed:true,legacyPricing:false,hidden:hiddenPanel});hooks.effects();return tree;};
+let phoneProp:unknown=null;
+const render=()=>{hooks.render();const tree=JobVariations({jobId,designed:true,legacyPricing:false,hidden:hiddenPanel,phone:phoneProp as never});hooks.effects();return tree;};
 const dictation=(tree:React.ReactNode)=>nodes(tree).find(n=>n.type===LocalDictation)!;
 const button=(tree:React.ReactNode,label:string)=>nodes(tree).find(n=>n.type==="button"&&n.props.children===label)!;
 const fieldset=(tree:React.ReactNode)=>nodes(tree).find(n=>n.type==="fieldset")!;
@@ -274,4 +275,25 @@ it("CW-06: says an extra has no price only while one is being written without a 
  expect(noPrice(tree)).toBe(true);
  type(tree,"Price (£, optional)","40.00");tree=render();
  expect(noPrice(tree)).toBe(false);
+});
+
+// Outside review (Neon, 03249d2f): a price typed before signal drops must not lock the form. It stays editable, so the
+// builder can clear it and save a draft, and Add extra stays pressable.
+it("keeps the price box and Add extra usable when signal drops with a price typed",async()=>{
+ setup();vi.stubGlobal("navigator",{onLine:true});
+ const queue=vi.fn(async()=>undefined);phoneProp={read:async()=>null,edit:async()=>undefined,queue};
+ render();await tick();render();await tick();
+ let tree=render();
+ const price=()=>nodes(render()).find(n=>n.type==="input"&&n.props["aria-label"]==="Variation price (£, optional)")!;
+ (nodes(tree).find(n=>n.type==="input"&&!n.props["aria-label"])!.props.onChange as (e:unknown)=>void)({target:{value:"Fit a rail"}});
+ (price().props.onChange as (e:unknown)=>void)({target:{value:"125.00"}});
+ vi.stubGlobal("navigator",{onLine:false});window.dispatchEvent(new Event("offline"));
+ tree=render();
+ expect(price().props.disabled).toBeFalsy();
+ expect(button(tree,"Add extra").props.disabled).toBe(false);
+ (price().props.onChange as (e:unknown)=>void)({target:{value:""}});
+ expect(price().props.value).toBe("");
+ tree=render();expect(button(tree,"Add extra").props.disabled).toBe(false);
+ (button(tree,"Add extra").props.onClick as ()=>void)();await tick();await tick();
+ expect(queue).toHaveBeenCalledTimes(1); // saved as a draft on the phone
 });
