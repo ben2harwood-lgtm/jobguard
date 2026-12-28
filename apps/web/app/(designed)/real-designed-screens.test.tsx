@@ -613,6 +613,7 @@ it.each([
   ["a credit", "/customer-invoices", (body: any) => { body.invoices[0].creditedPence = 500; }],
   ["money still owed", "/value", (body: any) => { body.outstandingGross.pence = 500; }],
   ["an extra that isn't on the bill", "/close-out/account", (body: any) => { body.account.lines = []; }],
+  ["no extras on the bill and no list of approvals", "", (body: any) => { if (body.account) body.account.lines = []; if (body.approvedExtras) delete body.approvedExtras.sources; }],
   ["no locked bill", "/close-out/account", (body: any) => { body.lock = null; }],
 ])("CW-34 a settled job with %s can't count, so an amount missing from it doesn't hide the other jobs' figure", async (_what, suffix, change) => {
   const year = new Date().getUTCFullYear(), paid = paidReads({ paidOn: `${year}-01-01` });

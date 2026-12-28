@@ -251,7 +251,8 @@ function paidWithExtras(value: JobValue, invoices: PracticeInvoiceResponse["invo
   const { lock, account } = bill.data;
   if (account.id !== lock.finalAccountRevisionId || !invoices.some(i => i.finalAccountRevisionId === account.id)) return false;
   const billed = account.lines.filter(line => line.kind === "variation").map(line => line.commercialRevisionId);
-  if (billed.every(Boolean) && !sources.every(source => billed.includes(source.id))) return false;
+  // A bill with no extras on it rules the job out even when the approvals' own list is missing.
+  if (!billed.length || billed.every(Boolean) && !sources.every(source => billed.includes(source.id))) return false;
   return sources.length && billed.every(Boolean) && paid !== null && invoiced !== null && owed !== null &&
     invoices.every(i => i.creditedPence !== undefined && i.paidPence !== undefined) ? true : null;
 }
