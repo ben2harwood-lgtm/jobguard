@@ -351,8 +351,11 @@ function bareAmountsOf(text: string): ReadonlySet<string> {
   // whole part, so "1800.5" is a second 1800 (Z5-1); and the counts are kept in maps, one pass each (Z5-3).
   const said = new Map<string, number>();
   for (const [token] of text.matchAll(/\d+(?:[.,]\d+)*/gu)) {
-    // "1,800" is one figure; any other run ("1800.5", "2400,1800") counts every part, so "1800.5" is a second 1800.
-    const keys = /^\d{1,3}(?:,\d{3})+$/u.test(token) ? [token.replace(/,/gu, "")] : token.split(/[.,]/u);
+    // A run counts every way it can be read: each part ("1800.5" and "2400,1800" both say 1800; "300,600,900" says 300)
+    // and its grouped whole part ("1,800.5" and "£1,800.00" both say 1800), so a repeat is never hidden (Codex Z8).
+    const keys = new Set(token.split(/[.,]/u));
+    const whole = /^\d{1,3}(?:,\d{3})+/u.exec(token);
+    if (whole) keys.add(whole[0].replace(/,/gu, ""));
     for (const key of keys) said.set(key, (said.get(key) ?? 0) + 1);
   }
   const trailing = new Map<string, number>();

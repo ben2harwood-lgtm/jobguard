@@ -65,6 +65,10 @@ describe("CW-01 keeps asking, with no price, whenever the figure could be someth
     "Fit new units 1800. Deposit £1800.",
     "Fit new units 1800. Wall is 2400,1800 high.",
     "Fit new units 1800. Hall.1800 long.",
+    // Codex Z8: a grouped number is read every way it can be, so the repeat still counts.
+    "Fit new units 1800. Allowance 1,800.5 used.",
+    "Fit new units 1800. Deposit £1,800.00 paid.",
+    "Tile the splashback 300. Sizes 300,600,900 mm.",
   ])("%s", async text => {
     const { lines, asked } = await read(text);
     expect(lines.every(([, price]) => price === null)).toBe(true);
