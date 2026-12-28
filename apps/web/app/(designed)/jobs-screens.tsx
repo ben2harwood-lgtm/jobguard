@@ -58,10 +58,10 @@ export function JobsList({ workspace }: { workspace: Workspace }) {
 }
 
 /** practice: whether ?practice=1 starts the guided practice job (off in the V2 pilot for now). */
-export function DesignedNewJob({ hostedSpeech = false, practice: practiceOffered = true }: { hostedSpeech?: boolean; practice?: boolean } = {}) {
-  return <Screen title="Start a new job." active="jobs">{workspace => <NewJob workspace={workspace} hostedSpeech={hostedSpeech} practiceOffered={practiceOffered}/>}</Screen>;
+export function DesignedNewJob({ hostedSpeech = false, pilot = false, practice: practiceOffered = true }: { hostedSpeech?: boolean; pilot?: boolean; practice?: boolean } = {}) {
+  return <Screen title="Start a new job." active="jobs">{workspace => <NewJob workspace={workspace} hostedSpeech={hostedSpeech} pilot={pilot} practiceOffered={practiceOffered}/>}</Screen>;
 }
-function NewJob({ workspace, hostedSpeech, practiceOffered }: { workspace: Workspace; hostedSpeech: boolean; practiceOffered: boolean }) {
+function NewJob({ workspace, hostedSpeech, pilot, practiceOffered }: { workspace: Workspace; hostedSpeech: boolean; pilot: boolean; practiceOffered: boolean }) {
   const router = useRouter();
   // CW-22: /jobs/new?practice=1 is the guided first job's first step. It starts from the sample note, and the server
   // makes the draft and marks it as the firm's practice job in one transaction, so a refusal leaves no ordinary draft.
@@ -78,7 +78,7 @@ function NewJob({ workspace, hostedSpeech, practiceOffered }: { workspace: Works
   };
   return <Shell workspace={workspace} title="Start a new job." subtitle="Describe the work in your own words. Complete Works makes a draft for you to check — nothing is sent yet." active="jobs">
     {practice && <Note><strong>Practice job.</strong> Nothing on it is sent, and it isn't counted in your figures.</Note>}
-    <WalkIt key={practice ? "practice" : "own"} designed mode="own" hostedSpeech={hostedSpeech} tenantId={workspace.tenantId} close={() => router.push("/jobs")} reviewHref={id => `/jobs/${id}/review`}
+    <WalkIt key={practice ? "practice" : "own"} designed mode="own" hostedSpeech={hostedSpeech} pilot={pilot} tenantId={workspace.tenantId} close={() => router.push("/jobs")} reviewHref={id => `/jobs/${id}/review`}
       {...(practice ? { initialText: SAMPLE_NOTE, onCaptured: captured, practiceJob: true, pageSession: workspace.session.pageSession } : {})}/>
   </Shell>;
 }
