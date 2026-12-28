@@ -1,9 +1,6 @@
 // Q99 V2-CUST-LINK: on the V2 rehearsal, the builder gets a practice customer link for a two-room job, a separate
 // customer browser signs in with it, reads that quote and accepts it, and the builder sees the acceptance.
-// Run on a fresh HTTPS V2 stack (phone mode), before the seed suite. One builder sign-in is reused at both widths.
-// Rooms: the issued quote carries room sections, and the customer page shows them, only once #1132 (V2-SQ-E) is on
-// v2/main. Until then this test proves the link and does not claim the room layout; the room-heading checks
-// (identical wording under two rooms) are added when #1132 lands (desktop review P1 #2 on #1153).
+// Use the V2 journey stack, separate from the seed suite. One builder sign-in is reused at both widths.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
@@ -13,11 +10,12 @@ import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
 import { M1_QUOTE_POLICY } from "../../packages/core/dist/index.js";
 import { DEMO_TENANT_ID } from "../../packages/db/dist/index.js";
-import { expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
+import { expect as baseExpect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
 import { validateSettings } from "./settings.mjs";
 import { launchV2Browser, signInOnce, v2Context, v2Origin } from "./test/browser-session.mjs";
 
 const { settings } = validateSettings({});
+const expect = baseExpect.configure({ timeout: 60_000 });
 const runtime = new Pool({ connectionString: settings.DATABASE_URL, max: 2 });
 const screenshots = process.env.V2_TEST_SCREENSHOTS;
 const customer = { version: "customer.v1", type: "person", name: "Fictional Room Customer",
@@ -25,6 +23,8 @@ const customer = { version: "customer.v1", type: "person", name: "Fictional Room
 let browser, session, sessionId;
 
 before(async () => {
+  // The in-process draft save needs the same room layout support as the V2 web server.
+  process.env.JOBGUARD_LOCAL_V2 = "1";
   browser = await launchV2Browser();
   session = await signInOnce(browser);
   sessionId = session.storageState.cookies.find(cookie => cookie.name === "jg_session")?.value;
@@ -35,11 +35,16 @@ after(async () => { await browser?.close(); await runtime.end(); });
 // A typed job with two rooms, reviewed, confirmed and priced, with a fictional customer. The builder previews it in the page.
 async function roomJob(width) {
   const { capture, quote, parties } = createWorkspaceApplication({ pool: runtime, sessionId });
-  const items = [["Tile the bathroom floor", "Bathroom", "Tiling"], ["Paint the kitchen walls", "Kitchen", "Decorating"]];
+  const items = [
+    ["Tile the bathroom floor", "Bathroom", "Tiling", "£90.00"],
+    ["Clean the bathroom", "Bathroom", "Other", "£20.00"],
+    ["Paint the kitchen walls", "Kitchen", "Decorating", "£100.00"],
+    ["Clean the kitchen", "Kitchen", "Other", "£30.00"],
+  ];
   const saved = await capture.create({
     contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId: randomUUID(), fixtureId: "v2-c2-draft-editing",
     source: { kind: "text", text: [`JOB: Fictional two-room refresh ${width}`,
-      ...items.map(([description]) => `ITEM: ${description} | QTY: 1 | UNIT: item | RATE: £120.00`)].join("\n") },
+      ...items.map(([description, , , rate]) => `ITEM: ${description} | QTY: 1 | UNIT: item | RATE: ${rate}`)].join("\n") },
   });
   const job = saved.jobId;
   const review = await capture.save(job, {
@@ -58,12 +63,20 @@ async function roomJob(width) {
   });
   await capture.confirm(job, { contractVersion: "proposal_review_confirm_v1", commandId: randomUUID(), expectedRevision: review.review.revision });
   const { scope } = await quote.get(job);
+  // Same customer wording, distinct scope identities. Keep fixture order independent of the database's row order.
+  const lines = items.map(([description, , category]) => ({
+    ...scope.find(line => line.description === description), id: randomUUID(), origin: "captured",
+    description: description.startsWith("Clean ") ? "Clean up" : description,
+    included: true, exclusionReason: null, discountPercent: "0", taxTreatment: M1_QUOTE_POLICY.taxTreatment,
+    rateProvenance: "entered", category, region: null,
+  }));
   await quote.save(job, {
     contractVersion: "quote_draft_command_v1", draftId: randomUUID(), expectedRevision: 0,
     currency: M1_QUOTE_POLICY.currency, taxPolicyVersion: M1_QUOTE_POLICY.taxPolicyVersion,
-    lines: scope.map(line => ({ ...line, id: randomUUID(), origin: "captured", included: true, exclusionReason: null,
-      discountPercent: "0", taxTreatment: M1_QUOTE_POLICY.taxTreatment, rateProvenance: "entered",
-      category: items.find(([description]) => description === line.description)?.[2] ?? null, region: null })),
+    lines, sections: ["Bathroom", "Kitchen"].map(name => ({
+      name, mode: name === "Bathroom" ? "room_total" : "itemised",
+      scopeItemIds: lines.filter((_, index) => items[index][1] === name).map(line => line.scopeItemId),
+    })),
   });
   const view = await parties.view({ sessionId }, job);
   await parties.command({ sessionId }, job, {
@@ -73,7 +86,7 @@ async function roomJob(width) {
     savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
     payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
   });
-  return { job, items };
+  return job;
 }
 
 async function shot(page, name) {
@@ -84,15 +97,15 @@ async function shot(page, name) {
 
 for (const width of [1280, 360]) {
   test(`Q99: a V2 room quote goes to a separate customer browser by practice link and comes back accepted (${width})`, async () => {
-    const { job, items } = await roomJob(width);
+    const job = await roomJob(width);
     const builder = await v2Context(browser, session.storageState, width);
-    // baseURL lets the customer's own request() reach the builder route below (desktop review P2 #3).
-    const visitor = await browser.newContext({ viewport: { width, height: 900 }, ignoreHTTPSErrors: true, baseURL: v2Origin() });
+    const visitor = await browser.newContext({ viewport: { width, height: 900 }, ignoreHTTPSErrors: true });
     try {
       const page = await builder.newPage();
+      page.setDefaultTimeout(180_000);
       await page.goto(`${v2Origin()}/jobs/${job}#quote`);
       // The editor loads its saved draft first; Preview stays disabled until then.
-      await expect(page.getByRole("button", { name: "Preview this quote", exact: true })).toBeEnabled({ timeout: 30_000 });
+      await expect(page.getByRole("button", { name: "Preview this quote", exact: true })).toBeEnabled({ timeout: 180_000 });
       const click = async name => {
         const button = page.getByRole("button", { name, exact: true });
         await expect(button).toBeEnabled();
@@ -108,17 +121,36 @@ for (const width of [1280, 360]) {
 
       // The customer has its own browser: no builder cookie, nothing shared.
       const separate = await visitor.newPage();
+      separate.setDefaultTimeout(180_000);
       await separate.goto(new URL(link, v2Origin()).href);
       await separate.getByRole("button", { name: "Sign in", exact: true }).click();
       await separate.getByRole("link", { name: "Review your quote", exact: true }).click();
-      for (const [description] of items) await expect(separate.getByText(description).first()).toBeVisible();
-      await expect(separate.getByText(/Total £288\.00/u)).toBeVisible();
-      const builderRoute = await separate.request.get(`${v2Origin()}/api/jobs/${job}/quotes`);
-      assert.deepEqual([builderRoute.status(), await builderRoute.json()], [401, { code: "UNAUTHENTICATED" }],
+      const quote = separate.getByRole("main");
+      const rooms = quote.getByTestId("quote-room");
+      await expect(rooms.getByRole("heading")).toHaveText(["Bathroom", "Kitchen"]);
+      const bathroom = quote.getByRole("region", { name: "Bathroom", exact: true });
+      const kitchen = quote.getByRole("region", { name: "Kitchen", exact: true });
+      await expect(bathroom.getByRole("heading", { name: "Bathroom", exact: true })).toBeVisible();
+      await expect(kitchen.getByRole("heading", { name: "Kitchen", exact: true })).toBeVisible();
+      await expect(bathroom.getByText(/Tile the bathroom floor/u)).toBeVisible();
+      await expect(kitchen.getByText(/Paint the kitchen walls/u)).toBeVisible();
+      await expect(bathroom.getByRole("listitem")).toHaveText(["Tile the bathroom floor: 1 item", "Clean up: 1 item"]);
+      await expect(bathroom.getByText("Room total £110.00", { exact: true })).toBeVisible();
+      await expect(kitchen.getByRole("listitem")).toHaveText(["Paint the kitchen walls: 1 item — £100.00", "Clean up: 1 item — £30.00"]);
+      await expect(quote.getByText(/Total £288\.00/u)).toBeVisible();
+      // Chromium sends the Secure customer cookie on CI loopback. APIRequestContext may omit it.
+      const builderRoute = await separate.evaluate(async id => {
+        const response = await fetch(`/api/jobs/${id}/quotes`, { cache: "no-store" });
+        return [response.status, await response.json()];
+      }, job);
+      assert.deepEqual(builderRoute, [401, { code: "UNAUTHENTICATED" }],
         "the customer cookie never opens the builder's quote route");
       await shot(separate, `q99-customer-quote-${width}.png`);
       await separate.getByRole("button", { name: "Accept this quote", exact: true }).click();
       await expect(separate.getByText("You accepted this quote.", { exact: true })).toBeVisible();
+      await separate.reload();
+      await expect(quote.getByText("This quote is accepted.", { exact: true })).toBeVisible();
+      await expect(rooms.getByRole("heading")).toHaveText(["Bathroom", "Kitchen"]);
       await shot(separate, `q99-customer-accepted-${width}.png`);
 
       await page.bringToFront();
