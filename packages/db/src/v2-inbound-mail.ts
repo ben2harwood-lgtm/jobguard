@@ -254,9 +254,12 @@ export class V2InboundMailRepository {
     return this.transaction(principal, async db => {
       // Outside review (V7): the supplier document's own editor downloads its file by document id, so the file checked
       // is always the one whose figures are typed there. The filed item names its document (one item, one document).
+      // Outside review (X3): the firm is named in the query too, not left to the row policies alone (2184/2198 force
+      // tenant and firm on both tables; this states the same rule where the file is chosen).
       const row = (await db.$client.query(`SELECT a.name,a.media_type,a.object_key,a.object_version,a.wrapped_key,a.sha256
-        FROM app.v2_inbound_attachment a JOIN app.v2_inbound_item i ON i.id=a.item_id
-        WHERE ${by === "document" ? "i.document_id=$1 AND i.state='filed'" : "a.item_id=$1"} AND a.check_result='kept'`, [id])).rows[0];
+        FROM app.v2_inbound_attachment a JOIN app.v2_inbound_item i ON (i.tenant_id,i.id)=(a.tenant_id,a.item_id)
+        WHERE a.tenant_id=$2 AND a.firm_key=app.current_firm_profile_key() AND i.firm_key=a.firm_key
+          AND ${by === "document" ? "i.document_id=$1 AND i.state='filed'" : "a.item_id=$1"} AND a.check_result='kept'`, [id, principal.context.tenantId])).rows[0];
       if (!row || !this.files) throw new InboundMailError("NOT_FOUND");
       const bytes = await this.files.read({ objectKey: row.object_key, versionId: row.object_version, wrappedKey: row.wrapped_key,
         mediaType: row.media_type, sha256: row.sha256 });
