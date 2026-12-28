@@ -2,12 +2,14 @@
 // a working v2_practice_firm lock, unless a pending slice file still names it.
 // A direct table with a nullable job_id may instead lock its NOT NULL firm_key, with a separate
 // restrictive v2_practice_job checking the job whenever one is set (K6 inbound mail).
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 
 const pendingDir = new URL("./pending/", import.meta.url);
 
 export function pendingTables() {
   const tables = new Map();
+  // Git keeps no empty folder: once the last slice locks its tables, pending/ is gone.
+  if (!existsSync(pendingDir)) return tables;
   for (const file of readdirSync(pendingDir).filter(name => name.endsWith(".json")).sort()) {
     const { slice, tables: names } = JSON.parse(readFileSync(new URL(file, pendingDir), "utf8"));
     for (const name of names) tables.set(name, slice);

@@ -1,26 +1,12 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { extractCaptureFixture } from "../capture.js";
-import { readSpokenJob } from "../context-reader.js";
 import { excludedWorkLines } from "../capture-fixture-parser.js";
+import { loadSqSt, wrongFigures as sharedWrongFigures, type SqStCase } from "./sq-st-regression.js";
 
 // SQ-ST-02 (7 Dec stress test): cancelled, declined, optional or free work is never saved as a price.
 // Every saved price must be one of the answer key's figures; leaving a row open or asking is fine.
-type Case = { id: string; text: string; status: "pass" | "open-finding"; truth: { total_pence: number | null; rate_pence: number | null; also_ok_pence?: number[] }[] };
-const fixture = JSON.parse(readFileSync(new URL("./sq-st/SQ-ST-02-cancelled-work.v1.json", import.meta.url), "utf8")) as { cases: Case[] };
-const sourceId = "00000000-0000-4000-8000-000000000001";
-
-async function wrongFigures(item: Case): Promise<string[]> {
-  const ok = new Set(item.truth.flatMap(t => [t.total_pence, t.rate_pence, ...(t.also_ok_pence ?? [])]).filter((v): v is number => v !== null));
-  const proposal = await extractCaptureFixture(sourceId, item.text, "sq-st-02");
-  const reader = readSpokenJob(sourceId, item.text);
-  return [["capture", proposal.lines], ["reader", reader.lines]].flatMap(([name, lines]) => (lines as typeof proposal.lines).flatMap(line => {
-    const pence = line.unitPricePence.value;
-    if (pence === null) return [];
-    const count = Number(line.quantity?.value ?? 1) || 1;
-    return ok.has(pence) || ok.has(pence * count) ? [] : [`${name as string}: ${line.description.value} = ${pence}`];
-  }));
-}
+// SQ-23: the shared check, each row against its own work's figures.
+const fixture = { cases: loadSqSt("SQ-ST-02-cancelled-work.v1.json") };
+const wrongFigures = (item: SqStCase) => sharedWrongFigures(item, "sq-st-02");
 
 describe("SQ-ST-02 cancelled or declined work keeps no price", () => {
   it("pins the three SQ-1000 negation cases lost in the #1156 merge", () => {

@@ -100,3 +100,15 @@ it("#1132 review: the customer handler is the only code that calls the customer 
   expect(callers).toEqual(["apps/api/src/auth/customer-quote.ts", "tools/v2/test/main-routines.mjs"]);
   expect(readFileSync(join(root, "apps/api/src/auth/customer-quote.ts"), "utf8")).toMatch(/return customerView\(\(await this\.identity\.provider\.repository\.pool\.query/u);
 });
+it("CW-31: in the pilot the quote read also carries the job title and acceptance time; acceptance and practice never call it", async () => {
+  vi.stubEnv("JOBGUARD_LOCAL_V2", "1");
+  try {
+    const f = fixture("pilot_no_charge");
+    f.query.mockImplementation(async (sql: string) => ({ rows: [{ result: sql.includes("v2_pilot_customer_quote_facts") ? { jobTitle: "Kitchen refit", acceptedAt: null } : { jobId: job, quote: null } }] }));
+    await expect(f.app.run("quote", read, { headers })).resolves.toEqual({ jobId: job, quote: null, pilot: { jobTitle: "Kitchen refit", acceptedAt: null } });
+    expect(f.query.mock.calls[1]).toEqual(["SELECT identity.v2_pilot_customer_quote_facts($1,$2,$3,$4) result", [tenant, job, customer, `hmac:customer-session:${headers.cookie.split("=")[1]}`]]);
+    const practice = fixture();
+    await practice.app.run("quote", read, { headers });
+    expect(practice.query.mock.calls.some(([sql]) => String(sql).includes("facts"))).toBe(false);
+  } finally { vi.unstubAllEnvs(); }
+});

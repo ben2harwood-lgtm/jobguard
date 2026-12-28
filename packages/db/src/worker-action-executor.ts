@@ -1,4 +1,4 @@
-import { assertV2Recipient, captureV2Delivery } from "./v2-local-catcher.js";
+import { assertV2Recipient, captureV2Delivery, v2PilotCustomerAction } from "./v2-local-catcher.js";
 import { createHash } from "node:crypto";
 import { commercialOutboundClaimsEnabled } from "./commercial-outbound-pause.js";
 import type { Pool, PoolClient } from "pg";
@@ -36,6 +36,7 @@ export class WorkerActionExecutor {
     let claimed: z.infer<typeof claimV1>;
     let action: z.infer<typeof outboundActionV1Schema>;
     let signinLink: string | undefined;
+    let pilotLink = false, pilotRecipient = false;
     try {
       await client.query("BEGIN");
       if (!(await commercialOutboundClaimsEnabled({ $client: client }))) {
@@ -67,10 +68,15 @@ export class WorkerActionExecutor {
         policyVersion: row.policy_version, authorizationExpiresAt: row.authorization_expires_at });
       if (action.id !== id) throw new Error("WORKER_ACTION_MISMATCH");
       beforeClaim?.(action.actionType);
-      assertV2Recipient(action.recipient);
+      // CW-47: the pilot's own customer pairs (v2PilotCustomerAction) name the builder's saved customer; all else stays on the catcher list.
+      pilotRecipient = v2PilotCustomerAction(action);
+      pilotLink = pilotRecipient && action.adapter === "brevo_customer_link";
+      if (!pilotRecipient) assertV2Recipient(action.recipient);
       if (createHash("sha256").update(action.immutableContent).digest("hex") !== action.contentHash) throw new Error("CONTENT_HASH_MISMATCH");
       if (action.actionType === "customer_portal.signin.send") {
-        if (action.adapter !== "fake_email" || action.policyVersion !== "customer-signin.synthetic.v1" || !this.customerSigninDigest) throw new Error("CUSTOMER_SIGNIN_DELIVERY_UNAVAILABLE");
+        // CW-47: the pilot's real customer link (2348) is the only other pairing; the DB guard admits it only in the pilot.
+        const practice = action.adapter === "fake_email" && action.policyVersion === "customer-signin.synthetic.v1";
+        if ((!practice && !pilotLink) || !this.customerSigninDigest) throw new Error("CUSTOMER_SIGNIN_DELIVERY_UNAVAILABLE");
         signinLink = customerSigninLink(action.immutableContent, this.customerSigninDigest);
       }
       if (action.adapter === "fake_merchant_order" && process.env.JOBGUARD_ENV !== "synthetic_demo") throw new Error("SYNTHETIC_MODE_REQUIRED");
@@ -86,7 +92,7 @@ export class WorkerActionExecutor {
     this.telemetry.emit("outbox.queue_age", { actionId: id, seconds: Math.max(0, (Date.now() - Date.parse(row.created_at)) / 1000) });
     // An exception leaves an executing claim. Lease expiry moves it to unknown,
     // preventing a second delivery when the first provider result was lost.
-    captureV2Delivery(action.actionType, action.recipient);
+    if (!pilotRecipient) captureV2Delivery(action.actionType, action.recipient);
     const result = resultV1.parse(await (signinLink === undefined
       ? adapter.deliver(Object.freeze(action))
       : adapter.deliver(Object.freeze(action), signinLink)));

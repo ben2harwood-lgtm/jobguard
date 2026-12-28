@@ -53,6 +53,9 @@ describe("V2-E6 apply and tell", () => {
     expect(toldText(told)).toBe("Swapped. 1 crew brief updated. The customer was asked how to get in on 11 Dec (practice catcher only).");
     expect(toldText({ ...told, outcome: { ...told.outcome, briefs: [], briefsLeft: 2, access: { asked: false } } }))
       .toBe("Swapped. 2 trades still need a brief made. The customer has no practice email, so access for 11 Dec is listed as an open question for you to chase.");
+    // CW-46 run area: a pilot swap tells nobody, and says so.
+    expect(toldText({ ...told, outcome: { ...told.outcome, access: { asked: false, notAsked: "sending_off" } } })).toBe(
+      "Swapped. 1 crew brief updated. Sending is switched off in the pilot for now, so nobody has been told. Tell your crew and the customer yourself. Access for 11 Dec is listed as an open question.");
   });
 
   it("keeps the customer's practice reply link from the first apply, and nothing else", () => {

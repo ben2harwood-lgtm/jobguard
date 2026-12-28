@@ -12,8 +12,16 @@ type Tray = { address: string | null; jobs: Array<{id:string;title:string}>; ite
 export const TRAY_LOAD_FAILED = "Forwarded mail could not load. Nothing was changed. Reload the page to try again.";
 export const TRAY_SAVE_FAILED = "That change didn't save, so nothing changed. Reload the page and try again.";
 const labels: Record<string,string> = { needs_job:"Needs a job", needs_k6b:"Needs K6B — real files are not supported yet", filed:"Filed", dismissed:"Dismissed" };
-export function InboundMailTray() {
- return <Screen title="Forwarded merchant mail" active="jobs">{workspace=><Shell workspace={workspace} title="Forwarded merchant mail" subtitle="Your merchant documents, kept with the right job." active="jobs"><TrayContents/></Shell>}</Screen>;
+export function InboundMailTray({ pilot = false }: { pilot?: boolean }) {
+ return <Screen title="Forwarded merchant mail" active="jobs">{workspace=><Shell workspace={workspace} title="Forwarded merchant mail" subtitle="Your merchant documents, kept with the right job." active="jobs">{pilot?<TrayOff/>:<TrayContents/>}</Shell>}</Screen>;
+}
+/** The pilot: no address is made and no mail is taken in, so nothing here asks the server for any. */
+export function TrayOff() {
+ return <><Link href="/jobs">← Back to jobs</Link>
+  <Card title="Not switched on yet"><div className="card-body">
+   <p>Forwarding supplier emails isn’t switched on yet. There is no address to forward to, and nothing you send is received or read.</p>
+   <p>Keep your supplier emails and invoices where you keep them now.</p>
+  </div></Card></>;
 }
 function TrayContents() {
  const [tray,setTray]=useState<Tray|null>(null),[error,setError]=useState(""),[busy,setBusy]=useState(false),[hidden,setHidden]=useState<string[]>([]);
