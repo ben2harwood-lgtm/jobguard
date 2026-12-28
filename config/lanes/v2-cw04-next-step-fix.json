@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw04-next-step-fix": {
+      "branches": [
+        "claude/cw04-next-step-fix-4lzypu"
+      ],
+      "note": "CW-04 follow-up (#1579 Codex P2s): on a live job with an invoice, the Next step bar follows its payment (Record a payment / See the money trail) instead of 'Issue the invoice'; an accepted job's 'Plan the work' needs the work plan on the Work tab, otherwise the bar opens the quote to start the job. Links only; no API or data change.",
+      "allow": [
+        "apps/web/app/(designed)/next-step.tsx",
+        "apps/web/app/(designed)/next-step.test.tsx",
+        "apps/web/app/(designed)/jobs-screens.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/page.tsx",
+        "apps/web/app/(designed)/jobs/[id]/money/page.tsx"
+      ]
+    }
+  }
+}

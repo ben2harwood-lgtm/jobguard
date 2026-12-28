@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState, type FormEvent } from "react";
 import type { ReplyLinkView } from "@jobguard/api/workspace";
+import { DesignedReply } from "./designed";
 import { Card, Head, Note } from "../../(designed)/designed-ui";
 
 type Answer = { choice: string } | { other: string } | { deliveryDate: string } | { available: boolean } | { arrangement: string };
@@ -19,7 +20,7 @@ function Problem({ children }: { children: React.ReactNode }) {
   return <div role="alert"><Note tone="warning">{children}</Note></div>;
 }
 
-export function ReplyView({ token, view, failure }: { token: string; view: ReplyLinkView | null; failure: "refused" | "problem" | null }) {
+export function ReplyView({ token, view, failure, designed = false, practice = true }: { token: string; view: ReplyLinkView | null; failure: "refused" | "problem" | null; designed?: boolean; practice?: boolean }) {
   const [pick, setPick] = useState("");
   const [other, setOther] = useState("");
   const [date, setDate] = useState("");
@@ -61,12 +62,16 @@ export function ReplyView({ token, view, failure }: { token: string; view: Reply
     finally { setBusy(false); }
   }
 
+  if (designed) return <DesignedReply practice={practice} view={view} failure={failure} error={error} busy={busy} submit={submit}
+    sent={sent && { text: shown(sent.answer), current: sent.current }} answered={view?.answer ? shown(view.answer) : null}
+    ready={!!answer()} pick={pick} setPick={setPick} other={other} setOther={setOther} date={date} setDate={setDate} text={text} setText={setText}/>;
+
   const head = <Head kicker="QUESTION BY LINK · NO SIGN-IN" title="One question from your builder"
     text={`For ${view ? who[view.recipient] : "you"}. This link answers this one question only. Practice job: nothing real is sent.`}/>;
 
   let body: React.ReactNode;
   if (failure === "refused" || error === "refused") {
-    body = <Problem><strong>This link has expired or was cancelled.</strong> Nothing was recorded. If you still want to answer, contact your builder.</Problem>;
+    body = <Problem><strong>This link has expired or was cancelled.</strong> If you already answered, your builder has your answer. If not, contact your builder to answer.</Problem>;
   } else if (failure === "problem" || !view) {
     body = <Problem><strong>This page could not open.</strong> No answer has been sent. Try the link again later.</Problem>;
   } else if (sent) {

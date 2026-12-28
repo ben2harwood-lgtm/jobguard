@@ -44,11 +44,11 @@ it("tracked captures retain the full recorded amount with zero fee and no recove
   const tracked = renderValueReceipt(illustrativeValueCases.shadow).text.split("\n").filter(line => line.startsWith("category=tracked;"));
   expect(tracked.some(line => line.startsWith("category=tracked; Supplied recorded amount: £3600.00;"))).toBe(true);
   expect(tracked.some(line => line.startsWith("category=tracked; Fee illustration (SV-6 supplied): £0.00;"))).toBe(true);
-  expect(tracked).toContain("category=tracked; Builder capture — JobGuard fee is £0.00; currency=GBP; basis=Net principal (excluding VAT); sources=[\"capture\"]; recorded amount basis=Net principal (excluding VAT); policy/derivation=see referenced supplied source ledger (unverified)");
+  expect(tracked).toContain("category=tracked; Builder capture — Complete Works fee is £0.00; currency=GBP; basis=Net principal (excluding VAT); sources=[\"capture\"]; recorded amount basis=Net principal (excluding VAT); policy/derivation=see referenced supplied source ledger (unverified)");
   expect(tracked.join("\n")).not.toMatch(/qualifying principal|yours before VAT and tax/);
 });
 
-const r1CaptureLine = 'category=tracked; Builder capture — the full recorded amount remains yours; JobGuard fee is £0.00; basis=recorded amount; sources=["capture"]; policy/derivation=see referenced supplied source ledger (unverified)';
+const r1CaptureLine = 'category=tracked; Builder capture — the full recorded amount remains yours; Complete Works fee is £0.00; basis=recorded amount; sources=["capture"]; policy/derivation=see referenced supplied source ledger (unverified)';
 it("R04 rejects the exact r1 unqualified capture wording", () => {
   expect(unqualifiedOwnershipLines(r1CaptureLine)).toEqual([r1CaptureLine]);
 });

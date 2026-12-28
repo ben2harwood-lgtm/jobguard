@@ -289,6 +289,37 @@ export async function unresolvedAuditEvents(admin, tenantId, excludeActor, setup
   }
 }
 
+// H1 AU-01: the same rule from the other side. unresolvedAuditEvents runs 2106's resolvers as the admin, who reads every
+// row, so it can't see a resolver that the table's row security hides rows from (the definers run as their owner,
+// jobguard_migration). Here each firm reads through its own bound runtime connection, and every event the admin copy
+// resolves to that firm must be one it reads. firms: [{ key, read: async sql => rows }], read running sql as that
+// firm's runtime. Returns "<firm> <subject_type> <event_type>" for each event its own firm can't read.
+export async function runtimeUnresolvedAuditEvents(admin, tenantId, excludeActor, firms) {
+  const client = await admin.connect();
+  let owned;
+  try {
+    await client.query("BEGIN");
+    for (const signature of ["v2_audit_event_firm(uuid, text, text)", "v2_audit_event_record_firm(uuid, uuid)"]) {
+      const { rows: [{ def }] } = await client.query("SELECT pg_get_functiondef($1::regprocedure) AS def", [`app.${signature}`]);
+      await client.query(def.replace(/\bapp\.(v2_audit_event_firm|v2_audit_event_record_firm)\b/gu, "pg_temp.$1_probe")
+        .replace(/\bSECURITY DEFINER\b/u, ""));
+    }
+    ({ rows: owned } = await client.query(`SELECT id::text AS id, subject_type, event_type,
+        coalesce(pg_temp.v2_audit_event_firm_probe(tenant_id, subject_type, subject_ref), pg_temp.v2_audit_event_record_firm_probe(tenant_id, id)) AS firm
+      FROM app.audit_event WHERE tenant_id = $1 AND actor_ref <> $2`, [tenantId, excludeActor]));
+  } finally {
+    await client.query("ROLLBACK");
+    client.release();
+  }
+  const problems = new Set();
+  for (const firm of firms) {
+    const mine = owned.filter(row => row.firm === firm.key);
+    const seen = new Set((await firm.read("SELECT id::text AS id FROM app.audit_event WHERE id = ANY ($1::uuid[])", [mine.map(row => row.id)])).map(row => row.id));
+    for (const row of mine) if (!seen.has(row.id)) problems.add(`${firm.key} ${row.subject_type} ${row.event_type}`);
+  }
+  return [...problems].sort();
+}
+
 export async function runtimeReadable(admin) {
   const { rows } = await admin.query(`
     SELECT c.oid::regclass::text AS relation, c.relkind::text AS kind,

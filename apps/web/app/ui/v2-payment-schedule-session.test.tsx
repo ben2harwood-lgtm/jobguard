@@ -21,6 +21,8 @@ const hooks = vi.hoisted(() => {
       }];
     },
     useRef(initial: unknown) { return slots[cursor++] ??= { current: initial }; },
+    // Main's undo bar (CW-35, merged at the catch-up) takes its callbacks from useCallback: keep the latest function.
+    useCallback(fn: unknown) { const slot = slots[cursor++] ??= {}; slot.value = fn; return fn; },
     useEffect(fn: () => (() => void) | void, deps: readonly unknown[]) {
       const index = cursor++, old = slots[index];
       if (!old?.deps || !deps.every((v, i) => Object.is(v, old.deps![i]))) {
@@ -40,7 +42,7 @@ function server(scheduleSession: string | undefined, defaultsSession: string | u
     if (input === "/api/v2-backend/firm/defaults") return { ok: true, status: 200,
       json: async () => ({ defaults: { depositBasisPoints: 2500 }, ...(defaultsSession ? { session: defaultsSession } : {}) }) };
     if (input === `/api/jobs/${jobId}/payment-schedule`) return { ok: true, status: 200,
-      json: async () => ({ quoteRevisionId: "19000000-0000-4000-8000-000000000002", acceptedTotal: "1000.00", schedule: null,
+      json: async () => ({ quoteRevisionId: "19000000-0000-4000-8000-000000000002", acceptedTotal: "1000.00", schedule: null, tasks: [],
         ...(scheduleSession ? { session: scheduleSession } : {}) }) };
     throw new Error(`unexpected ${input}`);
   });
@@ -48,7 +50,7 @@ function server(scheduleSession: string | undefined, defaultsSession: string | u
 const markup = () => renderToStaticMarkup(render() as React.ReactElement);
 const submit = (html: string) => /<button type="submit"([^>]*)>([^<]*)</u.exec(html);
 
-beforeEach(() => { vi.stubGlobal("React", React); vi.stubGlobal("crypto", { randomUUID: () => "19000000-0000-4000-8000-0000000000ff" }); });
+beforeEach(() => { vi.stubGlobal("React", React); vi.stubGlobal("window", { addEventListener() {}, removeEventListener() {} }); vi.stubGlobal("crypto", { randomUUID: () => "19000000-0000-4000-8000-0000000000ff" }); });
 afterEach(() => { hooks.reset(); vi.unstubAllGlobals(); });
 
 it("the same session: the firm's 25% deposit starts the new schedule", async () => {
@@ -87,7 +89,7 @@ function liveServer(state: { schedule: string; defaults: string; deposit: number
     if (input === "/api/v2-backend/firm/defaults") return { ok: true, status: 200,
       json: async () => ({ defaults: { depositBasisPoints: state.deposit }, session: state.defaults }) };
     if (input === `/api/jobs/${jobId}/payment-schedule`) return { ok: true, status: 200,
-      json: async () => ({ quoteRevisionId: state.revision, acceptedTotal: "1000.00", schedule: null, session: state.schedule }) };
+      json: async () => ({ quoteRevisionId: state.revision, acceptedTotal: "1000.00", schedule: null, tasks: [], session: state.schedule }) };
     throw new Error(`unexpected ${input}`);
   });
 }

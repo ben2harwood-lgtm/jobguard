@@ -31,13 +31,16 @@ const quoteSource = `
   GROUP BY d.id,d.tenant_id,d.job_id,d.document_version,d.reference,q.total_pence`;
 
 const invoiceSource = `
-  SELECT i.id,i.invoice_number reference,i.total_pence::text total,i.source_hash,m.projection,
-    (i.total_pence-coalesce((SELECT sum(c.amount_pence) FROM app.customer_credit_note c
+  SELECT i.id,i.invoice_number reference,(i.total_pence-dd.less)::text total,i.source_hash,m.projection,
+    -- Q149: a final invoice is owed less the stage invoices already issued (their totals, copied at issue).
+    (i.total_pence-dd.less-coalesce((SELECT sum(c.amount_pence) FROM app.customer_credit_note c
       WHERE(c.tenant_id,c.invoice_id)=(i.tenant_id,i.id)),0)
      -coalesce((SELECT sum(p.amount_pence) FROM app.customer_payment p WHERE(p.tenant_id,p.invoice_id)=(i.tenant_id,i.id)
       AND NOT EXISTS(SELECT 1 FROM app.customer_payment_reversal r WHERE(r.tenant_id,r.payment_id)=(p.tenant_id,p.id))),0))::text balance,
     EXISTS(SELECT 1 FROM app.job_activation a WHERE(a.tenant_id,a.job_id)=(i.tenant_id,i.job_id) AND a.mode='pilot_no_charge') pilot
   FROM app.customer_invoice i LEFT JOIN app.v2_chase_invoice_metadata(k.job) m ON m.invoice_id=i.id
+  CROSS JOIN LATERAL (SELECT coalesce(sum(x.net_pence+x.tax_pence),0) less FROM app.v2_final_invoice_deduction x
+    WHERE(x.tenant_id,x.final_invoice_id)=(i.tenant_id,i.id)) dd
   WHERE i.tenant_id=k.tenant AND i.job_id=k.job AND (k.item IS NULL OR i.id=k.item)`;
 
 function sourceRows(kind: ChaseItem["kind"], keys: string) {

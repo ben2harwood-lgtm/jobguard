@@ -1,0 +1,6 @@
+{
+  "migration": "2275_v2_pilot_first_owner.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

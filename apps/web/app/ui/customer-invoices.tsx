@@ -20,8 +20,8 @@ const INVOICE_ISSUE_UNCERTAIN_EVENT="jobguard:invoice-issue-uncertain";
 const pounds=(p:number)=>`GBP ${(p/100).toLocaleString("en-GB",{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 export const invoiceGuardMessages = {
  FINAL_ACCOUNT_LOCK_REQUIRED: "Complete the final account first",
- FINAL_CHECK_NOT_COMPLETE: "JobGuard's final check is still running",
- FINAL_CHECK_FAILED: "JobGuard's final check could not finish, so this bill stays locked",
+ FINAL_CHECK_NOT_COMPLETE: "Complete Works' final check is still running",
+ FINAL_CHECK_FAILED: "Complete Works' final check could not finish, so this bill stays locked",
 } as const;
 function invoiceFailureMessage(code: string, unchangedLockedRevision = false): string {
  if (Object.hasOwn(invoiceGuardMessages, code)) return invoiceGuardMessages[code as keyof typeof invoiceGuardMessages];
@@ -29,20 +29,22 @@ function invoiceFailureMessage(code: string, unchangedLockedRevision = false): s
  if (["STALE_FINAL_ACCOUNT_AUTHORIZATION", "STALE_OR_BLOCKED_FINAL_ACCOUNT"].includes(code)) return "The final account changed. Rebuild it before issuing this invoice.";
  if (["SUPPLEMENTARY_INVOICE_NO_NEW_LINES", "SUPPLEMENTARY_INVOICE_ALREADY_ISSUED", "FINAL_ACCOUNT_ALREADY_INVOICED", "NO_NEW_INVOICE_LINES"].includes(code)) return "This revision has no new unbilled lines. Check the saved invoice history.";
  if (code === "FINAL_INVOICE_ALREADY_ISSUED") return "This final invoice has already been issued. Reload the saved invoice history.";
- if (code === "SUPPLEMENTARY_INVOICE_BASE_REQUIRED") return unchangedLockedRevision ? "This is still the locked account. Approve the extra, then press “Rebuild from approved sources” before issuing a supplementary invoice." : "Issue the final invoice before adding a supplementary invoice.";
+ if (code === "SUPPLEMENTARY_INVOICE_BASE_REQUIRED") return unchangedLockedRevision ? "This is still the locked account. Approve the extra, then press “Update with approved extras” before issuing a supplementary invoice." : "Issue the final invoice before adding a supplementary invoice.";
  if (code === "INVOICE_SOURCE_CORRECTION_REQUIRED") return "Previously billed lines changed. Use an invoice correction before issuing another bill.";
  if (code === "INVOICE_AMOUNT_INVALID") return "There are no valid new billable lines in this revision. Check the saved account and invoice history.";
- if (code === "FINAL_INVOICE_REVISION_MISMATCH") return "This revision does not belong to the locked bill. Rebuild from approved sources.";
+ if (code === "FINAL_INVOICE_REVISION_MISMATCH") return "This revision does not belong to the locked bill. Update with approved extras.";
  if (code === "FORBIDDEN" || code === "REQUEST_BINDING_REFUSED") return "You no longer have access to issue this invoice. Check your practice session.";
  if (code === "INVOICE_REFUSED") return "The server refused this invoice. Check the saved account and invoice history.";
  return "The invoice result could not be confirmed. Reload the saved records before trying again.";
 }
 type LockInvoiceGuard = { code: "FINAL_ACCOUNT_LOCK_REQUIRED" | "FINAL_CHECK_NOT_COMPLETE" | "FINAL_CHECK_FAILED" | null; kind: "final" | "supplementary"; lockedRevision?:{id:string;sourceHash:string;issueBlocked:boolean} };
-export function CustomerInvoices({jobId,finalAccount,lockGuard,designed=false}:{jobId:string;finalAccount:{id:string;sourceHash:string;issueBlocked:boolean};lockGuard?:LockInvoiceGuard;designed?:boolean}) {
- if(lockGuard)return <LockBoundCustomerInvoices jobId={jobId} finalAccount={finalAccount} guard={lockGuard} designed={designed}/>;
- return <PracticeCustomerInvoices jobId={jobId} finalAccount={finalAccount} designed={designed}/>;
+// issueElsewhere (V2 only, Q133): the invoice is issued through the VAT check panel, so these issue buttons are hidden;
+// the saved invoices, receipts and credit notes still show here.
+export function CustomerInvoices({jobId,finalAccount,lockGuard,designed=false,issueElsewhere=false}:{jobId:string;finalAccount:{id:string;sourceHash:string;issueBlocked:boolean};lockGuard?:LockInvoiceGuard;designed?:boolean;issueElsewhere?:boolean}) {
+ if(lockGuard)return <LockBoundCustomerInvoices jobId={jobId} finalAccount={finalAccount} guard={lockGuard} designed={designed} issueElsewhere={issueElsewhere}/>;
+ return <PracticeCustomerInvoices jobId={jobId} finalAccount={finalAccount} designed={designed} issueElsewhere={issueElsewhere}/>;
 }
-function PracticeCustomerInvoices({jobId,finalAccount,designed}:{jobId:string;finalAccount:{id:string;sourceHash:string;issueBlocked:boolean};designed:boolean}) {
+function PracticeCustomerInvoices({jobId,finalAccount,designed,issueElsewhere}:{jobId:string;finalAccount:{id:string;sourceHash:string;issueBlocked:boolean};designed:boolean;issueElsewhere:boolean}) {
  const [savedView,setView]=useState<PracticeInvoiceResponse|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(""),[busy,setBusy]=useState(false),[errorCode,setErrorCode]=useState("");
  const view=savedView?.jobId===jobId?savedView:null;
  const active=useRef<AbortController|null>(null),writing=useRef(false),uncertain=useRef(false);
@@ -90,10 +92,11 @@ function PracticeCustomerInvoices({jobId,finalAccount,designed}:{jobId:string;fi
  const invoices=view?.invoices??[];
  const invoice=invoices.at(-1);
  return <section className="customer-invoice"><h3>Customer invoice</h3><p>Reference VAT is illustrative. This is not a real tax invoice.</p>
-  {!invoice?<button className={designed ? "btn primary" : "primary"} disabled={busy||uncertain.current||finalAccount.issueBlocked} onClick={()=>void issue()}>Issue and simulate this invoice</button>:invoices.map(invoice=><article key={invoice.id} id={`invoice-${invoice.id}`} tabIndex={designed ? -1 : undefined}>
+  {!invoice?(issueElsewhere?null:<button className={designed ? "btn primary" : "primary"} disabled={busy||uncertain.current||finalAccount.issueBlocked} onClick={()=>void issue()}>Issue and simulate this invoice</button>):invoices.map(invoice=><article key={invoice.id} id={`invoice-${invoice.id}`} tabIndex={designed ? -1 : undefined}>
    <p>Issued separately from delivery.</p><dl>
     <div><dt>Invoice number</dt><dd data-testid="customer-invoice-number">{invoice.number}</dd></div>
     <div><dt>Invoice gross</dt><dd data-testid="invoice-gross">{pounds(invoice.totalPence)}</dd></div>
+    {(invoice.deductedPence??0)>0&&<div><dt>Less stage invoices already sent</dt><dd data-testid="invoice-deducted">{pounds(invoice.deductedPence??0)}</dd></div>}
     <div><dt>Balance due</dt><dd data-testid="invoice-balance">{pounds(invoice.balancePence)}</dd></div>
     <div><dt>Delivery</dt><dd data-testid="invoice-delivery">Simulated delivery — nothing sent</dd></div>
    </dl>
@@ -106,14 +109,14 @@ function PracticeCustomerInvoices({jobId,finalAccount,designed}:{jobId:string;fi
    <CustomerReceipts key={invoice.id} jobId={jobId} invoiceId={invoice.id} designed={designed} onChanged={()=>void load(true)}/>
   </article>)}
   {busy&&<p role="status">Issuing this invoice. Wait for the saved result before continuing.</p>}
-  {finalAccount.issueBlocked&&!invoice&&<p>Complete the required proof, then press “Rebuild from approved sources” to include it before issuing this bill.</p>}
+  {finalAccount.issueBlocked&&!invoice&&<p>Complete the required proof, then press “Update with approved extras” to include it before issuing this bill.</p>}
   {error&&<p role="alert" data-error-code={errorCode}>{error}</p>}
   {error&&<button className={designed ? "btn" : undefined} type="button" disabled={busy} onClick={()=>void load(true)}>Refresh saved invoice history</button>}
  </section>;
 }
 
 /** Screen prerequisites only; the server retains ancestry, line-difference and approval authority. */
-function LockBoundCustomerInvoices({jobId,finalAccount,guard,designed}:{jobId:string;finalAccount:{id:string;sourceHash:string;issueBlocked:boolean};guard:LockInvoiceGuard;designed:boolean}) {
+function LockBoundCustomerInvoices({jobId,finalAccount,guard,designed,issueElsewhere}:{jobId:string;finalAccount:{id:string;sourceHash:string;issueBlocked:boolean};guard:LockInvoiceGuard;designed:boolean;issueElsewhere:boolean}) {
  const [busy,setBusy]=useState(false),[error,setError]=useState("");
  const [savedIssued,setIssued]=useState<PracticeInvoiceResponse|null>(null);
  const issued=savedIssued?.jobId===jobId?savedIssued:null;
@@ -170,14 +173,14 @@ function LockBoundCustomerInvoices({jobId,finalAccount,guard,designed}:{jobId:st
  }
  const latest=issued?.invoices.at(-1);
  return <section data-testid="lock-bound-invoices" aria-label="Lock-bound customer invoices">
-  <button className={designed ? "btn primary" : undefined} style={{minHeight:44,minWidth:44}} disabled={finalDisabled} onClick={()=>void issue("final")}>Issue final invoice</button>
-  <button className={designed ? "btn" : undefined} style={{minHeight:44,minWidth:44}} disabled={supplementaryDisabled} onClick={()=>void issue("supplementary")}>Issue supplementary invoice</button>
+  {!issueElsewhere&&<><button className={designed ? "btn primary" : undefined} style={{minHeight:44,minWidth:44}} disabled={finalDisabled} onClick={()=>void issue("final")}>Issue final invoice</button>
+  <button className={designed ? "btn" : undefined} style={{minHeight:44,minWidth:44}} disabled={supplementaryDisabled} onClick={()=>void issue("supplementary")}>Issue supplementary invoice</button></>}
   {busy&&<p role="status">Issuing this invoice. Wait for the saved result before continuing.</p>}
   {issued&&!hasFinal&&<p>Issue the final invoice before adding a supplementary invoice.</p>}
-  {hasFinal&&finalAccount.id===guard.lockedRevision?.id&&<p>This is still the locked account. Approve the extra, then press “Rebuild from approved sources” to create a later account for its supplementary invoice.</p>}
+  {hasFinal&&finalAccount.id===guard.lockedRevision?.id&&<p>This is still the locked account. Approve the extra, then press “Update with approved extras” to create a later account for its supplementary invoice.</p>}
   {hasFinal&&!unbilled&&finalAccount.id!==guard.lockedRevision?.id&&<p>This account has already been billed. There are no new unbilled sources in this revision.</p>}
   {guard.code&&<p role="alert" data-error-code={guard.code}>{invoiceGuardMessages[guard.code]}</p>}
-  {finalAccount.issueBlocked&&<p>Complete the required proof, then press “Rebuild from approved sources” before issuing this bill.</p>}
+  {finalAccount.issueBlocked&&<p>Complete the required proof, then press “Update with approved extras” before issuing this bill.</p>}
   {error&&<p role="alert" data-error-code={error}>{error==="INVOICE_OUTCOME_UNKNOWN"?"The invoice result is unknown. Repeated issue is blocked. Check the saved invoice history before continuing.":invoiceFailureMessage(error,hasFinal&&finalAccount.id===guard.lockedRevision?.id)}</p>}
   {error&&<button className={designed ? "btn" : undefined} type="button" disabled={busy} onClick={()=>void load()}>Refresh saved invoice history</button>}
   {latest&&<dl>

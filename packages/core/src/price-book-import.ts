@@ -170,7 +170,7 @@ function readRow(cells: readonly string[], at: Partial<Record<PriceListField, nu
 
   const tradeCell = value("trade");
   const trade = tradeCell ? PRICE_BOOK_TRADES.find(known => known.toLowerCase() === tradeCell.toLowerCase()) ?? null : defaults.trade;
-  if (tradeCell && !trade) reasons.push(`“${tradeCell}” is not one of JobGuard's trades.`);
+  if (tradeCell && !trade) reasons.push(`“${tradeCell}” is not one of Complete Works' trades.`);
   else if (!trade) reasons.push("The list does not give a trade. Choose one for the whole list, or add it by hand.");
 
   let unit = value("unit").toLowerCase().replace(/^(?:per\s+|\/\s*)/u, "").trim();
@@ -206,7 +206,7 @@ function readRow(cells: readonly string[], at: Partial<Record<PriceListField, nu
   if (reasons.length || !kind || !trade || pence === null) return { reasons };
   const rate: ImportedRate = { kind, name, trade, unit, pencePerUnit: pence, markupBasisPoints: kind === "material" ? markup : 0 };
   if (!priceBookRateV1.safeParse({ rateId: "00000000-0000-4000-8000-000000000000", revision: 1, ...rate }).success) {
-    return { reasons: ["JobGuard could not read this row as a price."] };
+    return { reasons: ["Complete Works could not read this row as a price."] };
   }
   if (!nameCanPrice(rate)) {
     return { reasons: ["No quote line could get a price with this name. Use one item's plain name: no punctuation, and no “and” between two things."] };

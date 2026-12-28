@@ -143,7 +143,7 @@ test("DEMO-S evidence after lock: ordinary intake is refused; imported old evide
   for (let pass = 0; pass < 2; pass++) {
     await page.reload();
     await expect(page.getByTestId("final-check-post-lock")).toContainText("outside tap");
-    await expect(page.getByTestId("final-check-reveal")).toContainText("You can use it, but it never earns JobGuard a fee.");
+    await expect(page.getByTestId("final-check-reveal")).toContainText("You can use it, but it never earns Complete Works a fee.");
     await original.getByText("Old message from Fictional Alex", { exact: true }).click();
     await expect(original).toContainText("Fitted outside tap.");
     expect(await get(page, path(jobId, "historical-evidence"))).toEqual([receipt]);

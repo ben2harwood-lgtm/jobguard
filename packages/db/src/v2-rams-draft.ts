@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { WorkPlan } from "./v2-work-plan-repository.js";
 import { ramsHazards } from "./v2-rams-hazards.js";
 
-export const ramsWarning = "Prepared by JobGuard from your plan. You must check and complete it. It is not a certificate.";
+export const ramsWarning = "Prepared by Complete Works from your plan. You must check and complete it. It is not a certificate.";
 const uuid = z.uuid().transform(value => value.toLowerCase());
 const revision = z.number().int().min(0).max(2_147_483_646);
 const envelope = {

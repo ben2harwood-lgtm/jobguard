@@ -5,11 +5,11 @@
       "branches": [
         "claude/project-thread-trp08u-q147"
       ],
-      "note": "RED money. Q147 V2-DF-16: the firm's own defaults in its own firm-locked relation (migration 2258, app.v2_firm_default, append-only revisions): a new price-book material's markup, a new payment schedule's deposit, and days-to-pay. Pre-fill only: nothing reads them to change an issued invoice, a saved rate or a saved schedule. VAT status and number stay in Q133's firm VAT registration. Mounts on main-owned files: workspace/application.ts (wires firmDefaults), prices-screen.tsx and prices-form.ts (the defaults panel and the new-rate pre-fill), v2-payment-schedule.tsx (the new-schedule pre-fill).",
+      "note": "RED money. Q147 V2-DF-16: the firm's own defaults in its own firm-locked relation (migration 2358, app.v2_firm_default, append-only revisions): a new price-book material's markup, a new payment schedule's deposit, and days-to-pay. Pre-fill only: nothing reads them to change an issued invoice, a saved rate or a saved schedule. VAT status and number stay in Q133's firm VAT registration. Mounts on main-owned files: workspace/application.ts (wires firmDefaults), prices-screen.tsx and prices-form.ts (the defaults panel and the new-rate pre-fill), v2-payment-schedule.tsx (the new-schedule pre-fill).",
       "allow": [
-        "packages/db/migrations/2258_v2_firm_default.sql",
-        "packages/db/migration-notes/2258_v2_firm_default.md",
-        "packages/db/test/migration-proofs/2258_v2_firm_default.proof.json",
+        "packages/db/migrations/2358_v2_firm_default.sql",
+        "packages/db/migration-notes/2358_v2_firm_default.md",
+        "packages/db/test/migration-proofs/2358_v2_firm_default.proof.json",
         "packages/db/src/v2-firm-default-repository.ts",
         "packages/db/src/index.ts",
         "apps/api/src/workspace/firm-default.application.ts",

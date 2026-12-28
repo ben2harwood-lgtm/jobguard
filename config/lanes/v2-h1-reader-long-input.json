@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-reader-long-input": {
+      "branches": [
+        "claude/h1-reader-long-input-1797070000"
+      ],
+      "note": "H1 pre-pilot SQ-04 + PL-03: two money patterns in the capture parser try a digit run only from its first digit, so a 50,000-character '1,1,1,...' note reads in ~0.3 s, not ~6 s per reader (golden record: parser hash only, no case changes). The text capture route checks the session before reading the body and refuses a body past 1 MiB with 413. No table, migration or money change.",
+      "allow": [
+        "packages/ai/src/capture-fixture-parser.ts",
+        "packages/ai/src/long-digit-run.test.ts",
+        "docs/fixtures/ai/golden-run.v1.json",
+        "apps/web/app/api/jobs/capture/route.ts",
+        "apps/web/app/api/jobs/capture/route.test.ts"
+      ]
+    }
+  }
+}

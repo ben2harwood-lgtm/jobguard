@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { v2JobProfit, v2JobProfitV1 } from "./v2-job-profit.js";
+import { v2JobProfit, v2ExpectedLabour, v2JobProfitV1 } from "./v2-job-profit.js";
 
 describe("V2-K10 recorded job profit", () => {
   it("shows the corrected ex-VAT example without a forecast", () => {
@@ -42,5 +42,26 @@ describe("V2-K10 recorded job profit", () => {
   it("refuses out-of-range totals instead of truncating them", () => {
     expect(() => v2JobProfit("1000000000000", "1", "0")).toThrow();
     expect(() => v2JobProfit("1", "0", "1000000000001")).toThrow();
+  });
+});
+
+describe("Q129 expected labour", () => {
+  const a = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", b = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  it("counts each crew record once per date, prices it at its day-rate to the penny, and never prices a day with no rate", () => {
+    const labour = v2ExpectedLabour([
+      { assigneeRef: a, scheduledDate: "2027-01-04" }, { assigneeRef: a.toUpperCase(), scheduledDate: "2027-01-04" },
+      { assigneeRef: a, scheduledDate: "2027-01-05" }, { assigneeRef: b, scheduledDate: "2027-01-04" },
+      { assigneeRef: a, scheduledDate: null }, { assigneeRef: null, scheduledDate: "2027-01-06" }, {},
+    ], new Map([[a, "18050"]]));
+    expect(labour).toEqual({ costPence: 36100n, crewDays: 3, unratedCrewDays: 1 });
+  });
+  it("adds the estimate to the profit as its own figure, leaving recorded costs and the budget unchanged", () => {
+    const plain = v2JobProfit("1840000", "125000", "910000");
+    const withLabour = v2JobProfit("1840000", "125000", "910000", { costPence: 36100n, crewDays: 3, unratedCrewDays: 1 });
+    expect(plain.expectedLabour).toBeUndefined();
+    expect(withLabour).toMatchObject({ recordedCosts: plain.recordedCosts, leftInBudget: plain.leftInBudget, spentPercent: plain.spentPercent,
+      expectedLabour: { cost: { pence: 36100, currency: "GBP" }, crewDays: 3, unratedCrewDays: 1 } });
+    expect(withLabour.summary).toBe(`${plain.summary} Expected labour from the plan: £361.00 for 2 crew-days at your day rates; 1 crew-day with no day rate yet is not counted. This is an estimate, not a recorded cost.`);
+    expect(v2JobProfit("100", "0", "0", { costPence: 0n, crewDays: 0, unratedCrewDays: 0 }).expectedLabour).toBeUndefined();
   });
 });

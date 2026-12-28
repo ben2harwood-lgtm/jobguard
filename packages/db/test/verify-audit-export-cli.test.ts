@@ -70,6 +70,18 @@ describe("ENT-10b offline audit export verifier", () => {
   it("uses strict versioned boundaries and typed validation failures", () => {
     expect(() => verifySignedAuditExport({ ...fixture(), privateKey: "not-allowed" })).toThrowError("AUDIT_EXPORT_INVALID");
   });
+  // FI-01 (#1408 desktop Codex P3): another practice firm's events arrive as stubs. A trusted, intact export with stubs
+  // still exits 1, and says exactly how many events it could not check.
+  it("exits 1 for a trusted, intact export with stubs and reports the exact count", async () => {
+    const stub = (e: AuditEvent) => ({ redacted: true as const, tenantId: e.tenantId, sequence: e.sequence, previousHash: e.previousHash, eventHash: e.eventHash });
+    const file = signAuditExport({ version: "audit-export.v1", environment: "synthetic_demo", notice: AUDIT_EXPORT_NOTICE, sandbox: AUDIT_EXPORT_SANDBOX,
+      tenantId, exportId, createdAt: events[2]!.occurredAt.toISOString(), entryCount: 3, headHash: events[2]!.eventHash,
+      checkpoints: [{ tenantId, sequence: 2, eventHash: events[1]!.eventHash, recordedAt: "2026-10-11T12:00:02.500Z" }],
+      entries: [stub(events[0]!), stub(events[1]!), { ...events[2]!, occurredAt: events[2]!.occurredAt.toISOString() }] });
+    const { status, report } = await run(file, file.publicKeyPem);
+    expect(status).toBe(1);
+    expect(report).toMatchObject({ integrityValid: true, signerTrusted: true, complete: false, redactedCount: 2, entryCount: 3 });
+  });
   it("reports CLI usage and unreadable input with exit 2", () => {
     expect(spawnSync(process.execPath, [cli], { encoding: "utf8" }).status).toBe(2);
     expect(spawnSync(process.execPath, [cli, "/nonexistent/export.json"], { encoding: "utf8" }).status).toBe(2);

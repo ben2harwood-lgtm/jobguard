@@ -157,7 +157,16 @@ it.each(["live", "invoiced", "paid"] as const)("keeps independent job controls o
   }
   expect(html).toContain('>Price the work</button>');
   expect(html).not.toContain('class="quote-editor"');
+  // The extras form and the final account live in the full job: the plain view names both, through section anchors.
+  expect(html).toContain('href="#final-account-title" data-testid="open-final-account">Build the final account</a>');
+  expect(html).toContain('href="#variations-title" data-testid="open-extras">Add an extra</a>');
  }
+});
+
+it.each(["draft", "quoting", "accepted"] as const)("offers no extras or final account links before work starts (%s)", status => {
+ const html = renderToStaticMarkup(workspace(status));
+ expect(html).not.toContain('data-testid="open-final-account"');
+ expect(html).not.toContain('data-testid="open-extras"');
 });
 
 it("does not put live job controls inside the quote fieldset or sidebar", () => {

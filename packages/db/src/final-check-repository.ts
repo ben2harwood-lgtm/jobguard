@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Pool } from "pg";
 import { FinalCheckError, finalCheckCatchV1, finalCheckDispositionV1, type FinalCheckDisposition, type FinalCheckOutcome } from "@jobguard/core";
 import { withTenant,type VerifiedTenantContext } from "./tenant-context.js";
-import { assertV2CloseOutOnV2Database } from "./v2-close-out-authority.js";
+import { assertV2CloseOutOnV2Database, recordV2CloseOutActor } from "./v2-close-out-authority.js";
 const uuid=z.string().uuid(),hash=z.string().regex(/^[a-f0-9]{64}$/u);
 const sourceV1=z.object({id:uuid,evidenceId:uuid.nullable(),sourceKind:z.string(),sourceRef:uuid,objectVersionId:z.string().nullable(),sha256:hash.nullable(),receivedAt:z.string(),inputHash:hash,processable:z.boolean(),input:z.unknown(),status:z.enum(["pending","failed","unsupported","zero_result","detected"])}).strict();
 const manifestV1=z.object({version:z.literal("final-check.manifest.v1"),id:uuid,lockId:uuid,cutoff:z.string(),hash,detectorVersion:z.string(),policyVersion:z.literal("final-check.reconciliation.v1"),sources:z.array(sourceV1),excludedUploads:z.array(z.object({uploadId:uuid,state:z.enum(["rejected","quarantined","expired"]),reason:z.string().min(1).max(200)}).strict()).optional(),comparisons:z.object({tenantId:uuid,jobId:uuid,captures:z.array(z.unknown()),baselineItemIds:z.array(uuid),lines:z.array(z.object({id:uuid,scopeItemId:uuid}).passthrough()),baselineRecordedAt:z.string(),baseline:z.array(z.record(z.string(),z.unknown()))}).strict(),result:z.object({runId:uuid,lockId:uuid,zeroResult:z.boolean(),classifications:z.array(z.unknown())}).strict().nullable(),signals:z.array(z.object({signalId:uuid,revision:z.number().int().nonnegative(),description:z.string(),scopeItemId:uuid.nullable(),coalescedIntoSignalId:uuid.nullable(),permanentExclusion:z.boolean(),evidenceIds:z.array(uuid)}).strict())}).strict();
@@ -43,7 +43,11 @@ export class FinalCheckRepository{
  async requestRun(context:VerifiedTenantContext,jobId:string,digest:string){
   // Q74 V2-G6A (jobguard_v2_local only; never refuses elsewhere): a V2 session requests Final Check only through V2's close-out.
   const values=[context.tenantId,uuid.parse(jobId),hash.parse(digest)];
-  try{return await withTenant(this.pool,context,async db=>{await assertV2CloseOutOnV2Database(db.$client);return (await db.$client.query<{result:unknown}>("SELECT app.request_final_check_run($1,$2,$3) result",values)).rows[0]?.result;});}catch(e){return typed(e);}
+  try{return await withTenant(this.pool,context,async db=>{await assertV2CloseOutOnV2Database(db.$client);const result=(await db.$client.query<{result:unknown}>("SELECT app.request_final_check_run($1,$2,$3) result",values)).rows[0]?.result;
+   // Q74-D (jobguard_v2_local only): the V2 record of who requested this run (its manifest), in this transaction.
+   const manifest=(result as {manifestId?:unknown}|undefined)?.manifestId;
+   if(typeof manifest==="string")await recordV2CloseOutActor(db,{event:"final_check",tenantId:context.tenantId,jobId:values[1]!,rowId:manifest,commandId:null});
+   return result;});}catch(e){return typed(e);}
  }
  async disputes(context:VerifiedTenantContext,jobId:string,digest:string){return z.array(z.record(z.string(),z.unknown())).parse(await this.call(context,"SELECT app.read_final_check_disputes($1,$2,$3) result",[uuid.parse(jobId),hash.parse(digest)]));}
 }

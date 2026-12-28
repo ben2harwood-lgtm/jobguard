@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-q154p-invoice-link": {
+      "branches": [
+        "claude/project-thread-dhtmmg-q154p"
+      ],
+      "note": "Q154 panel follow-up (Codex P3 on #1382): on a V2 job page the practice journey's issue_invoice step said issuing was held, though #1362's V2InvoiceIssue now issues the final invoice from Money. The step now links Continue to /jobs/{id}/money#customer-invoices. UI words and link only; no table, migration, route or figure change.",
+      "allow": [
+        "apps/web/app/ui/practice-journey.tsx",
+        "apps/web/app/ui/practice-journey-anchors.test.tsx"
+      ]
+    }
+  }
+}

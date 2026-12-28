@@ -50,3 +50,60 @@ export function closeOutStatement(name, pair, count = 1) {
   return { file, sql: header.replace(/^CREATE (?:OR REPLACE )?FUNCTION/u, "CREATE OR REPLACE FUNCTION") +
     expectedCloseOutBody(name, pair, count) + tail };
 }
+
+/** Q150 (2308): the one other change the V2 final invoice routine carries. Main's two DEMO-CUST sequence lines become
+ * the firm's own invoice number run; nothing else in the body differs from 2222's. */
+export const invoiceNumberRun = { name: "app.issue_lock_bound_customer_invoice",
+  from: "INSERT INTO app.customer_invoice_sequence(id,tenant_id,next_number) VALUES(gen_random_uuid(),p_tenant,2) ON CONFLICT(tenant_id) DO UPDATE SET next_number=app.customer_invoice_sequence.next_number+1 RETURNING next_number-1 INTO n;\n number:='DEMO-CUST-'||lpad(n::text,6,'0');",
+  to: "PERFORM app.v2_vat_gate_hold(p_tenant,p_job,p_command); number:=app.v2_allocate_invoice_number(p_tenant,'final',invoice_id);" };
+
+/** Q150 (2308): main's older practice invoice issue gets one added line on V2, a refusal straight after its tenant
+ * check, so no V2 invoice skips the VAT gate or takes a DEMO-CUST number. */
+export const practiceInvoiceRefusal = { name: "app.issue_practice_customer_invoice",
+  anchor: "THEN RAISE EXCEPTION 'tenant context mismatch' USING ERRCODE='42501'; END IF;",
+  line: "\n IF current_database()='jobguard_v2_local' THEN RAISE EXCEPTION 'V2_INVOICE_GATE_REQUIRED' USING ERRCODE='42501'; END IF;" };
+
+/** Q149 (2322): the final invoice records its stage invoice deductions in its own transaction, one added line just
+ * before its result. */
+export const finalDeductions = { name: "app.issue_lock_bound_customer_invoice",
+  anchor: " result:=jsonb_build_object('invoiceId',invoice_id,'invoiceNumber',number,",
+  line: " PERFORM app.v2_record_final_deductions(p_tenant,p_job,invoice_id,p_kind);\n" };
+
+/** Q149B (2323): the final invoice's paper prints each issued stage invoice and the amount now due, one added line
+ * straight after its full Total. */
+export const finalDeductionsPdf = { name: "app.issue_lock_bound_customer_invoice",
+  anchor: "'Total GBP: '||to_char(gross::numeric/100,'FM999999999990.00')||chr(10)||",
+  line: "\n  app.v2_final_deduction_text(p_tenant,p_job,p_kind,net,tax)||" };
+
+/** Q152 (2324): a no-VAT final invoice charges net only (one added line straight after main's total check, which still
+ * compares the final account's full figures), and its paper prints no VAT line. */
+export const noVatInvoice = { name: "app.issue_lock_bound_customer_invoice",
+  anchor: " IF p_kind='final' AND ROW(net,tax,gross) IS DISTINCT FROM ROW(final_row.net_pence,final_row.tax_pence,final_row.total_pence) THEN RAISE EXCEPTION 'FINAL_ACCOUNT_TOTAL_MISMATCH'; END IF;",
+  line: "\n IF app.v2_invoice_no_vat(p_tenant,p_job,p_command) THEN tax:=0; gross:=net; END IF;",
+  vatFrom: "'VAT GBP: '||to_char(tax::numeric/100,'FM999999999990.00')||chr(10)||",
+  vatTo: "CASE WHEN tax=0 AND app.v2_invoice_no_vat(p_tenant,p_job,p_command) THEN '' ELSE 'VAT GBP: '||to_char(tax::numeric/100,'FM999999999990.00')||chr(10) END||" };
+
+/** What a V2 body must be once 2322, 2323 and 2324 have run: 2222's body, plus exactly one of the changes above. */
+export function expectedV2Body(name, pair) {
+  const body = expectedCloseOutBody(name, pair);
+  if (name === invoiceNumberRun.name) {
+    if (body.split(invoiceNumberRun.from).length !== 2) throw new Error(`${name}: main's sequence lines must appear exactly once`);
+    const run = body.split(invoiceNumberRun.from).join(invoiceNumberRun.to);
+    const { anchor, line } = finalDeductions;
+    if (run.split(anchor).length !== 2) throw new Error(`${name}: the result line must appear exactly once`);
+    const recorded = run.split(anchor).join(line + anchor);
+    const pdf = finalDeductionsPdf;
+    if (recorded.split(pdf.anchor).length !== 2) throw new Error(`${name}: the Total line must appear exactly once`);
+    const printed = recorded.split(pdf.anchor).join(pdf.anchor + pdf.line);
+    const vat = noVatInvoice;
+    if (printed.split(vat.anchor).length !== 2) throw new Error(`${name}: main's total check must appear exactly once`);
+    if (printed.split(vat.vatFrom).length !== 2) throw new Error(`${name}: the VAT line must appear exactly once`);
+    return printed.split(vat.anchor).join(vat.anchor + vat.line).split(vat.vatFrom).join(vat.vatTo);
+  }
+  if (name === practiceInvoiceRefusal.name) {
+    const { anchor, line } = practiceInvoiceRefusal;
+    if (body.split(anchor).length !== 2) throw new Error(`${name}: main's tenant check must appear exactly once`);
+    return body.split(anchor).join(anchor + line);
+  }
+  return body;
+}

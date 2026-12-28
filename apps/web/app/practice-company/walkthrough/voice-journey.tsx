@@ -23,7 +23,7 @@ export const stages = [
   ["Customer says yes", "The existing control records practice acceptance recorded by you, not an authenticated customer response. Record it and start the practice job."],
   ["Add on-site evidence", "Attach the generated fictional photo, check file integrity and complete the stage. The customer asks for one more thing. You do it, but forget to add it to the bill. Save the fictional loft-hatch diary note as evidence, not a priced extra. Never upload a real site photo in this exercise."],
   ["Price extra work", "Add a £125 fictional extra and approve its exact revision. Here, the builder records approval of the exact practice revision; this practice job cannot receive approval from the customer."],
-  ["Lock and run Final Check", "Build the final bill, mark the baseline work done, accept the terms and lock. JobGuard checks your records against the bill. Run Final Check and load its saved result; it may take a few minutes. Inspect the fitted loft hatch and the answers before continuing."],
+  ["Lock and run Final Check", "Build the final bill, mark the baseline work done, accept the terms and lock. Complete Works checks your records against the bill. Run Final Check and load its saved result; it may take a few minutes. Inspect the fitted loft hatch and the answers before continuing."],
   ["Invoice and simulated payment", "Answer Yes — this was extra work and price the draft catch at £300. It stays a proposal awaiting customer approval, outside the locked bill; no supplementary invoice is issued here. Issue the invoice from the checked bill. Record its full amount as a fictional practice receipt. A recorded receipt is not bank-confirmed payment and cannot earn a recovery fee."],
   ["Read the end report", "Open the report in pounds and follow its saved source links. These are your practice job's recorded figures. The report does not guess money protected."],
 ] as const;
@@ -138,16 +138,32 @@ export async function addOnSiteEvidence(_: HTMLElement, signal: AbortSignal) {
     '.proof-actions button:not(:disabled)',
   ), signal);
   if (evidenceDone()) return;
-  if (text("proof-state") === "Not attached") {
+  // H1 PR-04 (#1383 desktop Codex P2): follow the first enabled proof control, not the state words, so a refused or
+  // timed-out upload (Attach again) and an interrupted check (Check again) resume too.
+  const next = () => screen()?.querySelector('.proof-actions button:not(:disabled)')?.textContent ?? "";
+  const checked = () => text("proof-state") === "File integrity checked · synthetic example";
+  const attach = async () => {
     await click("Attach generated practice image", signal);
-    await until(() => text("proof-state") !== "Not attached", signal);
+    // #1383 round 2: while Attach saves every control is disabled, so wait for the control that follows it (or the
+    // check already done), never for "nothing enabled".
+    await until(() => evidenceDone() || checked() || ["Check file integrity", "Complete this stage"].includes(next()), signal);
+  };
+  if (next() === "Attach generated practice image") await attach();
+  if (next() === "Check file integrity") {
+    await click("Check file integrity", signal);
+    // #1383 desktop Codex P2 (7707691418): an upload that ran out of time while the page stayed open is refused by Check,
+    // and the refreshed panel offers Attach again. Make one new attempt (attach, then check), never a loop.
+    await until(() => checked() || next() === "Attach generated practice image", signal);
+    if (!checked() && next() === "Attach generated practice image") {
+      await attach();
+      if (next() === "Check file integrity") await click("Check file integrity", signal);
+    }
   }
-  if (text("proof-state") === "Uploading") await click("Check file integrity", signal);
-  await until(() => text("proof-state") === "File integrity checked · synthetic example", signal);
+  await until(checked, signal);
   if (!evidenceDone()) await click("Complete this stage", signal);
 }
 
-export const finalCheckDone = () => { const status = text("final-check-status"); return status.startsWith("JobGuard's final check found") || status === FINAL_CHECK_EMPTY_TEXT; };
+export const finalCheckDone = () => { const status = text("final-check-status"); return status.startsWith("Complete Works' final check found") || status === FINAL_CHECK_EMPTY_TEXT; };
 
 export function stageWords(index: number, prepared: string) {
   const words = stages[index]![1];
@@ -327,40 +343,40 @@ export function VoiceJourney() {
         if (!screen().querySelector(".variation-list article")) {
           await fill('.variation-entry input:not([aria-label])', "Extra preparation");
           await fill('[aria-label="Variation price (£, optional)"]', "125.00");
-          await click("Add proposed variation", signal);
+          await click("Add extra", signal);
         }
-        await click("Approve exact revision", signal);
+        await click("Approve this price", signal);
       },
       async (_, signal) => {
-        await until(() => [...screen().querySelectorAll("button")].some(button => ["Build final account", "Rebuild from approved sources"].includes(button.textContent ?? "")), signal);
+        await until(() => [...screen().querySelectorAll("button")].some(button => ["Build final account", "Update with approved extras"].includes(button.textContent ?? "")), signal);
         if (text("lock-state") !== "Final account completed") {
           if (text("work-state") !== "Finished on site") await click("Finished on site", signal);
           await until(() => text("work-state") === "Finished on site", signal);
           if (!text("final-gross")) await click("Build final account", signal);
-          else await click("Rebuild from approved sources", signal);
+          else await click("Update with approved extras", signal);
         }
         await until(() => !!text("lock-state"), signal);
         if (text("lock-state") !== "Final account completed") {
-          const selects = [...screen().querySelectorAll<HTMLSelectElement>('select[aria-label^="Disposition "]')];
-          await until(() => screen().querySelectorAll('select[aria-label^="Disposition "]').length > 0, signal);
-          for (const select of (selects.length ? selects : screen().querySelectorAll<HTMLSelectElement>('select[aria-label^="Disposition "]'))) {
+          const selects = [...screen().querySelectorAll<HTMLSelectElement>('select[aria-label^="Status "]')];
+          await until(() => screen().querySelectorAll('select[aria-label^="Status "]').length > 0, signal);
+          for (const select of (selects.length ? selects : screen().querySelectorAll<HTMLSelectElement>('select[aria-label^="Status "]'))) {
             await fill(`[aria-label=${JSON.stringify(select.getAttribute("aria-label"))}]`, "done");
             await until(() => screen().querySelector('[data-testid="final-account-lock"]')?.getAttribute("aria-busy") === "false", signal);
           }
           const terms = [...screen().querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Accept final check terms");
           if (terms && !terms.disabled) await click("Accept final check terms", signal);
-          await click("Rebuild from approved sources", signal);
+          await click("Update with approved extras", signal);
           await until(() => screen().querySelector('[data-testid="final-account-lock"]')?.getAttribute("aria-busy") === "false", signal);
           await click("Complete final account", signal);
         }
         // Reload the existing screen's read models after the immutable lock commits.
         await until(() => text("lock-state") === "Final account completed", signal);
-        await click("Load the saved final check", signal);
+        await click("Check again", signal);
         await until(() => screen().querySelector('[data-testid="final-check-reveal"]')?.getAttribute("aria-busy") === "false", signal);
         if (!done[6]!()) await click("Run the final check (practice)", signal);
         while (!done[6]!()) {
           await new Promise(resolve => setTimeout(resolve, 3000)); signal.throwIfAborted();
-          await click("Load the saved final check", signal);
+          await click("Check again", signal);
         }
         const result = screen().querySelector<HTMLElement>('[data-testid="final-check-item"]');
         if (!result?.textContent?.includes("fitted loft hatch")) throw new Error("The saved final check has no loft-hatch finding. Inspect it before continuing.");

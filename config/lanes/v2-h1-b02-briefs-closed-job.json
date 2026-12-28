@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-b02-briefs-closed-job": {
+      "branches": [
+        "claude/h1-b02-briefs-closed-job-1797600300"
+      ],
+      "note": "H1 pre-pilot B-02 (no migration, #954 Codex P2 4736100217): D4 exposes lifecycle (accepted, closed) from the same head query it refuses with; the briefs GET offers no trades on a closed job (JOB_CLOSED) or a cancelled acceptance (QUOTE_NOT_ACCEPTED), kept briefs still show, and the card says the job is closed.",
+      "allow": [
+        "packages/db/src/v2-crew-brief-repository.ts",
+        "apps/api/src/workspace/crew-brief.application.ts",
+        "apps/web/app/api/v2-backend/jobs/[id]/crew-briefs/route.ts",
+        "apps/web/app/api/v2-backend/jobs/[id]/crew-briefs/route.test.ts",
+        "apps/web/app/(designed)/jobs/[id]/work/briefs.tsx",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

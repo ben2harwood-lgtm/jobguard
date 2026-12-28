@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-crew-import-session": {
+      "branches": [
+        "claude/h1-crew-import-page-session-1797400000"
+      ],
+      "note": "H1 CX-2 (desktop Codex 7671317926 on #1362): the DF-3 crew import check and add both send and require the page's session binding (x-jobguard-page-session, as customer import does), so after a sign-in as another firm in a second tab a list checked on the first page is refused (409 CREW_IMPORT_SESSION_CHANGED), never added to the other firm. No table, migration or money change.",
+      "allow": [
+        "apps/web/app/api/v2-backend/crew/import/route.ts",
+        "apps/web/app/api/v2-backend/crew/import/route.test.ts",
+        "apps/web/app/(designed)/crew/crew-import.tsx",
+        "apps/web/app/(designed)/crew/crew-screen.tsx",
+        "apps/web/app/(designed)/crew/crew-days.test.tsx",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

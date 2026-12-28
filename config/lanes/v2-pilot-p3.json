@@ -1,0 +1,21 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-pilot-p3": {
+      "branches": [
+        "claude/pilot-p3-brevo"
+      ],
+      "note": "P3 pilot sign-in email sender: sender interface, Brevo transport (mocked in tests), catcher stays default. No migrations.",
+      "allow": [
+        "apps/api/src/auth/pilot-identity-email.ts",
+        "apps/api/src/auth/pilot-identity-email.test.ts",
+        "apps/api/src/auth/identity.application.ts",
+        "apps/api/src/auth/persisted-auth-provider.ts",
+        "docs/operations/identity-email-data-flow.md",
+        "docs/decisions/d04-providers-residency.md",
+        "apps/api/src/auth/pilot-email-decision.ts",
+        "docs/operations/provider-register.md"
+      ]
+    }
+  }
+}

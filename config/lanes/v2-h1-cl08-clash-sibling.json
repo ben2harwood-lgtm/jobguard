@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-cl08-clash-sibling": {
+      "branches": [
+        "claude/h1-cl08-clash-sibling-1797600000"
+      ],
+      "note": "H1 pre-pilot CL-08 (no migration, #1287 LATER): another job whose plan can't be read no longer fails this job's Tomorrow check, plan clash card or 6pm list; only the crew records it books read as clash check unavailable.",
+      "allow": [
+        "packages/db/src/v2-plan-clashes.ts",
+        "packages/core/src/afternoon-check.ts",
+        "packages/core/src/afternoon-check.test.ts",
+        "apps/api/src/workspace/afternoon-check.application.ts",
+        "apps/api/src/workspace/afternoon-check.application.test.ts",
+        "apps/api/src/workspace/swap-tell.application.test.ts",
+        "apps/web/app/(designed)/jobs/[id]/work/afternoon-check.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/afternoon-check.test.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/plan-clash-warning.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/plan-clash-warning.test.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/work-plan.tsx",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

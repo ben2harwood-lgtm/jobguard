@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { appendAuditBatch, type AuditEventInput } from "./audit.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
-import { CrewBriefRepository } from "./v2-crew-brief-repository.js";
+import { CrewBriefRepository, lockCustomerPage } from "./v2-crew-brief-repository.js";
 import { FactReplyError, FactReplyRepository } from "./v2-fact-reply-repository.js";
 import { captureV2Delivery } from "./v2-local-catcher.js";
 import { OpenFactRepository } from "./v2-open-fact-repository.js";
@@ -14,7 +14,8 @@ export type SwapTellOutcome = {
   // Each affected trade's brief, made again once. A trade with no brief, or one that no longer rebuilds, is left.
   briefs: { trade: string; version: number }[];
   briefsLeft: number;
-  access: { factId: string; requestId: string | null; asked: boolean; notAsked?: "customer_address_missing" };
+  // "sending_off": the V2 pilot never asks; the builder tells the customer and crew themselves.
+  access: { factId: string; requestId: string | null; asked: boolean; notAsked?: "customer_address_missing" | "sending_off" };
 };
 export type SwapTellReceipt = { commandId: string; replayed: boolean; workday: string; outcome: SwapTellOutcome; replyPath?: string };
 
@@ -27,6 +28,8 @@ export type SwapTellPlan = {
   edits: readonly WorkPlanEdit[];
   trades: readonly string[];
   broughtForward: { scopeItemId: string; taskKey: string; title: string; date: string };
+  /** False in the V2 pilot: no reply request is made, so nothing is sent to anyone. */
+  tell: boolean;
 };
 
 export class SwapTellError extends Error {
@@ -111,6 +114,9 @@ export class SwapTellRepository {
       const held = holdAudits(database);
       const done = await (async (): Promise<{ result: SwapTellReceipt; last: AuditEventInput[] }> => {
         const tx = held.database;
+        // Desktop Codex P2 on #1358: the brief refresh below locks the job and then its draft, so take the customer
+        // quote page's lock before the plan edit takes any job lock, in the page's own order.
+        if (plan.trades.length) await lockCustomerPage(tx.$client, context.tenantId, jobId);
         const edits = await this.plans.editTogetherIn(tx, context.tenantId, jobId, sessionId, plan.edits);
         const briefs: SwapTellOutcome["briefs"] = [];
         for (const trade of plan.trades) {
@@ -125,23 +131,26 @@ export class SwapTellRepository {
         const access: SwapTellOutcome["access"] = { factId: fact.factId, requestId: null, asked: false };
         // The question goes through E2's own request: the job's customer record, practice addresses only. A job with no
         // such address keeps the open fact for the builder to chase; the swap and briefs still stand.
-        const beforeAsk = held.mark();
-        await $client.query("SAVEPOINT v2_swap_tell_ask");
-        try {
-          const requested = await this.replies.commandIn(tx, context, jobId, sessionId, {
-            version: "v2-fact-reply-command.v1", action: "request", commandId: randomUUID(), factId: fact.factId,
-            expectedFactVersion: fact.version, recipient: { kind: "customer" }, options: null, allowOther: false,
-            expiresInDays: 3 });
-          await $client.query("RELEASE SAVEPOINT v2_swap_tell_ask");
-          sent = requested.sent;
-          Object.assign(access, { requestId: requested.receipt.id, asked: true });
-        } catch (error) {
-          await $client.query("ROLLBACK TO SAVEPOINT v2_swap_tell_ask");
-          held.drop(beforeAsk);
-          const missing = error instanceof FactReplyError
-            && (error.code === "REPLY_RECIPIENT_INVALID" || error.code === "REPLY_RECIPIENT_MISMATCH");
-          if (!missing) throw error;
-          access.notAsked = "customer_address_missing";
+        if (!plan.tell) access.notAsked = "sending_off";
+        else {
+          const beforeAsk = held.mark();
+          await $client.query("SAVEPOINT v2_swap_tell_ask");
+          try {
+            const requested = await this.replies.commandIn(tx, context, jobId, sessionId, {
+              version: "v2-fact-reply-command.v1", action: "request", commandId: randomUUID(), factId: fact.factId,
+              expectedFactVersion: fact.version, recipient: { kind: "customer" }, options: null, allowOther: false,
+              expiresInDays: 3 });
+            await $client.query("RELEASE SAVEPOINT v2_swap_tell_ask");
+            sent = requested.sent;
+            Object.assign(access, { requestId: requested.receipt.id, asked: true });
+          } catch (error) {
+            await $client.query("ROLLBACK TO SAVEPOINT v2_swap_tell_ask");
+            held.drop(beforeAsk);
+            const missing = error instanceof FactReplyError
+              && (error.code === "REPLY_RECIPIENT_INVALID" || error.code === "REPLY_RECIPIENT_MISMATCH");
+            if (!missing) throw error;
+            access.notAsked = "customer_address_missing";
+          }
         }
 
         const outcome: SwapTellOutcome = { edits: edits.map(edit => ({ commandId: edit.commandId, version: edit.version })),

@@ -63,7 +63,7 @@ it("a confirmed saved draft appears immediately with a proposed price, without s
  render();await tick();render();saved=workspace();savedEvent();await tick();render();
  const tree=render();expect(input(tree,"New price heated towel rail").props.value).toBe("180.00");
  expect(JSON.stringify(tree)).toContain("Proposed price from the evidence");
- expect(button(tree,"Approve exact revision")).toBeUndefined();
+ expect(button(tree,"Approve this price")).toBeUndefined();
  expect(fetch.mock.calls.every(call=>!call[1]?.method)).toBe(true);
 });
 it("reload restores the exact draft proposal; refresh preserves its edited price and unrelated input",async()=>{
@@ -123,7 +123,7 @@ it("requires a separately saved price and then approval of that exact saved revi
  });
  click(button(render(),"Save new proposed revision"));await tick();
  expect(fetch.mock.calls.filter(call=>call[1]?.method==="POST")).toHaveLength(1);
- click(button(render(),"Approve exact revision"));await tick();
+ click(button(render(),"Approve this price"));await tick();
  const commands=fetch.mock.calls.filter(call=>call[1]?.method==="POST").map(call=>JSON.parse(call[1].body));
  expect(commands.map(c=>c.action)).toEqual(["revise","approve"]);
  expect(commands[1]).toMatchObject({variationId,revisionId:revision.id,attestation:"Builder-recorded practice acceptance — not an authenticated customer signature"});

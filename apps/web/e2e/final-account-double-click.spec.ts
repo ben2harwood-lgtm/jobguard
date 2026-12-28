@@ -31,7 +31,7 @@ test("double-click builds one final account without a false sources-changed noti
     release();
   }
 
-  const rebuilt = page.getByRole("button", { name: "Rebuild from approved sources", exact: true });
+  const rebuilt = page.getByRole("button", { name: "Update with approved extras", exact: true });
   await expect(rebuilt).toBeEnabled();
   await expect(rebuilt).toHaveAttribute("aria-busy", "false");
   await expect(page.getByText("Final account rebuilt from accepted history and approved changes.", { exact: true })).toBeVisible();
@@ -70,7 +70,7 @@ for (const code of ["STALE_FINAL_ACCOUNT_REVISION", "STALE_APPROVED_SOURCES"]) {
     await expect(price.or(build)).toBeVisible();
     if (await price.isVisible()) await price.click();
     await build.click();
-    await expect(page.getByRole("button", { name: "Rebuild from approved sources", exact: true })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Update with approved extras", exact: true })).toBeEnabled();
     expect(builds).toBe(2);
   });
 }
@@ -91,6 +91,6 @@ test("releases the build guard after a network failure", async ({ page }) => {
   await expect(build).toBeEnabled();
   await expect(build).toHaveAttribute("aria-busy", "false");
   await build.click();
-  await expect(page.getByRole("button", { name: "Rebuild from approved sources", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Update with approved extras", exact: true })).toBeEnabled();
   expect(builds).toBe(2);
 });

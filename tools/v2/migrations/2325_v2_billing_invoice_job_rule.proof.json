@@ -1,0 +1,10 @@
+{
+  "packet": "H1 FL-01 pre-pilot hardening (RED, firm)",
+  "migration": "2325_v2_billing_invoice_job_rule.sql",
+  "database": "jobguard_v2_local",
+  "tables": [],
+  "policies": "unchanged (2189's v2_practice_firm_invoice policies keep calling the helper)",
+  "routines": "app.v2_billing_invoice_visible(uuid, uuid, uuid, text, text) replaced: SECURITY DEFINER, owner jobguard_migration, same job set as 2189, each job asked through app.v2_job_hidden(uuid, text) (2106) instead of a copy of its ownership CASE",
+  "runtimeGrants": "unchanged (EXECUTE on the helper; none on app.v2_job_hidden since 2320)",
+  "tests": "tools/v2/seed.integration.test.mjs loads tools/v2/firm-lock/FL-2.checks.mjs (2325 catalog and capitalised-id test; 2189 install-over-data test re-applies 2325)"
+}

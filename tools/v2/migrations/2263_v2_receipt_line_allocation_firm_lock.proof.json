@@ -1,0 +1,12 @@
+{
+  "packet": "FL-03 pre-pilot hardening (RED, firm)",
+  "migration": "2263_v2_receipt_line_allocation_firm_lock.sql",
+  "database": "jobguard_v2_local",
+  "tables": [
+    "app.contractor_receipt_line_allocation"
+  ],
+  "policies": "RESTRICTIVE v2_practice_firm FOR ALL TO jobguard_runtime (direct job join on (tenant_id, job_id)); RESTRICTIVE v2_practice_firm_invoice FOR ALL TO jobguard_runtime (its billing_allocation_run on (tenant_id, job_id, run_id) visible, and its line_job_id job visible)",
+  "routines": "none",
+  "runtimeGrants": "unchanged (SELECT)",
+  "tests": "tools/v2/seed.integration.test.mjs loads tools/v2/firm-lock/FL-2.checks.mjs"
+}

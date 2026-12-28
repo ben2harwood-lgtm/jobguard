@@ -2,8 +2,9 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { verifiedTenantContextFromMembership, type AuthenticatedMembership } from "@jobguard/db";
 const state = vi.hoisted(() => ({ identityToken: undefined as string | undefined, session: vi.fn(), context: vi.fn(), query: vi.fn(), connect: vi.fn(), release: vi.fn() }));
-vi.mock("@jobguard/api/identity", () => ({ AuthError: class extends Error {}, identityStatus: () => ({ code: "UNAUTHENTICATED", status: 401 }) }));
+vi.mock("@jobguard/api/identity", () => ({ AuthError: class extends Error {}, identityStatus: () => ({ code: "UNAUTHENTICATED", status: 401 }), isLinkedPracticeSession: async () => false }));
 vi.mock("server-only", () => ({}));
+vi.mock("../../lib/linked-practice-entry", () => ({ authenticateLinkedPractice: vi.fn() }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: (name: string) => name === "jobguard_session" ? (state.identityToken ? { value: state.identityToken } : undefined) : { value: "a0000000-0000-4000-8000-000000000001" } }) }));
 vi.mock("../../lib/identity-server", () => ({ identityApplication: () => ({ session: state.session, context: state.context, allowedOrigin: "http://localhost:3000" }) }));
 vi.mock("../../lib/synthetic-server", () => ({ syntheticPool: () => ({ query: state.query, connect: state.connect }), practiceFailure: () => null }));
@@ -29,7 +30,7 @@ it("reads a signed-in company's saved profile through the actual package reposit
  state.identityToken = "fictional-identity-session";
  state.session.mockResolvedValue({ memberships: [{ tenantId: tenant }], csrfToken: "csrf" });
  state.context.mockResolvedValue(verifiedTenantContextFromMembership({ tenantId: tenant, membershipId: actor, identityUserId: user } as AuthenticatedMembership, { kind: "real", credential: "a".repeat(64) }));
- const response = await GET();
+ const response = await GET(new Request("http://localhost/"));
  expect(response.status).toBe(200);
  expect(await response.json()).toMatchObject({ profile: { tradingName: "Fictional Oak Works" }, isPractice: false, canSave: true });
  expect(state.query).toHaveBeenCalledWith("SELECT app.bind_request($1, $2, $3)", ["real", "a".repeat(64), tenant]);
@@ -37,7 +38,7 @@ it("reads a signed-in company's saved profile through the actual package reposit
 });
 it("reads blank practice as a sample profile and refuses its save through the actual repository", async () => {
  practice = true;
- const response = await GET();
+ const response = await GET(new Request("http://localhost/"));
  expect(response.status).toBe(200);
  expect(await response.json()).toMatchObject({ profile: null, isPractice: true, canSave: false });
  expect(state.query).toHaveBeenCalledWith("SELECT app.bind_request($1, $2, $3)", ["practice", expect.any(String), tenant]);

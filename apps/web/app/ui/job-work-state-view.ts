@@ -9,7 +9,7 @@ export const workEventLabels: Readonly<Record<JobWorkStateEvent["kind"], string>
 };
 export const closeReasonLabels: Readonly<Record<CloseReason, string>> = {
  cancelled_by_customer: "Cancelled by the customer", abandoned: "Abandoned",
- completed_outside_jobguard: "Completed outside JobGuard", other: "Other",
+ completed_outside_jobguard: "Completed outside Complete Works", other: "Other",
 };
 
 /** Mirrors the server's revision (latest event sequence plus outgoing links) and its marker/close predecessors. The server still decides. */

@@ -72,8 +72,8 @@ const hours = (minutes: number) => minutes % 60 === 0 ? `${minutes / 60} h` : `$
 
 export function renderCalendarFeed(snapshot: CalendarFeedSnapshot, updatedAt: string): string {
   const stamp = /^\d{8}T\d{6}Z$/u.test(updatedAt) ? updatedAt : "19700101T000000Z";
-  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//JobGuard V2 practice//Builder calendar//EN",
-    "CALSCALE:GREGORIAN", "METHOD:PUBLISH", "X-WR-CALNAME:JobGuard practice work plan"];
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Complete Works practice//Builder calendar//EN",
+    "CALSCALE:GREGORIAN", "METHOD:PUBLISH", "X-WR-CALNAME:Complete Works practice work plan"];
   for (const task of snapshot.tasks) {
     const details = [`Trade: ${task.trade}`, `Assignee: ${task.assignee ?? "Not set"}`, `Planned time: ${hours(task.durationMinutes)}`,
       "Practice sandbox — synthetic data; nothing is sent or charged."].join("\n");

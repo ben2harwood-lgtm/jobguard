@@ -58,7 +58,7 @@ describe("DF-9 same customer proposals", () => {
   const A = "a0000000-0000-4000-8000-000000000001", B = "b0000000-0000-4000-8000-000000000002", S = "c0000000-0000-4000-8000-000000000003", T = "d0000000-0000-4000-8000-000000000004";
   const view = { customers: [c(A, "Mrs. Jane O'Brien"), c(B, "Jane Smith")], sites: [s(S, "ZY1 0AA"), s(T, "ZY9 9ZZ", "2 Other Road")],
     pairs: [{ customerId: A, siteId: S }, { customerId: B, siteId: T }], currentIds: null };
-  const draft = { name: "jane obrien", postcode: "zy10aa", addressLine: "", unit: "" };
+  const draft = { name: "jane obrien", postcode: "zy10aa", addressLine: "14 Fictional Street", town: "Sampleford", unit: "" };
   it("matches the same name and postcode, ignoring title, case, spacing and apostrophes", () => {
     expect(partyMatchName("Mrs. Jane O'Brien")).toBe("jane obrien");
     expect(sameCustomerProposals(view, draft).map(m => [m.customer.id, m.site.id, m.sameUnit])).toEqual([[A, S, true]]);
@@ -75,6 +75,19 @@ describe("DF-9 same customer proposals", () => {
   });
   it("offers the customer but keeps a different flat separate", () => {
     expect(sameCustomerProposals(view, { ...draft, unit: "Flat 2" })[0]?.sameUnit).toBe(false);
+  });
+  it("reuses the saved place only when every address field matches exactly, otherwise the customer only", () => {
+    const floors = { ...view, sites: [{ ...s(S, "ZY1 0AA"), site: { ...s(S, "ZY1 0AA").site, addressLines: ["14 Fictional Street", "Ground Floor"], uprn: "100023336956" } }] };
+    const all = { ...draft, addressLine: "14 Fictional Street", moreLines: ["Ground Floor"], town: "Sampleford", uprn: "100023336956" };
+    const offer = (extra: Partial<Parameters<typeof sameCustomerProposals>[1]>) => sameCustomerProposals(floors, { ...all, ...extra })[0]?.sameUnit;
+    expect(offer({})).toBe(true);
+    expect(offer({ addressLine: " 14  fictional street", moreLines: [" ground  floor "], town: "sampleford", postcode: "zy1 0aa" })).toBe(true);
+    expect(offer({ moreLines: ["First Floor"] })).toBe(false);
+    expect(offer({ moreLines: [] })).toBe(false);
+    expect(offer({ town: "Otherford" })).toBe(false);
+    expect(offer({ town: "" })).toBe(false);
+    expect(offer({ uprn: "100023336957" })).toBe(false);
+    expect(offer({ addressLine: "12 Fictional Street" })).toBe(false);
   });
   it("never proposes ids that aren't listed, nor the job's own customer", () => {
     expect(sameCustomerProposals({ ...view, pairs: [{ customerId: A, siteId: "e0000000-0000-4000-8000-000000000009" }] }, draft)).toEqual([]);

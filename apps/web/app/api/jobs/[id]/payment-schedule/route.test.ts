@@ -39,3 +39,15 @@ it("Q147 outside review (V6): the read names the session it was answered for, as
   const unnamed = await GET(new Request("https://fictional.invalid"), context);
   expect(await unnamed.json()).toEqual({ quoteRevisionId: "rev", schedule: null });
 });
+
+it("answers a read before the quote is accepted plainly, and still refuses a save against it", async () => {
+  state.read.mockRejectedValue(new Error("SCHEDULE_ACCEPTANCE_REQUIRED"));
+  state.set.mockRejectedValue(new Error("SCHEDULE_ACCEPTANCE_REQUIRED"));
+  const request = new Request("https://fictional.invalid", { method: "POST", body: "{}" });
+  const read = await GET(request, context);
+  expect([read.status, read.headers.get("cache-control"), await read.json()]).toEqual([200, "no-store", { code: "SCHEDULE_ACCEPTANCE_REQUIRED" }]);
+  const save = await POST(request, context);
+  expect([save.status, await save.json()]).toEqual([400, { code: "SCHEDULE_ACCEPTANCE_REQUIRED" }]);
+  state.read.mockRejectedValue(new Error("SCHEDULE_RECONCILE_CONFLICT"));
+  expect((await GET(request, context)).status).toBe(409);
+});

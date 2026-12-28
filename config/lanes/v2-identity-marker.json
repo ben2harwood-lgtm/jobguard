@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-identity-marker": {
+      "branches": [
+        "claude/project-thread-dhtmmg-identity-marker"
+      ],
+      "allow": [
+        "packages/db/migration-notes/2362_v2_pilot_identity_marker.md",
+        "packages/db/migrations/2362_v2_pilot_identity_marker.sql",
+        "packages/db/src/blank-practice-company.test.ts",
+        "packages/db/src/blank-practice-company.ts",
+        "packages/db/src/v2-feature-gate.test.ts",
+        "packages/db/src/v2-feature-gate.ts",
+        "packages/db/test/migration-proofs/2362_v2_pilot_identity_marker.proof.json",
+        "tools/v2/identity-marker.integration.test.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ],
+      "note": "Pilot firm entry (RED identity): migration 2362 adds identity.v2_is_pilot(), a definer wrapper callable only by jobguard_identity, because that role has no USAGE on schema app and its app.v2_is_pilot() read failed with 42501, so POST /api/auth/practice refused every pilot owner. enterLinkedPracticeCompany reads the marker through it (requireV2IdentityFeatures). Schema app is not widened; rehearsal unchanged."
+    }
+  }
+}

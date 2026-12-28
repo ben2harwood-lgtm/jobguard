@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-demo-closeout-links": {
+      "branches": [
+        "claude/project-thread-dhtmmg-demo-closeout"
+      ],
+      "note": "Hosted demo gap (18 Dec): a plain Work page for a started job opens on Scope confirmed, which shows Final Check but not the final account or the extras form (both live in the full job editor). Scope confirmed now links Build the final account (#final-account-title) and Add an extra (#variations-title); the workspace's existing hash navigation opens the editor there. An extra refused after the final account is completed (POST_LOCK_WORK_REQUIRES_LINKED_JOB) now says to use a linked job. UI words and links only; no table, migration, route or figure change.",
+      "allow": [
+        "apps/web/app/ui/review-proposal.tsx",
+        "apps/web/app/ui/workspace-shell-order.test.tsx",
+        "apps/web/app/ui/job-variations.tsx",
+        "apps/web/app/ui/job-variations-dictation.test.tsx"
+      ]
+    }
+  }
+}

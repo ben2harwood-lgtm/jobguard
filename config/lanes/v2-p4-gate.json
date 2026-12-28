@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-p4-gate": {
+      "branches": [
+        "claude/project-thread-dhtmmg-p4gate"
+      ],
+      "note": "P4 pilot feature mode, PR 1: the shared V2 feature gate (core env mode + db pilot-marker check) and its tests; no call sites, no migrations.",
+      "allow": [
+        "packages/core/src/index.ts",
+        "packages/core/src/v2-feature-mode.ts",
+        "packages/core/src/v2-feature-mode.test.ts",
+        "packages/db/src/index.ts",
+        "packages/db/src/v2-feature-gate.ts",
+        "packages/db/src/v2-feature-gate.test.ts"
+      ]
+    }
+  }
+}

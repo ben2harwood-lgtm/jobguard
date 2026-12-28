@@ -1,13 +1,15 @@
 import { expect, test } from "@playwright/test";
 import { openCapture } from "./helpers/capture-journey";
+import { openLineMore } from "./helpers/line-more";
 
 // V2-SQ-D: three rooms said aloud (typed here), a row moved and back, one room quoted as one price, saved, reloaded
 // and reopened. Runs in the desktop (1280) and mobile-360 projects. Per plan-check condition 3, only `room` and
 // `category` are stored: empty rooms and "check" marks are session-only, so the reload checks rooms, order, prices
 // and the total, and sees the one-price room as its single combined row.
 test.setTimeout(120_000);
-const words = "in the kitchen fit new units two thousand pounds and in the bathroom tile the floor five hundred pounds and move two sockets ninety pounds and in the hallway paint the walls six hundred pounds";
-const sockets = "move two sockets"; // RT-FIX-21: the reader keeps "ninety pounds" out of the row's words.
+const words = "in the kitchen fit new units two thousand pounds and in the bathroom tile the floor five hundred pounds and move two sockets ninety pounds for both and in the hallway paint the walls six hundred pounds";
+const sockets = "move two sockets"; // RT-FIX-21: the reader keeps "ninety pounds" out of the row's words. SQ-ST-09: "for both" says the
+// price is for the pair; without it a count and a price ask each or for all.
 
 test("rooms: headings, a move and back, one price for the bathroom, and the same after a reload", async ({ page }) => {
   await openCapture(page);
@@ -20,12 +22,15 @@ test("rooms: headings, a move and back, one price for the bathroom, and the same
   await expect(subtotals).toHaveText(["£2,000.00", "£590.00", "£600.00"]);
   await expect(total).toHaveText("Total so far £3,190.00 · complete");
 
+  await openLineMore(page, sockets);
   await page.getByRole("button", { name: `Move ${sockets}` }).click();
   const sheet = page.getByRole("dialog", { name: `Move ${sockets}` });
   await sheet.getByRole("button", { name: "Kitchen", exact: true }).click();
   await expect(subtotals).toHaveText(["£2,090.00", "£500.00", "£600.00"]);
   await expect(total).toHaveText("Total so far £3,190.00 · complete");
+  await openLineMore(page, sockets);
   await page.getByRole("button", { name: `Move ${sockets}` }).click();
+  await openLineMore(page, sockets);
   await page.getByRole("dialog", { name: `Move ${sockets}` }).getByRole("button", { name: "Bathroom", exact: true }).click();
   await expect(subtotals).toHaveText(["£2,000.00", "£590.00", "£600.00"]);
 

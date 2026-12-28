@@ -1,5 +1,11 @@
+import { v2FeatureMode } from "@jobguard/core";
 import { DesignedMore } from "../home-screens";
 
-export const metadata = { title: "JobGuard · More" };
-// V2-Q92-UI / V2-C3C-UI / V2-DF-11: only V2 has a price book, a crew and the accounts export, so only V2 links to them.
-export default function MorePage() { const v2 = process.env.JOBGUARD_LOCAL_V2 === "1"; return <DesignedMore prices={v2} crew={v2} accounts={v2}/>; }
+export const metadata = { title: "More" };
+// CW-27: on Complete Works (V2) More lists every feature in job order; the older build keeps its practice views.
+// The practice job entry is off in the pilot for now (see today/page.tsx).
+export const dynamic = "force-dynamic";
+export default function MorePage() {
+  if (v2FeatureMode(process.env) === "pilot") return <DesignedMore v2 practice={false}/>;
+  return <DesignedMore v2={process.env.JOBGUARD_LOCAL_V2 === "1"}/>;
+}

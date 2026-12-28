@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-trading-name": {
+      "branches": [
+        "claude/project-thread-kzttow-tradingname"
+      ],
+      "note": "RED sign-in, pre-pilot MUST (H1 trading name). A linked owner's practice quotes read app.job_saved_firm_name under the practice key, but GET/POST /api/firm-profile picked the identity company first, so the saved trading name never reached quotes. The route now uses the paired practice session when the jg_session is a linked practice (pairing checked, refuses instead of falling back). No migration; 0757's practice-firm-name test already proves the next quote/PDF, issued-quote keeping and firm isolation. Rebuilt fresh on v2/main from #1419 (replaces #1419).",
+      "allow": [
+        "apps/web/app/api/firm-profile/route.ts",
+        "apps/web/app/api/firm-profile/route.test.ts",
+        "apps/web/app/api/firm-profile/route-context.test.ts"
+      ]
+    }
+  }
+}

@@ -4,6 +4,8 @@
 // implementation, 19 Oct 2026). Screens read only the app's existing routes and show only facts
 // those routes return; anything else says it is not recorded yet. Existing working tools are
 // hosted inside <Legacy>, which keeps the app's own styles (see tools/scope-reference-css.mjs).
+import { GuideBar } from "./guide-bar";
+import { guideScope } from "./guide-state";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
@@ -11,14 +13,16 @@ import { jobsResponseV1, sessionResponseV1, type JobSummary, type SessionView } 
 import { jobWorkspaceResponseV1 } from "@jobguard/api/workspace-contracts";
 import { jobValueResponseV1, catchAttentionV1 } from "@jobguard/api/value-contracts";
 import { practiceInvoiceResponseV1 } from "@jobguard/api/customer-invoice-contracts";
-import { deriveJobPaymentState, type JobPaymentState } from "../lib/invoice-payment-state";
+import { deriveJobPaymentState, jobPaymentFacts, type JobPaymentState } from "../lib/invoice-payment-state";
 import { jobStatusLabels } from "../ui/workspace-lifecycle";
+import { useV2CloseOut } from "../ui/close-out-route";
+import { finalCheckReadV1, foundOnToday } from "../ui/final-check-reveal-view";
 
 const RAIL_ICONS: Record<string, string> = {
   home: "M3 10 12 3l9 7v11h-6v-7H9v7H3Z", jobs: "M4 6h16v15H4ZM8 6V3h8v3M4 11h16", bell: "M5 17h14l-2-3V9c0-7-10-7-10 0v5ZM10 21h4",
   money: "M3 21V12h4v9m3 0V7h4v14m3 0V2h4v19M2 21h21", more: "M5 12h.01M12 12h.01M19 12h.01", search: "m16 16 5 5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0",
   message: "M21 3H3v14h5v5l5-5h8ZM7 10h.01M12 10h.01M17 10h.01", settings: "M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1ZM16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0",
-  chevron: "m9 5 7 7-7 7", close: "m5 5 14 14M19 5 5 19", arrow: "M4 12h16m-6-6 6 6-6 6", plus: "M12 4v16M4 12h16",
+  chevron: "m9 5 7 7-7 7", close: "m5 5 14 14M19 5 5 19", arrow: "M4 12h16m-6-6 6 6-6 6", plus: "M12 4v16M4 12h16", mic: "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3ZM5 11a7 7 0 0 0 14 0M12 18v3M8 21h8",
   people: "M3 21v-4c0-5 10-5 10 0v4M12 6a4 4 0 1 1-8 0 4 4 0 0 1 8 0M16 3c6 0 6 8 0 8m0 3c5 0 5 5 5 7", box: "m12 2 9 5v11l-9 5-9-5V7ZM3 7l9 5 9-5M12 12v11M7 5l9 5v6",
   file: "M5 2h9l5 5v15H5ZM14 2v6h5M8 12h8M8 16h8", helmet: "M3 17v-4a9 9 0 0 1 18 0v4ZM9 3v9M15 3v9M1 18h22M3 22h18",
   database: "M21 5c0 5-18 5-18 0s18-5 18 0ZM3 5v5c0 5 18 5 18 0V5M3 10v5c0 5 18 5 18 0v-5M3 15v5c0 5 18 5 18 0v-5", alert: "m12 2 10 20H2ZM12 8v6M12 17v1",
@@ -50,7 +54,7 @@ export function Icon({ name }: { name: string }) {
   return <svg className="icon" aria-hidden="true" viewBox="0 0 24 24"><path d={ICONS[name] ?? ICONS.file}/></svg>;
 }
 function Logo() {
-  return <svg className="rr-logo-mark" viewBox="0 0 48 54" role="img" aria-label="JobGuard shield"><defs><linearGradient id="shield-gradient" x2="1" y2="1"><stop stopColor="#54e0dc"/><stop offset="1" stopColor="#06758e"/></linearGradient></defs><path d="M24 1 45 8v19c0 12-12 21-21 26C15 48 3 39 3 27V8Z" fill="url(#shield-gradient)"/><path d="M24 1v52c9-5 21-14 21-26V8Z" fill="#103643"/><path d="m24 10 12 4v12c0 7-6 13-12 17V30h-7v-9h13v-4l-6-2-7 3v8l-6 3V14Z" fill="#f6ffff"/><path d="M24 21h6v9h-6" fill="#64e5e4"/></svg>;
+  return <svg className="rr-logo-mark" viewBox="0 0 48 54" role="img" aria-label="Complete Works logo"><defs><linearGradient id="shield-gradient" x2="1" y2="1"><stop stopColor="#54e0dc"/><stop offset="1" stopColor="#06758e"/></linearGradient></defs><path d="M24 1 45 8v19c0 12-12 21-21 26C15 48 3 39 3 27V8Z" fill="url(#shield-gradient)"/><path d="M24 1v52c9-5 21-14 21-26V8Z" fill="#103643"/><path d="m24 10 12 4v12c0 7-6 13-12 17V30h-7v-9h13v-4l-6-2-7 3v8l-6 3V14Z" fill="#f6ffff"/><path d="M24 21h6v9h-6" fill="#64e5e4"/></svg>;
 }
 export function Tag({ tone = "", children }: { tone?: string; children: ReactNode }) { return <span className={`tag ${tone}`}>{children}</span>; }
 export function Card({ title, sub, action, children, className = "", id }: { title: string; sub?: string; action?: ReactNode; children: ReactNode; className?: string; id?: string }) {
@@ -205,7 +209,13 @@ const lockReadV1 = z.object({ version: z.literal("final-account-lock.view.v1"), 
   invoiceGuard: z.enum(["FINAL_ACCOUNT_LOCK_REQUIRED", "FINAL_CHECK_NOT_COMPLETE", "FINAL_CHECK_FAILED"]).nullable(),
 });
 export type JobFacts = { agreed: number | null | undefined; payment: JobPaymentState | null; value: JobValue | null;
-  blocker: string | null; checksAvailable: boolean };
+  blocker: string | null; checksAvailable: boolean;
+  /** CW-12: unanswered items of a finished Final Check; null when unknown. Never counts towards checksAvailable. */
+  found?: number | null;
+  /** CW-12: false when a finished check's items could not be read, so Today never shows an all-clear over them. */
+  foundAvailable?: boolean;
+  /** CW-12: the bill is locked and its Final Check is still running, so Today reads again until it finishes. */
+  checking?: boolean };
 export const unavailableFacts: JobFacts = { agreed: undefined, payment: null, value: null, blocker: null, checksAvailable: false };
 export const agreedLine = (facts?: JobFacts) => facts?.agreed === undefined ? "Agreed total unavailable" : facts.agreed === null ? "Nothing currently agreed" : `Agreed ${money(facts.agreed)}`;
 
@@ -218,13 +228,14 @@ export function projectBillCheck(raw: unknown, jobId: string, tenantId: string) 
   if (view.checkStatus !== "completed" || view.invoiceGuard) return "Waiting for the Final Check — this bill stays locked. No invoice can be issued yet.";
   return null;
 }
-export async function readJobFacts(jobId: string, tenantId: string, signal?: AbortSignal): Promise<JobFacts> {
+// v2: on JobGuard Ultimate the bill check reads V2's close-out read (the same lock view); main's read refuses a V2 session.
+export async function readJobFacts(jobId: string, tenantId: string, signal?: AbortSignal, v2 = false): Promise<JobFacts> {
   const path = `/api/jobs/${encodeURIComponent(jobId)}`;
   // Establish workspace membership before reading private facts; UUIDs alone are not authority.
   const { job } = jobWorkspaceResponseV1.parse(await readJson(path, signal));
   if (job.id !== jobId || job.tenantId !== tenantId) throw new Error("WRONG_JOB_RESPONSE");
   signal?.throwIfAborted();
-  let revoked = false;
+  let revoked = false, finished = false, checking = false;
   async function optional<T>(read: () => Promise<T>): Promise<T | undefined> {
     try { return await read(); } catch (error) {
       if (error instanceof Error && ["UNAUTHENTICATED", "FORBIDDEN"].includes(error.message)) revoked = true;
@@ -239,7 +250,7 @@ export async function readJobFacts(jobId: string, tenantId: string, signal?: Abo
   }
   const [acceptance, payment, value, blocker] = await Promise.all([
     optional(async () => acceptanceReadV1.parse(await readBound("/quotes/acceptance")).activeAcceptance),
-    optional(async () => deriveJobPaymentState(practiceInvoiceResponseV1.parse(await readBound("/customer-invoices")).invoices)),
+    optional(async () => deriveJobPaymentState(jobPaymentFacts(practiceInvoiceResponseV1.parse(await readBound("/customer-invoices"))))),
     optional(async () => {
       const value = jobValueV1.parse(await readBound("/value"));
       for (const row of [...value.foundAfterLock, ...value.catchAttention]) {
@@ -248,12 +259,28 @@ export async function readJobFacts(jobId: string, tenantId: string, signal?: Abo
       }
       return value;
     }),
-    optional(async () => projectBillCheck(await readBound("/final-account/lock"), jobId, tenantId)),
+    optional(async () => {
+      const raw = await readBound(v2 ? "/close-out/account" : "/final-account/lock");
+      const blocker = projectBillCheck(raw, jobId, tenantId), view = lockReadV1.parse(raw);
+      finished = Boolean(view.lock) && blocker === null && view.checkStatus === "completed";
+      checking = Boolean(view.lock) && view.checkStatus !== "completed" && view.checkStatus !== "failed" && view.invoiceGuard !== "FINAL_CHECK_FAILED";
+      return blocker;
+    }),
   ]);
   signal?.throwIfAborted();
   if (revoked) return unavailableFacts;
+  // A finished check's unanswered items go on Today. A failed read leaves the count unknown and marks it unavailable,
+  // so Today says some checks could not be loaded rather than "No immediate action"; the other facts stand.
+  let found: number | null = null, foundAvailable = true;
+  if (finished) {
+    try {
+      const check = finalCheckReadV1.parse(await readJson(`${path}/final-check`, signal));
+      if (check.state === "completed") found = check.items.filter(item => !item.disposition).length;
+      else foundAvailable = false;
+    } catch { signal?.throwIfAborted(); foundAvailable = false; }
+  }
   return { agreed: acceptance === undefined ? undefined : acceptance?.totalPence ?? null, payment: payment ?? null,
-    value: value ?? null, blocker: blocker ?? null, checksAvailable: blocker !== undefined && acceptance !== undefined && payment !== undefined && value !== undefined };
+    value: value ?? null, blocker: blocker ?? null, checksAvailable: blocker !== undefined && acceptance !== undefined && payment !== undefined && value !== undefined, found, foundAvailable, checking };
 }
 const JOB_EVENTS = ["job-lifecycle-changed", "job-saved", "jobguard:invoice-changed"];
 /**
@@ -276,26 +303,39 @@ export function onJobRefresh(jobIds: readonly string[], refresh: () => void) {
   for (const name of JOB_EVENTS) window.addEventListener(name, changed);
   return () => { returned(); for (const name of JOB_EVENTS) window.removeEventListener(name, changed); };
 }
+/** Today reads a running Final Check again every 15 s, for up to 30 minutes. */
+export const CHECKING_MS = 15_000, CHECKING_READS = 120;
 /** Identity is part of the render key as well as the effect: old-company data is never rendered for one frame. */
 export function useJobFacts(tenantId: string, jobIds: readonly string[]) {
   const ids = JSON.stringify(jobIds);
-  const key = `${tenantId}:${ids}`;
+  const v2 = useV2CloseOut();
+  const key = `${tenantId}:${ids}:${v2}`;
   const [saved, setSaved] = useState<{ key: string; facts: Record<string, JobFacts> } | null>(null);
   useEffect(() => {
     let current = true, generation = 0;
     let controller: AbortController | undefined;
     const requested = JSON.parse(ids) as string[];
-    const load = () => {
+    // CW-12: while a locked bill's Final Check runs, read again quietly (no loading flash) until it finishes.
+    let timer: ReturnType<typeof setTimeout> | undefined, quietReads = 0;
+    const load = (quiet = false) => {
       const run = ++generation;
+      clearTimeout(timer); if (!quiet) quietReads = 0;
       controller?.abort(); controller = new AbortController();
       const signal = controller.signal;
-      setSaved(null);
-      void Promise.all(requested.map(async id => [id, await readJobFacts(id, tenantId, signal).catch(() => unavailableFacts)] as const))
-        .then(entries => { if (current && run === generation) setSaved({ key, facts: Object.fromEntries(entries) }); });
+      if (!quiet) setSaved(null);
+      void Promise.all(requested.map(async id => [id, await readJobFacts(id, tenantId, signal, v2).catch(() => unavailableFacts)] as const))
+        .then(entries => {
+          if (!current || run !== generation) return;
+          setSaved({ key, facts: Object.fromEntries(entries) });
+          // Keep reading while a check runs, and through a failed read once polling has started, so one 503 never
+          // stops Today from showing the result. Bounded either way.
+          const waiting = entries.some(([, facts]) => facts.checking) || (quietReads > 0 && entries.some(([, facts]) => !jobChecked(facts)));
+          if (waiting && quietReads < CHECKING_READS) { quietReads++; timer = setTimeout(() => load(true), CHECKING_MS); }
+        });
     };
-    load(); const cleanup = onJobRefresh(requested, load);
-    return () => { current = false; controller?.abort(); cleanup(); };
-  }, [key, ids, tenantId]);
+    load(); const cleanup = onJobRefresh(requested, () => load());
+    return () => { current = false; clearTimeout(timer); controller?.abort(); cleanup(); };
+  }, [key, ids, tenantId, v2]);
   return saved?.key === key ? saved.facts : null;
 }
 export type AttentionLink = { label: string; href: string };
@@ -313,9 +353,13 @@ export function attentionJobs(jobs: readonly JobSummary[], decisions: Decisions 
     }
     const blocker = facts?.[job.id]?.blocker;
     if (blocker) links.push({ label: blocker, href: `/jobs/${job.id}/work#final-account-title` });
+    const found = facts?.[job.id]?.found;
+    if (found) links.push({ label: foundOnToday(found), href: `/jobs/${job.id}/work#final-check` });
     return links.length ? [{ id: job.id, title: job.title, reasons: links.map(link => link.label), links, href: links[0]!.href }] : [];
   });
 }
+/** Every check Today needs for this job loaded, including a finished Final Check's items (CW-12). */
+export const jobChecked = (facts: JobFacts | undefined) => Boolean(facts?.checksAvailable) && facts?.foundAvailable !== false;
 export function useAttention(workspace: Workspace, jobs: JobSummary[] | null, facts: Record<string, JobFacts> | null, refreshKey = 0, jobsFailed = false) {
   const [saved, setSaved] = useState<{ key: string; decisions: Decisions | null } | null>(null);
   const ids = JSON.stringify((jobs ?? []).map(job => job.id));
@@ -339,9 +383,9 @@ export function useAttention(workspace: Workspace, jobs: JobSummary[] | null, fa
   }, [workspace.tenantId, workspace.session.pageSession, ids, refreshKey, key]);
   const decisions = saved?.key === key ? saved.decisions : null;
   const items = attentionJobs(jobs ?? [], decisions, facts);
-  const complete = jobs !== null && decisions !== null && facts !== null && jobs.every(job => facts[job.id]?.checksAvailable);
+  const complete = jobs !== null && decisions !== null && facts !== null && jobs.every(job => jobChecked(facts[job.id]));
   const loading = !jobsFailed && (jobs === null || facts === null || saved?.key !== key);
-  const failed = jobsFailed || (saved?.key === key && saved.decisions === null) || (facts !== null && (jobs ?? []).some(job => !facts[job.id]?.checksAvailable));
+  const failed = jobsFailed || (saved?.key === key && saved.decisions === null) || (facts !== null && (jobs ?? []).some(job => !jobChecked(facts[job.id])));
   return { items, complete, loading, failed };
 }
 
@@ -365,7 +409,7 @@ export function Shell({ workspace, title, subtitle, active, onSearch, today = fa
   return <div className={`rr-app ${today ? "rr-is-today" : "rr-is-inner"}`} data-persona="owner">
     <a className="skip" href="#main">Skip to content</a>
     <aside id="sidebar" className="rr-rail" inert={staticChrome}>
-      <a className="rr-brand" href="/today" onClick={event => { event.preventDefault(); go("today"); }}><Logo/><div><strong>JobGuard</strong><p>Run the job.<br/>Protect the profit.<br/>Get paid.</p></div><span className="rr-beta">BETA</span></a>
+      <a className="rr-brand" href="/today" onClick={event => { event.preventDefault(); go("today"); }}><Logo/><div><strong>Complete Works</strong><p>Run the job.<br/>Protect the profit.<br/>Get paid.</p></div><span className="rr-beta">BETA</span></a>
       <nav className="rr-navigation" aria-label="Main navigation">{TABS.map(([id, label, icon]) => <button key={id} type="button" className={active === id ? "active" : ""} aria-current={active === id ? "page" : undefined} onClick={() => go(id)}><RailIcon name={icon}/><span>{label}</span>{id === "check" && <b>{workspace?.pending ?? 0}</b>}</button>)}</nav>
       <div className="rr-secondary-navigation"><button type="button" onClick={() => setPanel("search")}><RailIcon name="search"/><span>Search</span></button><button type="button" onClick={() => setPanel("messages")}><RailIcon name="message"/><span>Messages</span></button><button type="button" onClick={() => setPanel("settings")}><RailIcon name="settings"/><span>Settings</span></button></div>
       <button type="button" className="rr-account" onClick={() => setPanel("settings")}><span>{initials(name)}</span><div>{firstName || "Practice"}<small>Builder</small></div><RailIcon name="chevron"/></button>
@@ -376,7 +420,7 @@ export function Shell({ workspace, title, subtitle, active, onSearch, today = fa
         <div className="rr-header-tools" inert={staticChrome}><button type="button" className="rr-search" onClick={search}><RailIcon name="search"/><span>Search jobs, suppliers, invoices...</span></button><button className="rr-round rr-notify" type="button" aria-label="Things needing attention" onClick={() => go("check")}><RailIcon name="bell"/>{(workspace?.pending ?? 0) > 0 && <i></i>}</button><button className="rr-round" type="button" aria-label={`${firstName || "Your"} profile`} onClick={() => setPanel("settings")}>{initials(name)}</button></div>
         <div className="rr-date"><span>{date}</span><span>{greeting}</span></div>
       </header>
-      <div id="reference-content" className={today ? "" : "rr-inner-content"}>{children}</div>
+      <div id="reference-content" className={today ? "" : "rr-inner-content"}>{children}{workspace && <GuideBar scope={guideScope(workspace)}/>}</div>
       <footer className="rr-footer"><span>Practice workspace · fictional records · no real messages, invoices or payments sent</span></footer>
     </main>
     <nav className="rr-mobile-nav" inert={staticChrome} aria-label="Mobile navigation">{TABS.map(([id, label, icon]) => <button key={id} type="button" className={active === id ? "active" : ""} aria-current={active === id ? "page" : undefined} onClick={() => go(id)}><RailIcon name={icon}/><span>{label}</span></button>)}</nav>
@@ -431,7 +475,7 @@ export function MessagesEntry({ workspace, focus, close }: { workspace: Workspac
 
 /** Search only for a verified workspace: the no-workspace screens read nothing (no unbound, tenant-less jobs read). */
 export function SearchEntry({ workspace, close }: { workspace: Workspace | null; close: () => void }) {
-  if (!workspace) return <Panel title="Find it in JobGuard" text="Open your practice workspace to search its jobs. Nothing is read until it has loaded." close={close}/>;
+  if (!workspace) return <Panel title="Find it in Complete Works" text="Open your practice workspace to search its jobs. Nothing is read until it has loaded." close={close}/>;
   return <SearchPanel tenantId={workspace.tenantId} pageSession={workspace.session.pageSession} close={close}/>;
 }
 
@@ -459,7 +503,7 @@ function MessagesPanel({ pageSession, tenantId, focus, close }: { pageSession: s
     <div className="rr-sent-tabs" role="tablist" aria-label="Messages views">{(["sent", "messages"] as const).map(id => <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => { if (id === "sent") setReads(n => n + 1); setView(id); }}>{id === "sent" ? "Sent" : "Messages"}</button>)}</div>
     {view === "messages" ? <div className="rr-empty-inbox"><RailIcon name="message"/><h3>No messages connected.</h3><p>Each job’s customer messages and diary are in its Records tab.</p></div>
       : items === null ? <p role="status">Loading…</p>
-      : items === "failed" ? <p role="alert">The Sent list could not be loaded. Nothing was changed.</p>
+      : items === "failed" ? <p role="alert">The Sent list could not be loaded. Nothing was changed. Reload the page to try again.</p>
       : items === "changed" ? <p role="alert">Your practice session changed. Reload this page to see Sent.</p>
       : items === "signed-out" ? <p role="alert">You are signed out. Sign in again to see what you’ve sent.</p>
       : items.length === 0 ? <div className="rr-empty-inbox"><RailIcon name="message"/><h3>Nothing sent yet.</h3><p>When you send a practice quote it appears here.</p></div>
@@ -479,7 +523,7 @@ function SearchPanel({ tenantId, pageSession, close }: { tenantId: string; pageS
   const { jobs, failed, changed } = useJobs(tenantId, pageSession);
   const [term, setTerm] = useState("");
   const found = useMemo(() => (jobs ?? []).filter(job => `${job.title} ${job.siteLabel} ${job.customerLabel}`.toLowerCase().includes(term.toLowerCase())), [jobs, term]);
-  return <Panel title="Find it in JobGuard" text="Search the practice jobs in this workspace." close={close}>
+  return <Panel title="Find it in Complete Works" text="Search the practice jobs in this workspace." close={close}>
     <label className="rr-search-field">Search jobs<input type="search" placeholder="Try kitchen…" autoFocus value={term} onChange={event => setTerm(event.target.value)}/></label>
     <div className="rr-search-results">{failed ? <p role="alert">{changed ? "Your practice session changed. Reload this page to search its jobs." : "Your jobs could not be loaded. Nothing was changed."} <button type="button" className="btn small" onClick={() => window.location.reload()}>Reload</button></p> : jobs === null ? <p>Loading…</p> : found.length ? found.map(job => <button key={job.id} type="button" onClick={() => { close(); router.push(`/jobs/${job.id}/overview`); }}><strong>{job.title}</strong><small>{known(job.siteLabel) || jobStatusLabels[job.status]}</small><RailIcon name="arrow"/></button>) : <p>No matching practice jobs.</p>}</div>
   </Panel>;
@@ -487,7 +531,7 @@ function SearchPanel({ tenantId, pageSession, close }: { tenantId: string; pageS
 
 function SettingsPanel({ workspace, close }: { workspace: Workspace; close: () => void }) {
   function choose(id: string) { try { localStorage.setItem(TENANT_KEY, id); } catch { /* storage unavailable */ } window.location.reload(); }
-  return <Panel title={`${workspace.session.principal.displayName}’s practice workspace`} text="Signed in to a synthetic demo only. Nothing here can send a message, take a payment or create a JobGuard fee." close={close}>
+  return <Panel title={`${workspace.session.principal.displayName}’s practice workspace`} text="Signed in to a synthetic demo only. Nothing here can send a message, take a payment or create a Complete Works fee." close={close}>
     <div className="rr-profile-options">{workspace.session.tenants.map(tenant => <button key={tenant.id} type="button" aria-pressed={tenant.id === workspace.tenantId} onClick={() => choose(tenant.id)}>{tenant.id === workspace.tenantId ? "✓ " : ""}{tenant.name}</button>)}<a href="/more">Practice tools and contractor views →</a></div>
   </Panel>;
 }

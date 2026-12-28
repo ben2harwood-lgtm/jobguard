@@ -1,0 +1,21 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-ag8-reply-links": {
+      "branches": [
+        "claude/h1-ag8-reply-links-1797700000"
+      ],
+      "note": "H1 pre-pilot AG-8 = OF-04 + OF-05 (no migration, #1241 E2 replies). A replayed Send link says the link can't be shown again and how to send a new one (only its hash is kept); an expired or cancelled link no longer claims nothing was recorded; the reply POST answers a non-object body with 400; OPEN_FACT_* map to 403/400/409 by meaning; a sign-in refusal keeps the no-referrer/noindex reply headers.",
+      "allow": [
+        "apps/web/app/lib/v2-fact-reply-server.ts",
+        "apps/web/app/api/v2/replies/route.ts",
+        "apps/web/app/api/v2/replies/route.test.ts",
+        "apps/web/app/api/jobs/[id]/fact-replies/route.test.ts",
+        "apps/web/app/ui/v2-fact-replies.tsx",
+        "apps/web/app/ui/v2-fact-replies.test.tsx",
+        "apps/web/app/reply/[token]/view.tsx",
+        "apps/web/app/reply/[token]/view.test.tsx"
+      ]
+    }
+  }
+}

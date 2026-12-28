@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { z } from "zod";
 import { sha256, type PrivateVersionedStorage } from "@jobguard/storage";
@@ -6,6 +7,7 @@ import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "
 import { mapRequestBindingRefusal } from "./request-binding-error.js";
 import { requireLiveJob } from "./watchdog.js";
 import { refuseLockedNewSource } from "./job-work-state-sources.js";
+import { appendAuditBatch } from "./audit.js";
 
 const uuid = z.guid();
 const maximumUploadLifetimeMs = 24 * 60 * 60 * 1000;
@@ -147,7 +149,15 @@ export class ResumableEvidenceService {
     // verifies the server-read bytes against the labelled client expectation as usual.
     return mapRequestBindingRefusal(new EvidenceService(this.pool, this.storage(context, actor, input), true).finalize(context, {
       commandId: input.commandId, uploadId: input.uploadId, objectVersionId: object.versionId, evidenceType: input.evidenceType,
-    }, db => this.authorize(db, context, actor, input)), bindingNotFound);
+    }, async db => {
+      await this.authorize(db, context, actor, input);
+      // H1 OC-01: a finalization is recorded in the audit trail, in the transaction that registers the object. This
+      // runs only for a fresh command, never on a true replay, so each finalization is audited once.
+      await appendAuditBatch(db, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${actor.membershipId}`,
+        eventType: "evidence.finalized", subjectType: "job", subjectRef: input.jobId,
+        payload: { references: { commandId: input.commandId, uploadId: input.uploadId, evidenceType: input.evidenceType }, hashes: { sha256: sha256(object.bytes) },
+          classifications: { action: "operational" } } }]);
+    }), bindingNotFound);
   }
 
   /** Use with the existing ProofCommandService so stage completion re-reads these exact bytes. */

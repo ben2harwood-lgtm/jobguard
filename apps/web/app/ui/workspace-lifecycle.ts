@@ -7,7 +7,7 @@ export function hasStartedWork(status:JobStatus):boolean{return status==="live"|
 /** Navigation selects a view, never advances the lifecycle or supplies business facts. */
 export function requestedWorkspaceSection(status:JobStatus,fragment:string):WorkspaceSection{
  if(!mayOpenSavedQuote(status))return "scope";
- if(fragment==="#quote")return "quote";
+ if(fragment==="#quote"||fragment==="#quote-prompts-title")return "quote";
  if(fragment==="#work-proof")return hasStartedWork(status)?"work":"quote";
  if(fragment==="#final-account-title"||fragment==="#final-check")return hasStartedWork(status)?"final-account":"quote";
  if(/^#variation-[a-f0-9-]{36}$/iu.test(fragment))return hasStartedWork(status)?"work":"quote";

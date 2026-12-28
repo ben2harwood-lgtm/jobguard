@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "merge-speed-merge-train": {
+      "branches": [
+        "claude/project-thread-h9rz7l-merge-train"
+      ],
+      "note": "T2, tooling and docs only. Merge-speed fix 3 (Ben 13 Dec 2026): a merge-train tool and procedure that lands 5 to 8 green, review-clean PRs after one CI run, by fast-forwarding v2/main to the green train head. RED pieces ride only with Ben's own merge words.",
+      "test": "tools/merge-train.test.mjs",
+      "allow": [
+        "tools/merge-train.mjs",
+        "tools/merge-train.test.mjs",
+        "docs/operations/merge-train.md"
+      ]
+    }
+  }
+}

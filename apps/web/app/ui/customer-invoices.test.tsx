@@ -44,8 +44,8 @@ const jobId = "18000000-0000-4000-8000-000000000001";
 const finalAccount = { id: "18000000-0000-4000-8000-000000000002", sourceHash: "a".repeat(64), issueBlocked: false };
 const cases = [
  ["FINAL_ACCOUNT_LOCK_REQUIRED", "Complete the final account first"],
- ["FINAL_CHECK_NOT_COMPLETE", "JobGuard's final check is still running"],
- ["FINAL_CHECK_FAILED", "JobGuard's final check could not finish, so this bill stays locked"],
+ ["FINAL_CHECK_NOT_COMPLETE", "Complete Works' final check is still running"],
+ ["FINAL_CHECK_FAILED", "Complete Works' final check could not finish, so this bill stays locked"],
 ] as const;
 type Element = React.ReactElement<Record<string, unknown>>;
 function children(node: React.ReactNode): Element[] {
@@ -90,7 +90,7 @@ it.each([...cases, ["STALE_FINAL_ACCOUNT_AUTHORIZATION", "The final account chan
 it("blocked proof explains exactly how to rebuild and keeps invoice issue disabled", () => {
  vi.stubGlobal("React", React);
  const markup = renderToStaticMarkup(render({ code: null, kind: "final" }, true));
- expect(markup).toContain("Rebuild from approved sources");
+ expect(markup).toContain("Update with approved extras");
  expect(children(render({ code: null, kind: "final" }, true)).filter(node => node.type === "button").every(node => node.props.disabled)).toBe(true);
 });
 

@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-pr06-nest-proof-v2": {
+      "branches": [
+        "claude/h1-pr06-nest-proof-v2-1797600100"
+      ],
+      "note": "H1 pre-pilot PR-06 (no migration, AUTH-1 desktop Codex P2): on the local V2 stack the Nest proof endpoint uses V2ProofApplication, as the Next route does, and answers V2 refusals as 409 with their words; main's path is unchanged elsewhere.",
+      "allow": [
+        "apps/api/src/proof/proof.controller.ts",
+        "apps/api/src/proof/proof.controller.test.ts"
+      ]
+    }
+  }
+}

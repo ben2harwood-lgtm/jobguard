@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-oc01-offline-capture": {
+      "branches": [
+        "claude/h1-oc01-offline-capture-1797400100"
+      ],
+      "note": "H1 pre-pilot OC-01 (no migration): a key-store or file error that may pass is a retry, not \"can't be sent\"; the 72-hour lease is checked before every request; a fresh evidence finalization appends one audit event.",
+      "allow": [
+        "apps/mobile/src/encrypted-media.ts",
+        "apps/mobile/src/capture-upload.ts",
+        "apps/mobile/src/kill-resume.test.ts",
+        "packages/db/src/resumable-evidence.ts",
+        "packages/db/src/resumable-evidence.test.ts"
+      ]
+    }
+  }
+}

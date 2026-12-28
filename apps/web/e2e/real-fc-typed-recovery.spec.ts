@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import { Pool } from "pg";
 import { E2E_ADMIN_DATABASE_URL } from "./global-setup";
 import { startWatchdogJob } from "./helpers/capture-journey";
+import { openAllLineMores } from "./helpers/line-more";
 
 test("ordinary typed job retains its bill through bounded worker recovery", async ({ page }) => {
   test.setTimeout(420000);
@@ -27,10 +28,15 @@ test("ordinary typed job retains its bill through bounded worker recovery", asyn
     jobId = new URL(page.url()).pathname.split("/").at(-1)!;
     const quantities = page.getByRole("textbox", { name: /^Quantity /u });
     for (let i = 0; i < await quantities.count(); i++) await quantities.nth(i).fill("1");
+    await openAllLineMores(page);
     const units = page.getByRole("textbox", { name: /^Unit /u });
     for (let i = 0; i < await units.count(); i++) await units.nth(i).fill("item");
     const questions = page.getByRole("textbox", { name: /^Answer /u });
     for (let i = 0; i < await questions.count(); i++) await questions.nth(i).fill("Fictional decorating job, four days, £900 for the agreed work; builder removes waste.");
+    // The form suggests the customer and address from the note ("for Mr Example at 9 Notreal Road") once its read answers.
+    // Wait for that first: a suggestion drawn between fill()'s select and its insert appended the name ("Mr ExampleMr Example").
+    await expect(page.getByLabel("Customer name", { exact: true })).toHaveValue("Mr Example");
+    await expect(page.getByLabel("Premises address", { exact: true })).toHaveValue("9 Notreal Road");
     await page.getByLabel("Customer name", { exact: true }).fill("Mr Example");
     await page.getByLabel("Premises address", { exact: true }).fill("9 Notreal Road");
     await page.getByLabel("Town", { exact: true }).fill("Exampleton");
@@ -78,7 +84,7 @@ test("ordinary typed job retains its bill through bounded worker recovery", asyn
     if (await terms.isEnabled()) await terms.click();
     await expect(panel).toHaveAttribute("aria-busy", "false");
     const complete = panel.getByRole("button", { name: "Complete final account", exact: true });
-    if (!(await complete.isEnabled())) await click("Rebuild from approved sources");
+    if (!(await complete.isEnabled())) await click("Update with approved extras");
     // Isolated DB-only transient fault. It affects this job's processing writes;
     // originals, detections and completion facts are neither changed nor seeded.
     await admin.query(`CREATE FUNCTION public."${fault}"() RETURNS trigger LANGUAGE plpgsql AS $body$
@@ -92,7 +98,7 @@ test("ordinary typed job retains its bill through bounded worker recovery", asyn
     const failed = await requestRow(); expect(failed.executions).toBe(3);
     const frozen = (await admin.query("SELECT id,lock_id,manifest_hash,evidence_cutoff_at,attempt FROM app.final_check_manifest WHERE id=$1", [failed.manifest_id])).rows;
     const inventory = (await admin.query("SELECT id,input_hash FROM app.final_check_processing_source WHERE manifest_id=$1 ORDER BY id", [failed.manifest_id])).rows;
-    await click("Load the saved final check");
+    await click("Check again");
     await expect(page.getByTestId("final-check-status")).toHaveText("The final check could not finish, so nothing is shown and this job's bill stays locked.");
     const account = (await (await page.request.get(`/api/jobs/${jobId}/final-account`)).json()).account;
     const refused = await page.request.post(`/api/jobs/${jobId}/customer-invoices`, { data: { version: "practice-customer-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id, expectedSourceHash: account.sourceHash, recipient: "fictional@example.invalid", issuedOn: "2026-11-10" } });
@@ -110,7 +116,7 @@ test("ordinary typed job retains its bill through bounded worker recovery", asyn
     const recovered = await requestRow(); expect(recovered.executions).toBe(1); expect(recovered.manifest_id).toBe(failed.manifest_id); expect(recovered.cycle_id).not.toBe(failed.cycle_id);
     expect((await admin.query("SELECT id,lock_id,manifest_hash,evidence_cutoff_at,attempt FROM app.final_check_manifest WHERE id=$1", [failed.manifest_id])).rows).toEqual(frozen);
     expect((await admin.query("SELECT id,input_hash FROM app.final_check_processing_source WHERE manifest_id=$1 ORDER BY id", [failed.manifest_id])).rows).toEqual(inventory);
-    await page.reload(); await click("Load the saved final check");
+    await page.reload(); await click("Check again");
     await expect(page.getByTestId("final-check-item")).toHaveCount(1);
     expect((await savedCheck()).items[0].estimatedValuePence).toBe(15000);
     expect((await (await page.request.get(`/api/jobs/${jobId}/final-account/lock`)).json()).lock).toEqual(lock);

@@ -26,7 +26,17 @@ async function invoke(run: () => Promise<unknown>) {
 // schedule never takes a default deposit read for another account signed in in another tab.
 export async function GET(_request: Request, { params }: RouteContext) {
   return invoke(async () => {
-    const view = await (await workspaceApplication()).paymentSchedule.read((await params).id);
+    const schedules = (await workspaceApplication()).paymentSchedule;
+    let view: unknown;
+    try { view = await schedules.read((await params).id); }
+    catch (error) {
+      // A job whose quote isn't accepted yet is a normal answer to this read, not a failed request. Only the read: a save
+      // against it is still refused.
+      const code = routeErrorCode(error, "DATABASE_UNAVAILABLE");
+      if (code === "SCHEDULE_ACCEPTANCE_REQUIRED") return { code };
+      throw error;
+    }
+    // Q147 outside review (V6): the read names the session it was answered for.
     const sessionId = (await cookies()).get("jg_session")?.value;
     return sessionId && view && typeof view === "object" ? { ...view, session: sessionBinding(sessionId) } : view;
   });

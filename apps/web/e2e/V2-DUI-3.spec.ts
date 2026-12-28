@@ -7,8 +7,8 @@ import { jsonResult } from "./helpers/customer-invoice-journey";
 import { finishDispositionsAndTerms, seedManySignals } from "./helpers/final-account-lock-journey";
 import { openDesignedTab, prepareLockJobV2 as prepareLockJobDesigned } from "./helpers/designed-v2-money";
 
-const unlocked = "JobGuard's final check runs after you complete the final account.";
-const running = "Running JobGuard's final check";
+const unlocked = "Complete Works' final check runs after you complete the final account.";
+const running = "Running Complete Works' final check";
 const lockPanel = (page: Page) => page.getByTestId("final-account-lock");
 const reveal = (page: Page) => page.getByTestId("final-check-reveal");
 const complete = (page: Page) => lockPanel(page).getByRole("button", { name: "Complete final account", exact: true });
@@ -190,7 +190,10 @@ test("V2-DUI-3: zero and many held signals have identical unlocked and incomplet
       // Read the view only once the reveal has finished loading; a mid-load read is just the heading.
       await expect(reveal(contextPage)).toHaveAttribute("aria-busy", "false");
       await expect(reveal(contextPage).getByRole("button", { name: "Run the final check (practice)", exact: true })).toBeVisible();
-      const after = await reveal(contextPage).innerText();
+      // CW-12's running line counts the seconds since the check started ("Checking for 0:01."), which depends only on
+      // how long this run took to read it; it must be there, and the rest of the view must match exactly.
+      const after = (await reveal(contextPage).innerText()).replace(/Checking for \d+:\d{2}\./u, "Checking for <time>.");
+      expect(after).toContain("Checking for <time>.");
       snapshots.push({ before, after });
       if (!hasSignals) {
         await screenshot(info, "processing", reveal(contextPage));
@@ -211,7 +214,8 @@ test("V2-DUI-3: priced and unpriced final-review extras require separate acknowl
   await description.fill("Fictional priced extra");
   await price.fill("invalid");
   await add.click();
-  await expect(panel.getByTestId("final-account-lock-error")).toHaveText("INVALID_FINAL_ACCOUNT_LOCK_INPUT");
+  await expect(panel.getByTestId("final-account-lock-error")).toHaveText("Check the extra: give it a description, and a price in pounds like 85 or 85.50. Nothing was saved.");
+  await expect(panel.getByTestId("final-account-lock-error")).toHaveAttribute("data-error-code", "INVALID_FINAL_ACCOUNT_LOCK_INPUT");
   await expect(panel.getByTestId("final-account-lock-error")).toBeFocused();
   await price.fill("220");
   await add.click();

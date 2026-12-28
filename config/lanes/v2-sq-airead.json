@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-sq-airead": {
+      "branches": [
+        "claude/project-thread-ju7s5r"
+      ],
+      "note": "RED (AI gateway, spending path, money figures). SQ-AIREAD (Ben 13 Dec, card 'Yes, build it behind a switch'): a small model (Haiku 5.5) fills a fixed line shape from a spoken quote; code keeps a price only when the note's own cited words read as exactly that figure, with no hedge or later change, else the line is opened with a code-written question. Bare figures keep the Q137 confirm question; Q134 unsure words open prices. Off by default (JOBGUARD_SQ_AIREAD=on plus JOBGUARD_SQ_AIREAD_KEY), practice tenant in synthetic_demo only, own per-day cap on the shared 2221 counter, and any failure keeps the rules reader's proposal. No migration.",
+      "test": "packages/ai/src/spoken-ai-read.test.ts",
+      "allow": [
+        "packages/ai/src/spoken-ai-read.ts",
+        "packages/ai/src/spoken-ai-read.test.ts",
+        "packages/ai/src/spoken-figure.ts",
+        "packages/ai/src/index.ts",
+        "apps/api/src/capture/ai-read-live.ts",
+        "apps/api/src/capture/ai-read-live.test.ts",
+        "apps/api/src/capture/ai-read-provenance.test.ts",
+        "apps/api/src/capture/capture.application.ts"
+      ]
+    }
+  }
+}

@@ -47,7 +47,7 @@ async function caughtInvoice(page: Page, browser: Browser, combined: boolean) {
  await row.getByRole("button",{name:"Change price",exact:true}).click();
  await row.getByLabel(`New price ${check.items[0].description}`).fill("800.00");
  await row.getByRole("button",{name:"Save new proposed revision",exact:true}).click();
- await expect(row.getByRole("button",{name:"Approve exact revision",exact:true})).toBeVisible();
+ await expect(row.getByRole("button",{name:"Approve this price",exact:true})).toBeVisible();
  const priced=(await get(page,`${base}/variations`)).variations[0] as PricedCatch;
  await approveJ3Catches(page,browser,jobId,[priced]);
  if(!combined){const current=await get(page,`${base}/final-account`);await post(page,`${base}/final-account`,{version:"final-account.assemble.v1",commandId:randomUUID(),expectedRevision:current.account.revision});}
