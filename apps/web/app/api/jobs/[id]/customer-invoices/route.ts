@@ -10,6 +10,7 @@ const auth = async () => hasSyntheticSession((await cookies()).get("jg_session")
 // Preserve the merged route's known failures without publishing arbitrary diagnostics.
 const publicFailures = new Map<string, number>([
  ["STALE_FINAL_ACCOUNT_AUTHORIZATION", 409],
+ ["PILOT_INVOICE_NOT_YET", 409],
  ["STALE_OR_BLOCKED_FINAL_ACCOUNT", 409],
  ["IDEMPOTENCY_PAYLOAD_CONFLICT", 400],
  ["SYNTHETIC_RECIPIENT_REQUIRED", 400],

@@ -8013,6 +8013,51 @@ test("E6: a failure anywhere rolls back the swap, the briefs and the question to
   assert.equal((await apps.swapTell.apply(jobId, command, e6Now)).replayed, false);
 });
 
+// CW-46 run area (planner 21 Dec): in the V2 pilot the swap applies and the briefs are made again, but nobody is asked or
+// told. The off-switch is the application's, decided before anything is written, so it is proved here on the same database.
+test("CW-46 run: in the pilot a swap applies and makes the briefs again, but asks nobody and sends nothing", async () => {
+  const fixture = await e6Fixture();
+  const { apps, jobId, command, sessionId } = fixture;
+  const before = await e6Counts(jobId);
+  // The pilot branch, on this rehearsal stack: only the mode reader says pilot; access and writes are the real ones.
+  const pilot = new SwapTellApplication(runtime, apps.afternoonCheck, sessionId, () => "pilot");
+  const told = await pilot.apply(jobId, command, e6Now);
+  const replay = await pilot.apply(jobId, command, e6Now);
+  assert.equal(told.replayed, false);
+  assert.equal(told.replyPath, undefined, "no reply link is made");
+  assert.deepEqual(told.outcome.access, { factId: told.outcome.access.factId, requestId: null, asked: false, notAsked: "sending_off" });
+  assert.equal(told.outcome.briefs.length, 2);
+  assert.deepEqual(await e6Counts(jobId), { swaps: before.swaps + 1, briefs: before.briefs + 2, facts: before.facts + 1,
+    requests: before.requests, edits: before.edits + 2, events: before.events + 6 },
+  "2 plan edits, 2 briefs, the open question and the swap record; no reply request");
+  assert.deepEqual(replay, { commandId: command.commandId, replayed: true, workday: told.workday, outcome: told.outcome });
+  assert.deepEqual((await e6Counts(jobId)).requests, before.requests);
+});
+
+// CW-46 run area: the Work tab starts a job with the no-charge scenario. Its work state opens for the owner only.
+test("CW-46 run: a job started with no charge records Finished on site, and another firm can't read or press it", async () => {
+  const { jobId, sessionId } = await pxLiveJob();
+  const { rows: [track] } = await admin.query("SELECT environment FROM app.job_commercial_track WHERE job_id = $1", [jobId]);
+  assert.equal(track.environment, "synthetic_demo", "switch_job_live_v3 binds every V2 start to this track");
+  const { workState } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const state = await workState.get(jobId);
+  const finished = await workState.command(jobId, { version: "job-work-state-command.v1", commandId: randomUUID(),
+    expectedRevision: (state.events.at(-1)?.sequence ?? 0) + state.links.length, action: "finish" });
+  assert.equal(finished.events.at(-1).kind, "finished_on_site");
+  assert.equal((await workState.get(jobId)).events.at(-1).kind, "finished_on_site");
+  const outsider = await signIn("second-builder");
+  const foreign = createWorkspaceApplication({ pool: runtime, sessionId: outsider.sessionId }).workState;
+  await assert.rejects(foreign.get(jobId), { message: "NOT_FOUND" });
+  await assert.rejects(foreign.command(jobId, { version: "job-work-state-command.v1", commandId: randomUUID(),
+    expectedRevision: finished.events.at(-1).sequence, action: "close", reason: "cancelled_by_customer", note: "Fictional" }),
+  { message: "NOT_FOUND" });
+  assert.equal((await workState.get(jobId)).events.length, finished.events.length, "the other firm changed nothing");
+  // Over HTTP: the owner reads it, the other firm gets the same answer as a missing job.
+  const owner = await signIn("builder");
+  assert.equal((await json(await request(`/api/jobs/${jobId}/work-state`, { cookies: owner.cookies }))).events.at(-1).kind, "finished_on_site");
+  await json(await request(`/api/jobs/${jobId}/work-state`, { cookies: outsider.cookies }), 404);
+});
+
 test("E6: every part's audit event is appended once, last, after all the swap's domain writes and locks", async () => {
   // Audit-last (desktop Codex P1, #1297): the plan edits, briefs, fact and request each audit; held until the record
   // is written, so the tenant's audit head row is the last lock and a job-row FK lock never waits behind it.

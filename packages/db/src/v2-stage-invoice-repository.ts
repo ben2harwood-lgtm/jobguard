@@ -40,7 +40,9 @@ export const stageReceiptReverseV1 = z.strictObject({
 
 export type StageInvoiceErrorCode = "STAGE_INVOICE_INVALID" | "STAGE_INVOICE_COMMAND_CONFLICT" | "STAGE_DRAFT_NOT_LIVE" |
   "STAGE_INVOICE_AFTER_FINAL" | "STAGE_DRAFT_ALREADY_ISSUED" | "INVOICE_NUMBER_RUN_REQUIRED" | "RECEIPT_TOTAL_LIMIT" |
-  "STAGE_PAYMENT_ALREADY_REVERSED" | "STAGE_INVOICE_CREDIT_NOT_AVAILABLE" | "INVOICE_NUMBER_RUN_EXHAUSTED";
+  "STAGE_PAYMENT_ALREADY_REVERSED" | "STAGE_INVOICE_CREDIT_NOT_AVAILABLE" | "INVOICE_NUMBER_RUN_EXHAUSTED" |
+  /** CW-46: stage and deposit invoices aren't issued in the V2 pilot until PILOT-INVOICE brings the real paper. */
+  "PILOT_INVOICE_NOT_YET";
 export class StageInvoiceError extends Error {
   constructor(readonly code: StageInvoiceErrorCode) { super(code); }
 }
