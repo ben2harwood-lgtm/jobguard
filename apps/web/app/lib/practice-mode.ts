@@ -8,3 +8,9 @@ import { v2FeatureMode } from "@jobguard/core";
 export function practiceModeOpen(env: Readonly<Record<string, string | undefined>> = process.env) {
   return env.JOBGUARD_ENV === "synthetic_demo" || v2FeatureMode(env) === "pilot";
 }
+
+/** PILOT-WORDS: true in the V2 pilot. Shared web helpers ask here, not @jobguard/core, because route tests that load
+ * them in a sandbox allow this module (the real one) and no other package import. */
+export function pilotFirmMode(env: Readonly<Record<string, string | undefined>> = process.env) {
+  return v2FeatureMode(env) === "pilot";
+}

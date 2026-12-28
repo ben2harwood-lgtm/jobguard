@@ -17,6 +17,7 @@
         "apps/web/app/jobs/[id]/page.tsx",
         "apps/web/app/layout.tsx",
         "apps/web/app/lib/merchant-order-server.test.mts",
+        "apps/web/app/lib/practice-mode.ts",
         "apps/web/app/lib/synthetic-server.test.ts",
         "apps/web/app/lib/synthetic-server.ts",
         "apps/web/app/sign-in/sign-in.test.tsx",

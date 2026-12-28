@@ -5,9 +5,8 @@ export { enforcePracticePair };
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { closeOutboundWorkerPool, authenticatePracticeSession, isBlankPracticeCompanyForContext, PracticeAccessError, readFirmProfile, RequestBindingRefusedError, withTenant } from "@jobguard/db";
-import { v2FeatureMode } from "@jobguard/core";
 import { readSyntheticDemo } from "@jobguard/db";
-import { practiceModeOpen } from "./practice-mode";
+import { pilotFirmMode, practiceModeOpen } from "./practice-mode";
 import { SYNTHETIC_SESSION as WORKSPACE_SYNTHETIC_SESSION } from "@jobguard/api/workspace";
 import { Pool } from "pg";
 import type { JobSummary } from "./contracts";
@@ -42,7 +41,7 @@ export async function syntheticWorkspace() {
   const linked = await enforcePracticePair(syntheticPool(), token);
   const blankCompany = await isBlankPracticeCompanyForContext(syntheticPool(), auth.digest, auth.context);
   // CW-46: in the pilot the firm is the builder's own, so it carries the name saved in Firm details (or a plain label).
-  const firmName = v2FeatureMode(process.env) === "pilot"
+  const firmName = pilotFirmMode()
     ? (await withTenant(syntheticPool(), auth.context, db => readFirmProfile(db)))?.tradingName || "Your firm" : "Builder's practice firm";
   const seeded = linked || blankCompany ? { tenant: { id: auth.context.tenantId }, tenants: [{ id: auth.context.tenantId, name: firmName }] } : await readSyntheticDemo(syntheticPool(), auth.digest);
   const jobs=await withTenant(syntheticPool(),auth.context,async db=>(await db.$client.query<{id:string;title:string;status:string;revision:number;customerLabel?:string;siteLabel?:string}>("SELECT id,title,status,revision FROM app.job WHERE tenant_id=$1 AND practice_session_digest=$2 AND practice_scenario='home' ORDER BY created_at,id",[auth.context.tenantId,auth.digest])).rows);

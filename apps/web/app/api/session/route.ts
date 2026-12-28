@@ -3,9 +3,8 @@ import { practiceFailure } from "../../lib/synthetic-server";
 import { issuePracticeSession } from "@jobguard/db";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { v2FeatureMode } from "@jobguard/core";
 import { pageSessionBinding } from "../../lib/page-session";
-import { practiceModeOpen } from "../../lib/practice-mode";
+import { pilotFirmMode, practiceModeOpen } from "../../lib/practice-mode";
 import { syntheticPool, hasSyntheticSession, syntheticWorkspace } from "../../lib/synthetic-server";
 
 export async function GET() {
@@ -15,7 +14,7 @@ export async function GET() {
   if (!sessionId || !hasSyntheticSession(sessionId)) return NextResponse.json({ code: "UNAUTHENTICATED" }, { status: 401 });
   // CW-46: the pilot has no made-up builder name; the screens greet without one.
   // `pageSession` binds the page to this session: reads like Sent send it back, so a later account switch in another tab is refused.
-  try { const workspace = await syntheticWorkspace(); return NextResponse.json({ version: 1, principal: { displayName: v2FeatureMode(process.env) === "pilot" ? "" : workspace.blankCompany ? "Practice builder" : "Alex Builder" }, tenants: workspace.tenants, blankCompany: workspace.blankCompany, linkedCompany: workspace.linkedCompany, pageSession: pageSessionBinding(sessionId) }, { headers: { "Cache-Control": "no-store" } }); }
+  try { const workspace = await syntheticWorkspace(); return NextResponse.json({ version: 1, principal: { displayName: pilotFirmMode() ? "" : workspace.blankCompany ? "Practice builder" : "Alex Builder" }, tenants: workspace.tenants, blankCompany: workspace.blankCompany, linkedCompany: workspace.linkedCompany, pageSession: pageSessionBinding(sessionId) }, { headers: { "Cache-Control": "no-store" } }); }
   catch (practiceError){const denied=practiceFailure(practiceError);if(denied)return denied; return NextResponse.json({ code: "DATABASE_UNAVAILABLE", recoverable: true }, { status: 503 }); }
 }
 export async function POST(request: Request) {
