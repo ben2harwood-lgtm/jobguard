@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import { PilotModeProvider } from "./pilot-mode";
 import { CustomerMessages } from "./job-sources";
 import { V2HireItems } from "./v2-hire-items";
-import { V2FactReplies } from "./v2-fact-replies";
+import { ASKING_OFF, V2FactReplies } from "./v2-fact-replies";
 import { V2CalendarFeed } from "./v2-calendar-feed";
 
 (globalThis as { React?: typeof React }).React = React;
@@ -21,10 +21,11 @@ it("CW-46: the pilot's customer messages panel says it isn't switched on, with n
 });
 
 it("CW-46: in the pilot, hire items and replies use the builder's own words, never practice or fictional ones", () => {
-  const pilot = renderToStaticMarkup(<PilotModeProvider pilot><V2HireItems jobId={job}/><V2FactReplies jobId={job}/></PilotModeProvider>);
+  const pilot = renderToStaticMarkup(<PilotModeProvider pilot><V2HireItems jobId={job}/><V2FactReplies jobId={job} pilot/></PilotModeProvider>);
   expect(pilot).toContain("Hire supplier");
   expect(pilot).toContain("Only you see these");
-  expect(pilot).toContain("In the pilot, nothing is sent to anyone from here yet.");
+  // v2/main's run area (e0bb80739) words the pilot replies panel; the work page passes pilot to it.
+  expect(pilot).toContain(ASKING_OFF.replace("'", "&#x27;"));
   expect(pilot).not.toMatch(/practice|sandbox|synthetic|fictional|catcher/iu);
   const practice = renderToStaticMarkup(<PilotModeProvider pilot={false}><V2HireItems jobId={job}/><V2FactReplies jobId={job}/></PilotModeProvider>);
   expect(practice).toContain("Fictional hire supplier");
