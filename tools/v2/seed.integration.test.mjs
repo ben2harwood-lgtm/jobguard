@@ -21021,6 +21021,10 @@ test("CREDIT-NOTE B done when: in pilot a builder credits the paid deposit in pa
     assert.ok(mainRow.pdf.includes(`Less stage invoice ${first.number}: Net GBP: ${cnbGbp(first.netPence)} | VAT GBP: ${cnbGbp(first.taxPence)}`));
     assert.ok(!mainRow.pdf.includes(`Less stage invoice ${second.number}`));
     assert.ok(mainRow.pdf.includes(`Now due Net GBP: ${cnbGbp(finalInvoice.netDuePence)}`));
+    // Review P2: the job's value counts each stage invoice after its credit notes, so what's invoiced is the job's whole
+    // gross once, not the credited deposit and stage again on top.
+    const value = await app.value.read(draftJob);
+    assert.equal(value.invoicedGross.pence, Number(finalInvoice.fullNetPence) + Number(finalInvoice.fullTaxPence));
     // Once the final invoice is issued, a deposit or stage invoice can't be credited: the final already took it off.
     const before = await cnbRows(draftJob);
     await assert.rejects(cnbStage(sessionId, draftJob, cnbPreview(first, 100)), { code: "STAGE_CREDIT_AFTER_FINAL" });
@@ -21137,6 +21141,18 @@ test("CREDIT-NOTE B: another firm can't preview, issue or read a credit; the dat
   assert.deepEqual(before[1], { rls: true, forced: true, can_select: true, can_insert: true, can_update: false, can_delete: false,
     policies: ["v2_practice_firm:false", "v2_stage_credit_note_owner:true", "v2_stage_credit_note_runtime:true"] });
   assert.match(before[0].find(row => row.proname === "v2_pilot_invoice_document_guard").prosrc, /v2_stage_credit_note/u);
+  // Review P3: at most 20 credit notes on one invoice, so the final invoice's copy can name them all. With 19, a 20th
+  // that leaves something is refused, in the app and in the table; one that takes all that's left goes through.
+  for (let n = 1; n < 19; n += 1) await cnbCredit(sessionId, draftJob, deposit, 1, `Small correction ${n}`, false);
+  assert.equal((await cnbRows(draftJob)).length, 19);
+  await assert.rejects(cnbStage(sessionId, draftJob, cnbPreview(deposit, 1), false), { code: "STAGE_CREDIT_LIMIT" });
+  const [stageNow] = (await app.stageInvoices.read(draftJob)).stageInvoices.filter(row => row.id === deposit.id);
+  const allLeft = Number(stageNow.netPence) - Number(stageNow.creditedNetPence);
+  await assert.rejects(direct(1, 0), /STAGE_CREDIT_LIMIT/u);
+  const last = await cnbCredit(sessionId, draftJob, deposit, allLeft, "Credited in full", false);
+  assert.equal(Number(last.credit.netPence), allLeft);
+  assert.equal((await cnbRows(draftJob)).length, 20);
+  await assert.rejects(cnbStage(sessionId, draftJob, cnbPreview(deposit, 1), false), { code: "CREDIT_EXCEEDS_AVAILABLE_AMOUNT" });
 });
 
 // must stay the last test: it signs the cached builder out

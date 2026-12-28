@@ -110,7 +110,7 @@ BEGIN
   LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $fn$
   DECLARE
     s app.v2_stage_invoice;
-    done_net bigint; done_tax bigint; cum_net bigint; want_tax bigint;
+    done_net bigint; done_tax bigint; done_count integer; cum_net bigint; want_tax bigint;
   BEGIN
     -- The job's issue lock (2322, and main's final issue): a credit and the final invoice never cross.
     PERFORM pg_advisory_xact_lock(hashtextextended(NEW.tenant_id::text || ':' || NEW.job_id::text, 130));
@@ -121,11 +121,16 @@ BEGIN
     IF NOT FOUND OR s.firm_key IS DISTINCT FROM NEW.firm_key THEN
       RAISE EXCEPTION 'STAGE_INVOICE_NOT_FOUND' USING ERRCODE = '42501';
     END IF;
-    SELECT coalesce(sum(c.net_pence), 0), coalesce(sum(c.tax_pence), 0) INTO done_net, done_tax FROM app.v2_stage_credit_note c
-      WHERE (c.tenant_id, c.stage_invoice_id) = (NEW.tenant_id, NEW.stage_invoice_id);
+    SELECT coalesce(sum(c.net_pence), 0), coalesce(sum(c.tax_pence), 0), count(*) INTO done_net, done_tax, done_count
+      FROM app.v2_stage_credit_note c WHERE (c.tenant_id, c.stage_invoice_id) = (NEW.tenant_id, NEW.stage_invoice_id);
     cum_net := done_net + NEW.net_pence;
     IF cum_net > s.net_pence THEN
       RAISE EXCEPTION 'CREDIT_EXCEEDS_AVAILABLE_AMOUNT' USING ERRCODE = '23514';
+    END IF;
+    -- At most 20 credit notes on one invoice, so the final invoice's copy can name them all (core's billed row): the
+    -- 20th must take all that is left.
+    IF done_count >= 20 OR (done_count = 19 AND cum_net <> s.net_pence) THEN
+      RAISE EXCEPTION 'STAGE_CREDIT_LIMIT' USING ERRCODE = '23514';
     END IF;
     want_tax := CASE WHEN s.vat_number IS NULL THEN 0
       WHEN cum_net = s.net_pence THEN s.tax_pence - done_tax

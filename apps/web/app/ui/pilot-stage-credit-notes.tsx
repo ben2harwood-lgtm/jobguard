@@ -23,6 +23,7 @@ export const STAGE_CREDIT_WORDS = {
   tooMuch: "That's more than is left to credit on this invoice. Enter a smaller amount.",
   changed: "This invoice changed since the preview. Preview the credit note again.",
   fullyCredited: "This invoice has been credited in full.",
+  limit: "This invoice already has 19 credit notes. One invoice can have 20, so the last one must take off everything that's left.",
   previewFailed: "The credit note preview couldn't be worked out. Nothing was issued. Check the amount and try again.",
   unconfirmed: "Complete Works couldn't tell whether the credit note was issued. Press Issue again: it won't issue it twice.",
   refused: "The credit note wasn't issued. Reload the page to see the saved credit notes before trying again.",
@@ -37,6 +38,7 @@ export function stageCreditRefusal(body: { code?: unknown; reason?: unknown } | 
     case "STAGE_CREDIT_AFTER_FINAL": return STAGE_CREDIT_WORDS.afterFinal;
     case "CREDIT_EXCEEDS_AVAILABLE_AMOUNT": return STAGE_CREDIT_WORDS.tooMuch;
     case "STAGE_CREDIT_VAT_CHANGED": return STAGE_CREDIT_WORDS.changed;
+    case "STAGE_CREDIT_LIMIT": return STAGE_CREDIT_WORDS.limit;
     default: return fallback;
   }
 }

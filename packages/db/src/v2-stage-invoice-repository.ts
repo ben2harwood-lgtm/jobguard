@@ -63,7 +63,7 @@ export const stageCreditIssueV1 = z.strictObject({
 export type StageInvoiceErrorCode = "STAGE_INVOICE_INVALID" | "STAGE_INVOICE_COMMAND_CONFLICT" | "STAGE_DRAFT_NOT_LIVE" |
   "STAGE_INVOICE_AFTER_FINAL" | "STAGE_DRAFT_ALREADY_ISSUED" | "INVOICE_NUMBER_RUN_REQUIRED" | "RECEIPT_TOTAL_LIMIT" |
   "STAGE_PAYMENT_ALREADY_REVERSED" | "INVOICE_NUMBER_RUN_EXHAUSTED" | "STAGE_CREDIT_AFTER_FINAL" |
-  "CREDIT_EXCEEDS_AVAILABLE_AMOUNT" | "STAGE_CREDIT_VAT_CHANGED";
+  "CREDIT_EXCEEDS_AVAILABLE_AMOUNT" | "STAGE_CREDIT_VAT_CHANGED" | "STAGE_CREDIT_LIMIT";
 export class StageInvoiceError extends Error {
   constructor(readonly code: StageInvoiceErrorCode) { super(code); }
 }
@@ -88,9 +88,16 @@ export function stageCreditTax(stage: { netPence: bigint; taxPence: bigint; vatN
   return (half < stage.taxPence ? half : stage.taxPence) - doneTax;
 }
 
+/** The most credit notes one stage invoice can carry, so the final invoice's copy can name them all (2373's rule). */
+export const STAGE_CREDIT_NOTES_MAX = 20;
+/** A further credit note is allowed below the limit; the last one allowed must take all that is left. */
+export function stageCreditCountAllowed(existing: number, takesAllLeft: boolean): boolean {
+  return existing < STAGE_CREDIT_NOTES_MAX - 1 || (existing === STAGE_CREDIT_NOTES_MAX - 1 && takesAllLeft);
+}
+
 type StageRow = { id: string; jobId: string; quoteRevisionId: string; stageIndex: number; draftNo: number; commandId: string;
   requestDigest: string; invoiceNumber: string; issuedOn: string; vatNumber: string | null; netPence: string; taxPence: string;
-  totalPence: string; paidPence: string; creditedNetPence: string; creditedTaxPence: string };
+  totalPence: string; paidPence: string; creditedNetPence: string; creditedTaxPence: string; creditCount: number };
 const stageColumns = `s.id, s.job_id AS "jobId", s.quote_revision_id AS "quoteRevisionId", s.stage_index AS "stageIndex",
   s.draft_no AS "draftNo", s.command_id AS "commandId", s.request_digest AS "requestDigest", s.invoice_number AS "invoiceNumber",
   to_char(s.issued_on, 'YYYY-MM-DD') AS "issuedOn", s.vat_number AS "vatNumber", s.net_pence::text AS "netPence",
@@ -100,7 +107,8 @@ const stageColumns = `s.id, s.job_id AS "jobId", s.quote_revision_id AS "quoteRe
   coalesce((SELECT sum(c.net_pence) FROM app.v2_stage_credit_note c WHERE (c.tenant_id, c.stage_invoice_id) = (s.tenant_id, s.id)), 0)::text
     AS "creditedNetPence",
   coalesce((SELECT sum(c.tax_pence) FROM app.v2_stage_credit_note c WHERE (c.tenant_id, c.stage_invoice_id) = (s.tenant_id, s.id)), 0)::text
-    AS "creditedTaxPence"`;
+    AS "creditedTaxPence",
+  (SELECT count(*) FROM app.v2_stage_credit_note c WHERE (c.tenant_id, c.stage_invoice_id) = (s.tenant_id, s.id))::int AS "creditCount"`;
 type CreditRow = { id: string; stageInvoiceId: string; number: string; issuedOn: string; reason: string; netPence: string;
   taxPence: string; totalPence: string; commandId: string; requestDigest: string };
 const creditColumns = `c.id, c.stage_invoice_id AS "stageInvoiceId", c.credit_number AS number,
@@ -345,6 +353,9 @@ export class StageInvoiceRepository {
     const tax = stageCreditTax({ netPence: BigInt(stage.netPence), taxPence: BigInt(stage.taxPence), vatNumber: stage.vatNumber },
       BigInt(stage.creditedNetPence), BigInt(stage.creditedTaxPence), net);
     if (tax === null) throw new StageInvoiceError("CREDIT_EXCEEDS_AVAILABLE_AMOUNT");
+    if (!stageCreditCountAllowed(Number(stage.creditCount), BigInt(stage.netPence) - BigInt(stage.creditedNetPence) === net)) {
+      throw new StageInvoiceError("STAGE_CREDIT_LIMIT");
+    }
     return { stage, tax };
   }
 
@@ -403,7 +414,7 @@ function mapIssueError(error: { message?: string; code?: string }): never {
 }
 
 function mapCreditError(error: { message?: string; code?: string }): never {
-  for (const code of ["STAGE_CREDIT_AFTER_FINAL", "CREDIT_EXCEEDS_AVAILABLE_AMOUNT", "STAGE_CREDIT_VAT_CHANGED",
+  for (const code of ["STAGE_CREDIT_AFTER_FINAL", "CREDIT_EXCEEDS_AVAILABLE_AMOUNT", "STAGE_CREDIT_VAT_CHANGED", "STAGE_CREDIT_LIMIT",
     "INVOICE_NUMBER_RUN_REQUIRED", "INVOICE_NUMBER_RUN_EXHAUSTED"] as const) {
     if (error?.message === code) throw new StageInvoiceError(code);
   }

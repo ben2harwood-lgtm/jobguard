@@ -10,7 +10,8 @@ import { jobPageFetch } from "./job-page-fetch";
  * (net and VAT, as the final invoice takes them off), and what is left to invoice. Once the final invoice is issued it
  * shows that invoice's own deductions. Outside V2, or with no deposit or stage invoice issued, it shows nothing.
  */
-type Stage = { id: string; number: string; netPence: string; taxPence: string; totalPence: string; issuedOn?: string };
+type Stage = { id: string; number: string; netPence: string; taxPence: string; totalPence: string; issuedOn?: string;
+  creditedNetPence?: string; creditedTaxPence?: string };
 type Final = { number: string; less: { stageInvoiceId: string; number: string; netPence: string; taxPence: string }[];
   netDuePence?: string; taxDuePence?: string; totalDuePence?: string } | null;
 export type StageRead = { stageInvoices: Stage[]; finalInvoice?: Final };
@@ -23,12 +24,15 @@ export type DeductionSummary = { less: Deduction[]; leftNetPence: number; leftTa
  *   account with extras added after it never changes them; those extras go on their own invoice.
  * - Before: the account's totals less each deposit and stage invoice. A job whose invoices carry no VAT (a builder who
  *   isn't VAT-registered, 2324's one mode per job) is invoiced net only, so nothing is added for VAT (review P2).
+ * - CREDIT-NOTE B (2373): each deposit or stage invoice is taken off as it stands after its credit notes, as the final
+ *   invoice takes it off; one credited in full is not taken off at all.
  */
 export function deductionSummary(totals: { netPence: number; taxPence: number }, read: StageRead): DeductionSummary | null {
   const final = read.finalInvoice ?? null;
   const less: Deduction[] = final
     ? final.less.map(row => ({ number: row.number, netPence: Number(row.netPence), taxPence: Number(row.taxPence) }))
-    : read.stageInvoices.map(row => ({ number: row.number, netPence: Number(row.netPence), taxPence: Number(row.taxPence) }));
+    : read.stageInvoices.map(row => ({ number: row.number, netPence: Number(row.netPence) - Number(row.creditedNetPence ?? "0"),
+      taxPence: Number(row.taxPence) - Number(row.creditedTaxPence ?? "0") })).filter(row => row.netPence > 0);
   if (!less.length) return null;
   if (final && final.netDuePence !== undefined && final.taxDuePence !== undefined && final.totalDuePence !== undefined) {
     return { less, leftNetPence: Number(final.netDuePence), leftTaxPence: Number(final.taxDuePence), leftTotalPence: Number(final.totalDuePence),
@@ -46,6 +50,12 @@ const digits = /^-?\d{1,15}$/u;
 const pence = (value: unknown) => typeof value === "string" && digits.test(value);
 const row = (value: unknown) => typeof value === "object" && value !== null && typeof (value as Deduction).number === "string"
   && pence((value as Stage).netPence) && pence((value as Stage).taxPence);
+const optional = (value: unknown) => value === undefined || pence(value);
+/** A stage row: its credited figures, when given, are whole pence and never more than the invoice (CREDIT-NOTE B). */
+const stageRow = (value: unknown) => row(value) && optional((value as Stage).creditedNetPence) && optional((value as Stage).creditedTaxPence)
+  && Number((value as Stage).creditedNetPence ?? "0") >= 0 && Number((value as Stage).creditedTaxPence ?? "0") >= 0
+  && Number((value as Stage).creditedNetPence ?? "0") <= Number((value as Stage).netPence)
+  && Number((value as Stage).creditedTaxPence ?? "0") <= Number((value as Stage).taxPence);
 
 /**
  * Codex Z10 P2: the stage-invoices answer, checked before it is used. Anything unexpected is refused (null) rather than
@@ -54,7 +64,7 @@ const row = (value: unknown) => typeof value === "object" && value !== null && t
 export function parseStageRead(value: unknown): StageRead | null {
   if (typeof value !== "object" || value === null) return null;
   const { stageInvoices, finalInvoice } = value as { stageInvoices?: unknown; finalInvoice?: unknown };
-  if (!Array.isArray(stageInvoices) || !stageInvoices.every(row)) return null;
+  if (!Array.isArray(stageInvoices) || !stageInvoices.every(stageRow)) return null;
   if (finalInvoice === undefined || finalInvoice === null) return { stageInvoices: stageInvoices as Stage[], finalInvoice: null };
   const final = finalInvoice as NonNullable<Final>;
   if (typeof final !== "object" || typeof final.number !== "string" || !Array.isArray(final.less) || !final.less.every(row)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stageCreditIssueV1, stageCreditPreviewV1, stageCreditTax, stageVat } from "./v2-stage-invoice-repository.js";
+import { STAGE_CREDIT_NOTES_MAX, stageCreditCountAllowed, stageCreditIssueV1, stageCreditPreviewV1, stageCreditTax, stageVat } from "./v2-stage-invoice-repository.js";
 
 // CREDIT-NOTE B (2373): the VAT a credit takes off a deposit or stage invoice, as the insert's trigger checks it again.
 const vat = (net: bigint) => ({ netPence: net, taxPence: stageVat(net), vatNumber: "GB123456789" });
@@ -40,5 +40,16 @@ describe("stage credit commands", () => {
     }
     expect(stageCreditPreviewV1.safeParse({ version: "v2-stage-invoice.credit-preview.v1", stageInvoiceId: id, netPence: 1 }).success).toBe(true);
     expect(stageCreditPreviewV1.safeParse({ version: "v2-stage-invoice.credit-preview.v1", stageInvoiceId: id, netPence: 0 }).success).toBe(false);
+  });
+});
+
+describe("CREDIT-NOTE B review P3: at most 20 credit notes on one invoice", () => {
+  it("allows up to 19, and a 20th only when it takes all that is left", () => {
+    expect(STAGE_CREDIT_NOTES_MAX).toBe(20);
+    expect(stageCreditCountAllowed(0, false)).toBe(true);
+    expect(stageCreditCountAllowed(18, false)).toBe(true);
+    expect(stageCreditCountAllowed(19, false)).toBe(false);
+    expect(stageCreditCountAllowed(19, true)).toBe(true);
+    expect(stageCreditCountAllowed(20, true)).toBe(false);
   });
 });

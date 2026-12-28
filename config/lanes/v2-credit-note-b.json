@@ -8,8 +8,11 @@
       "note": "CREDIT-NOTE B (RED money, migration 2373, after CREDIT-NOTE A): a builder corrects an issued deposit or stage invoice with a credit note. 2373 adds the insert-only, firm-locked app.v2_stage_credit_note (numbered from the firm's one run, approved per credit, VAT by main's cumulative rule, refused after the job's final invoice) and makes the final invoice take off each stage invoice as it stands after its credit notes (deduction rows and printed lines). The Money card, the job's payment state and the accounts export net off the credit; in the pilot the credit note is frozen as a plain document.",
       "allow": [
         "apps/api/src/customer-invoice.contracts.ts",
+        "apps/api/src/value/value.application.ts",
         "apps/api/src/workspace/stage-invoice.application.ts",
         "apps/web/app/ui/customer-invoices.tsx",
+        "apps/web/app/ui/final-account-deductions.test.tsx",
+        "apps/web/app/ui/final-account-deductions.tsx",
         "apps/web/app/ui/pilot-stage-credit-notes.test.tsx",
         "apps/web/app/ui/pilot-stage-credit-notes.tsx",
         "apps/web/app/ui/v2-invoice-issue-c13.test.tsx",

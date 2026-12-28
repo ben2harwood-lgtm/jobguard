@@ -1,7 +1,7 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { DeductionsView, deductionSummary } from "./final-account-deductions";
+import { DeductionsView, deductionSummary, parseStageRead } from "./final-account-deductions";
 
 // G1 walk fault 9 (28 Dec): the final account screen must show the deposit taken off, as the final invoice does.
 // The walk's job: deposit FA-1001 £1,072.80 (£894.00 + VAT £178.80); final £3,678.00; balance £2,605.20.
@@ -36,6 +36,27 @@ describe("G1 fault 9: the final account shows what is already invoiced", () => {
   it("before the final invoice, a job invoiced net only adds no VAT, even if the account still carries it (review P2)", () => {
     const summary = deductionSummary(totals, { stageInvoices: [{ ...deposit, taxPence: "0", totalPence: "89400" }] })!;
     expect(summary).toMatchObject({ leftNetPence: 217_100, leftTaxPence: 0, leftTotalPence: 217_100 });
+  });
+  it("CREDIT-NOTE B: a credited deposit is taken off as it stands after its credit notes, as the final invoice takes it off", () => {
+    // £100 + VAT £20 credited on the deposit: £794.00 + VAT £158.80 taken off, so £120 more is left to invoice.
+    const credited = { ...deposit, creditedNetPence: "10000", creditedTaxPence: "2000" };
+    const summary = deductionSummary(totals, { stageInvoices: [credited], finalInvoice: null })!;
+    expect(summary).toEqual({ less: [{ number: "FA-1001", netPence: 79_400, taxPence: 15_880 }], leftNetPence: 227_100, leftTaxPence: 45_420,
+      leftTotalPence: 272_520, finalNumber: null });
+    expect(renderToStaticMarkup(<DeductionsView summary={summary} vat/>)).toContain("Less invoice FA-1001: <strong>−£952.80</strong>");
+  });
+  it("CREDIT-NOTE B: a deposit credited in full isn't taken off at all (review P1: the whole job is left to invoice)", () => {
+    const whole = { ...deposit, creditedNetPence: "89400", creditedTaxPence: "17880" };
+    const second = { id: "b", number: "FA-1003", netPence: "10000", taxPence: "2000", totalPence: "12000" };
+    expect(deductionSummary(totals, { stageInvoices: [whole], finalInvoice: null })).toBeNull();
+    expect(deductionSummary(totals, { stageInvoices: [whole, second], finalInvoice: null })).toMatchObject({
+      less: [{ number: "FA-1003", netPence: 10_000, taxPence: 2_000 }], leftNetPence: 296_500, leftTaxPence: 59_300 });
+  });
+  it("CREDIT-NOTE B: a stage read whose credited figures aren't whole pence or exceed the invoice is refused", () => {
+    expect(parseStageRead({ stageInvoices: [{ ...deposit, creditedNetPence: "10000", creditedTaxPence: "2000" }] })).not.toBeNull();
+    expect(parseStageRead({ stageInvoices: [{ ...deposit, creditedNetPence: "1.5" }] })).toBeNull();
+    expect(parseStageRead({ stageInvoices: [{ ...deposit, creditedNetPence: "89401" }] })).toBeNull();
+    expect(parseStageRead({ stageInvoices: [{ ...deposit, creditedTaxPence: "-1" }] })).toBeNull();
   });
   it("shows nothing with no deposit or stage invoice, and no VAT words for a builder who isn't VAT-registered", () => {
     expect(deductionSummary(totals, { stageInvoices: [] })).toBeNull();
