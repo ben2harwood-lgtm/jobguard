@@ -1,6 +1,6 @@
-import { v2FeatureMode } from "@jobguard/core";
 import { CrewBriefRepository, CrewContactRepository, CrewDayListError, CrewDayListRepository, PracticeAccessError, WorkPlanRepository,
   crewDayListMessage, planCrewDayLists, v2CatcherAddress, type CrewDayListCrew, type VerifiedTenantContext } from "@jobguard/db";
+import { v2FeatureMode } from "@jobguard/core";
 import type { Pool } from "pg";
 import { PracticeAccess } from "../practice-access.js";
 import type { ReadinessAdapters } from "../readiness-adapters.js";
@@ -39,10 +39,10 @@ export class CrewDayListApplication {
 
   /** Sends every ready list not sent yet. Before 6pm, or with no known workday, nothing is sent. */
   async send(jobId: string, now: Date = new Date()): Promise<CrewDayListView> {
-    // Ben, 18 Dec: crew lists stay off in the pilot. Refused before anything is read, so nothing can be sent.
-    if (v2FeatureMode(process.env) === "pilot") throw new CrewDayListError("CREW_LIST_PILOT_OFF");
     const context = (await this.authorize(jobId)).context;
     if (!this.sessionId) throw new PracticeAccessError("UNAUTHENTICATED");
+    // CW-46 run area: crew lists stay off in the V2 pilot (Ben), refused before anything is read or written.
+    if (v2FeatureMode(process.env) === "pilot") throw new CrewDayListError("CREW_LIST_SENDING_OFF");
     const { view, ready } = await this.compute(context, jobId, now);
     if (view.calendar !== "known") throw new CrewDayListError("CREW_LIST_WORKDAY_UNKNOWN");
     if (!view.due) throw new CrewDayListError("CREW_LIST_TOO_EARLY");

@@ -38,7 +38,7 @@
         "tools/v2/cw46-plan-rams-mode.integration.test.mjs",
         "tools/v2/seed.integration.test.mjs"
       ],
-      "note": "CW-46 plan area (RED: database change, firm-separated pilot data). Opens in the V2 pilot: stock, materials (enquiries stay internal drafts; merchant orders stay off) and RAMS, whose saved versions say 'pilot_no_charge' in the pilot (migration 2367: 2068's snapshot rule names both modes, and an insert trigger matches the mode to app.v2_is_pilot()). Crew lists stay off in the pilot (Ben, 18 Dec): the card says so and the send is refused. Crew briefs and /crew wait for Builder E's CREW-PS (#1668). No inbound mail or supplier-document writer is opened. Opens after CW-46 core (#1643) lands."
+      "note": "CW-46 plan area (RED: database change, firm-separated pilot data). Opens in the V2 pilot: stock, materials (enquiries stay internal drafts; merchant orders stay off) and RAMS, whose saved versions say 'pilot_no_charge' in the pilot (migration 2367: 2068's snapshot rule names both modes, and an insert trigger matches the mode to app.v2_is_pilot()). Crew lists follow the CW-46 run area on v2/main (read in the pilot, send refused). Crew briefs and /crew wait for Builder E's CREW-PS (#1668). No inbound mail or supplier-document writer is opened. Opens after CW-46 core (#1643) lands."
     }
   }
 }

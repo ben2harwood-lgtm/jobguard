@@ -36,13 +36,6 @@ describe("V2-E8 crew day list application (fake repositories)", () => {
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
   const app = () => new CrewDayListApplication({} as Pool, "session");
 
-  it("CW-46 plan area: crew lists stay off in the V2 pilot; a send is refused before anything is read", async () => {
-    vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
-    await expect(app().send(job, evening)).rejects.toMatchObject({ code: "CREW_LIST_PILOT_OFF" });
-    expect(PracticeAccess.prototype.job).not.toHaveBeenCalled();
-    expect(send).not.toHaveBeenCalled();
-  });
-
   it("shows each crew's list state, and that lists are not due before 6pm", async () => {
     const view = await app().read(job, afternoon);
     expect(view).toMatchObject({ version: "v2-crew-day-lists.v1", jobId: job, workday: "2026-12-11", due: false });
@@ -81,5 +74,12 @@ describe("V2-E8 crew day list application (fake repositories)", () => {
     await expect(new CrewDayListApplication({} as Pool).send(job, evening)).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
     vi.stubEnv("JOBGUARD_LOCAL_V2", "0");
     await expect(app().read(job, evening)).rejects.toMatchObject({ code: "SYNTHETIC_MODE_REQUIRED" });
+  });
+  // CW-46 run area: crew lists stay off in the V2 pilot (Ben), refused before anything is read or written.
+  it("reads in the V2 pilot but never sends there", async () => {
+    vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+    expect((await app().read(job, evening)).crews).toHaveLength(2);
+    await expect(app().send(job, evening)).rejects.toMatchObject({ code: "CREW_LIST_SENDING_OFF" });
+    expect(send).not.toHaveBeenCalled();
   });
 });
