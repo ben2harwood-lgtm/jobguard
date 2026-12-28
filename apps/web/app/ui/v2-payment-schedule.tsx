@@ -73,7 +73,9 @@ export function TaskConfirmation({ task, changed, busy, onConfirm, onChecked }: 
   </>;
 }
 
-export function V2PaymentSchedule({ jobId }: { jobId: string }) {
+/** The payment plan's line in the pilot: real drafts the builder can issue; nothing goes to the customer from here. */
+export const PILOT_PAYMENT_PLAN = "Your plan for billing this job. When a stage is due it gets a draft to check, and you can issue it as an invoice. Every amount here is before VAT; VAT is added only on an invoice.";
+export function V2PaymentSchedule({ jobId, pilot = false }: { jobId: string; pilot?: boolean }) {
   const [view, setView] = useState<PaymentScheduleView | null>(null);
   const [stages, setStages] = useState(() => [blank(0), blank(1), blank(2)]);
   const [error, setError] = useState("");
@@ -183,8 +185,9 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
   };
   return <section aria-labelledby="payment-schedule-heading" className="card">
     <h2 id="payment-schedule-heading">Payment schedule</h2>
-    <p>Practice sandbox — synthetic data; nothing is sent or charged.</p>
-    <p>Plan only. No invoice is issued or sent. A due stage can have a draft to check. Every amount here is ex-VAT; VAT is added only on an invoice.</p>
+    {/* G1 walk fault 1b: in the pilot these are the builder's own jobs, and a due draft can be issued as an invoice here. */}
+    {pilot ? <p>{PILOT_PAYMENT_PLAN}</p> : <><p>Practice sandbox — synthetic data; nothing is sent or charged.</p>
+    <p>Plan only. No invoice is issued or sent. A due stage can have a draft to check. Every amount here is ex-VAT; VAT is added only on an invoice.</p></>}
     {error && <p role={error === ACCEPT_FIRST_MESSAGE ? "status" : "alert"}>{error}</p>}
     {!view && !error && <p>Loading payment schedule…</p>}
     {view && <p>Accepted quote total: £{view.acceptedTotal} ex-VAT</p>}
