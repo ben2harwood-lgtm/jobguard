@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "dep-forge150-v2": {
+      "branches": [
+        "claude/deps-forge150-v2-4lzypu"
+      ],
+      "note": "Dependency audit on v2/main (28 Dec): GHSA-4f24-j528-49r3 (node-forge, low) appeared on 27 Dec and its fix 1.5.0 is inside the 14-day release-age rule until 10 Jan, so dependency-review (and checks) failed on every PR. A named, path-limited exception for the one @expo/cli copy, expiring 11 Jan 2027 when the bump is due. Test-setup change: needs a review from a different model and Ben's list.",
+      "test": "node --test tools/dependency-audit.test.mjs",
+      "allow": [
+        "tools/dependency-audit.mjs",
+        "tools/dependency-audit.test.mjs"
+      ]
+    }
+  }
+}
