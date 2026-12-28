@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-c8": {
+      "branches": ["codex/sandbox/cdx-c8"],
+      "note": "C8 reader input validation and capture session check order, following #1388.",
+      "allow": [
+        "apps/api/src/capture/capture.application.ts",
+        "apps/api/src/capture/overlapping-retry.test.ts",
+        "apps/web/app/api/jobs/capture/route.ts",
+        "apps/web/app/api/jobs/capture/route.test.ts",
+        "packages/ai/src/capture-fixture-parser.ts",
+        "packages/ai/src/capture.ts",
+        "packages/ai/src/long-digit-run.test.ts",
+        "docs/fixtures/ai/golden-run.v1.json"
+      ]
+    }
+  }
+}
