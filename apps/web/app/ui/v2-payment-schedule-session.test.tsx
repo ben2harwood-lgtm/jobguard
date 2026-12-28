@@ -80,3 +80,66 @@ it("sameSession needs two equal, non-empty session names", () => {
   expect(sameSession("a", "a")).toBe(true);
   for (const [a, b] of [["a", "b"], ["", ""], [undefined, undefined], [null, "a"], ["a", undefined]] as const) expect(sameSession(a, b)).toBe(false);
 });
+
+// Outside review (X3): the account can change on any later read, not only the first, and with no default deposit too.
+function liveServer(state: { schedule: string; defaults: string; deposit: number | null; revision: string }) {
+  return vi.fn(async (input: string) => {
+    if (input === "/api/v2-backend/firm/defaults") return { ok: true, status: 200,
+      json: async () => ({ defaults: { depositBasisPoints: state.deposit }, session: state.defaults }) };
+    if (input === `/api/jobs/${jobId}/payment-schedule`) return { ok: true, status: 200,
+      json: async () => ({ quoteRevisionId: state.revision, acceptedTotal: "1000.00", schedule: null, session: state.schedule }) };
+    throw new Error(`unexpected ${input}`);
+  });
+}
+type Node = { type?: unknown; props?: { children?: unknown; onClick?: () => void } };
+function find(node: unknown, test: (node: Node) => boolean): Node | undefined {
+  if (Array.isArray(node)) { for (const child of node) { const hit = find(child, test); if (hit) return hit; } return undefined; }
+  if (!node || typeof node !== "object") return undefined;
+  const element = node as Node;
+  return test(element) ? element : find(element.props?.children, test);
+}
+const text = (node: Node) => [node.props?.children].flat().join("");
+const switchedOut = (html: string) => {
+  expect(html).not.toContain('value="25"');
+  expect(html).not.toContain('value="75"');
+  expect(html).toContain(DEFAULTS_SWITCHED_MESSAGE.replaceAll("'", "&#x27;"));
+  expect(submit(html)![1]).toContain("disabled");
+};
+const revision1 = "19000000-0000-4000-8000-000000000002", revision2 = "19000000-0000-4000-8000-000000000003";
+
+it("the defaults were read for another account with no default deposit: still said, and Save waits for a reload", async () => {
+  vi.stubGlobal("fetch", liveServer({ schedule: "session-a", defaults: "session-b", deposit: null, revision: revision1 }));
+  render(); await tick(); await tick();
+  const html = markup();
+  expect(html).toContain(DEFAULTS_SWITCHED_MESSAGE.replaceAll("'", "&#x27;"));
+  expect(submit(html)![1]).toContain("disabled");
+});
+
+for (const [name, revision] of [["with a new accepted quote", revision2], ["on the same quote", revision1]] as const) {
+  it(`a later schedule read for another account ${name}: the deposit goes, it is said, and Save waits`, async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const state = { schedule: "session-a", defaults: "session-a", deposit: 2500 as number | null, revision: revision1 };
+      vi.stubGlobal("fetch", liveServer(state));
+      render(); await tick(); await tick();
+      expect(markup()).toContain('value="25"');
+      state.schedule = "session-b"; state.revision = revision;
+      vi.advanceTimersByTime(30_000); await tick(); await tick();
+      switchedOut(markup());
+    } finally { vi.useRealTimers(); }
+  });
+}
+
+it("stages the builder already changed don't keep another account's deposit after a later switch", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  try {
+    const state = { schedule: "session-a", defaults: "session-a", deposit: 2500 as number | null, revision: revision1 };
+    vi.stubGlobal("fetch", liveServer(state));
+    render(); await tick(); await tick();
+    find(render(), node => node.type === "button" && text(node) === "Add stage")!.props!.onClick!();
+    expect(markup()).toContain('value="25"');
+    state.schedule = "session-b";
+    vi.advanceTimersByTime(30_000); await tick(); await tick();
+    switchedOut(markup());
+  } finally { vi.useRealTimers(); }
+});

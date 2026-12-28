@@ -69,12 +69,19 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
   // Outside review (V6): the defaults answer and the schedule read each name their session. The deposit is used only
   // once both are in and name the same one; a mismatch (another account signed in elsewhere) is said and blocks Save.
   const bound = useRef<{ schedule?: string | null; defaults?: { session: unknown; depositBasisPoints: number | null } }>({});
+  // Outside review (X3): this runs on every schedule read, not only the first, and a defaults answer that names
+  // another session blocks Save even with no deposit. Once switched it stays switched until the page is reloaded, and
+  // the stages go back to the usual ones even if the builder changed them, so no other account's deposit stays on show.
+  const switched = useRef(false);
   const settle = () => {
     const { schedule, defaults: read } = bound.current;
     if (schedule === undefined || read === undefined) return;
-    if (read.depositBasisPoints !== null && !sameSession(schedule, read.session)) {
+    const named = typeof read.session === "string" && read.session.length > 0;
+    if (switched.current || (named && !sameSession(schedule, read.session))
+      || (read.depositBasisPoints !== null && !sameSession(schedule, read.session))) {
+      switched.current = true;
       start.current = startingStages(null);
-      if (!touched.current) setStages(start.current);
+      setStages(start.current);
       setDefaults("switched"); return;
     }
     if (read.depositBasisPoints !== null) {
@@ -105,10 +112,12 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
         const data = await response.json();
         if (!active) return;
         if (!response.ok) { setError(data.code === "SCHEDULE_ACCEPTANCE_REQUIRED" ? "Accept the quote before setting a payment schedule." : "Payment schedule unavailable. Try again."); return; }
-        const form = formForRevision(formRevision.current, data.quoteRevisionId, [], start.current);
-        formRevision.current = data.quoteRevisionId;
+        // Outside review (X3): the session is checked before the form is rebuilt, so a cleared form starts from the
+        // stages this read allows, never from a deposit read for the account signed in before.
         bound.current.schedule = typeof data.session === "string" ? data.session : null;
         settle();
+        const form = formForRevision(formRevision.current, data.quoteRevisionId, [], start.current);
+        formRevision.current = data.quoteRevisionId;
         if (form.changed) { setStages(form.stages); pending.current = null; }
         setView(data); setError(form.changed ? QUOTE_CHANGED_MESSAGE : "");
       } catch { if (active) setError("Payment schedule unavailable. Try again."); }
