@@ -116,3 +116,24 @@ it("states the same sent total when nothing has changed", async () => {
   await prepare();
   expect(exactTerms(render())).toBe("Exact terms: document v1 · £1,200.00");
 });
+
+// Outside review X3 (V11 P1-2 in the browser): after the builder changes their VAT answer, the editor stamps the new
+// mode on the lines it shows. That stamp alone is not an unsaved change, so Preview still reopens the copy the customer
+// holds (the server returns the sent document for the saved revision); a real edit still needs a save first.
+it("a changed VAT answer alone doesn't block Preview, so the sent customer copy can be reopened without a save", async () => {
+  workspaceTreatment = "not_vat_registered";
+  render(); await settle();
+  const tree = render();
+  expect(text(tree)).not.toContain("Save the draft revision before previewing");
+  click(tree, "Preview this quote"); await settle();
+  expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/preview"))).toHaveLength(1);
+  expect(mutations().filter(([url]) => String(url).endsWith("/quotes"))).toHaveLength(0);
+});
+
+it("a real edit after a changed VAT answer still has to be saved before Preview", async () => {
+  workspaceTreatment = "not_vat_registered";
+  render(); await settle();
+  const rate = elements(render()).find(({ node }) => node.props["aria-label"] === "Unit rate Paint fictional room")!;
+  rate.node.props.onChange({ target: { value: "900" } }); await settle();
+  expect(button(render(), "Preview this quote").disabled).toBe(true);
+});
