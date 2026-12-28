@@ -190,13 +190,15 @@ async function withdrawCustomerLinks(){
 }
 async function getPracticeCustomerLink(){
  if(linkBusyRef.current||savingRef.current||previewingRef.current)return;
- setPracticeLink("");
+ if(delivery!=="simulated_delivery")setPracticeLink("");
  if(!preview||preview.signature!==signature||preview.bindingId!==bindingId){setNotice("The quote changed. Preview and approve it again.");return;}
  if(["retryable","outcome_unknown"].includes(delivery)){setNotice("Check the uncertain delivery before requesting a customer link.");return;}
  linkBusyRef.current=true;setLinkBusy(true);
+ const rateLimited=Symbol();
  try {
   const post=async(path:string,input:unknown)=>{
    const response=await fetch(`/api/jobs/${jobId}/${path}`,{method:"POST",headers:{"content-type":"application/json"},cache:"no-store",body:JSON.stringify(input)});
+   if(path==="shadow-demo/customer-link"&&response.status===409&&(await response.json())?.code==="CUSTOMER_LINK_RATE_LIMITED")return rateLimited;
    if(!response.ok)throw new Error();
    return response.json();
   };
@@ -215,10 +217,14 @@ async function getPracticeCustomerLink(){
   const party=await parties.json();if(!currentJob())return;
   if(party.currentIds?.bindingId!==preview.bindingId)throw new Error();
   const issued=await post("shadow-demo/customer-link",{version:"shadow-guide-customer-link.v1",customerId:party.currentIds.customerId,documentId:preview.documentId});if(!currentJob())return;
+  if(issued===rateLimited){
+   setNotice("A practice link was issued less than a minute ago. Wait a minute before requesting another.");
+   return;
+  }
   if(issued.version!=="shadow-guide-customer-link-issued.v1"||issued.delivery!=="simulated_delivery"||issued.realExternalActions!==0||typeof issued.path!=="string"||!issued.path.startsWith("/customer/sign-in#"))throw new Error();
   setPracticeLink(new URL(issued.path,window.location.origin).href);
   setNotice("Practice link ready. Nothing emailed or texted. Open it in a separate customer browser.");
- }catch{if(!currentJob())return;setDelivery("outcome_unknown");setNotice("The practice link could not be confirmed. Check the saved quote and delivery before trying again.");}
+ }catch{if(!currentJob())return;setPracticeLink("");setDelivery("outcome_unknown");setNotice("The practice link could not be confirmed. Check the saved quote and delivery before trying again.");}
  finally{if(currentJob()){linkBusyRef.current=false;setLinkBusy(false);}}
 }
 async function save(){
@@ -235,7 +241,7 @@ async function save(){
  }catch{if(!currentJob())return;setNotice("The save result could not be confirmed. Your prices are still here; reload the saved revision before issuing.");}
  finally{if(currentJob()){savingRef.current=false;setSaving(false);}}
 }
-const signature=JSON.stringify({lines,recipient,total:result.totals.total.pence,...(sections?{sections}:{})});useEffect(()=>{setPracticeLink("");},[signature,bindingId,jobId]);// Standalone demonstration formatter only; server-created artifacts supply their own references.
+const signature=JSON.stringify({lines,recipient,total:result.totals.total.pence,...(sections?{sections}:{})});useEffect(()=>{setPracticeLink("");},[signature,bindingId,jobId,preview?.documentId]);// Standalone demonstration formatter only; server-created artifacts supply their own references.
 function makeDocument(version:number){return{schemaVersion:"quote-document.v1" as const,documentVersion:version,reference:`Q-${String(version).padStart(4,"0")}`,quoteRevisionId:lines[0]!.scopeRevisionId,currency:"GBP" as const,issuer:{name:"A Builder Ltd",address:["1 Trade Road","London"],email:"builder@example.test"},customer:{name:"Synthetic Customer",address:["14 King Street","London"],email:recipient},lines:lines.filter(x=>x.included&&x.quantity&&x.unit&&x.unitRatePence!==null).map(x=>({scopeItemId:x.scopeItemId,description:x.description,quantity:x.quantity!,unit:x.unit!,netPence:x.unitRatePence!})),exclusions:lines.filter(x=>!x.included).map(x=>`${x.description}: ${x.exclusionReason}`),qualifications:["Synthetic fixture only; subject to clear site access"],subtotalPence:result.totals.subtotal.pence,discountPence:result.totals.discount.pence,netPence:result.totals.net.pence,taxPence:result.totals.tax.pence,totalPence:result.totals.total.pence};}async function createPreview(){
  if(savingRef.current||previewingRef.current)return;
  previewingRef.current=true;setPreviewing(true);setNotice("");
