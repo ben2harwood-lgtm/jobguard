@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-fl-sweep1-close-out": {
+      "branches": [
+        "claude/project-thread-kzttow-sweep1"
+      ],
+      "note": "RED firm separation. V2-FL-SWEEP-1: migration 2355 adds app.job's firm rule (app.v2_job_hidden) to five close-out and receipt definers in the V2 database only, each keeping its current definition. Firm A/B checks in tools/v2/firm-lock/FL-SWEEP1.checks.mjs; the seed's firm-lock helpers gain the two close-out fixtures.",
+      "allow": [
+        "packages/db/migrations/2355_v2_close_out_firm_check.sql",
+        "packages/db/migration-notes/2355_v2_close_out_firm_check.md",
+        "packages/db/test/migration-proofs/2355_v2_close_out_firm_check.proof.json",
+        "tools/v2/firm-lock/FL-SWEEP1.checks.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

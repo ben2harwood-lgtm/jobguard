@@ -1,0 +1,6 @@
+{
+  "migration": "2359_v2_command_claim_firm_check.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

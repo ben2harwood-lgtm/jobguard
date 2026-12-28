@@ -1,3 +1,4 @@
+import { v2FeatureMode } from "@jobguard/core";
 import { PracticeAccessError, SwapTellRepository, WorkPlanError, type SwapTellReceipt } from "@jobguard/db";
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
@@ -27,15 +28,18 @@ export class SwapTellApplication {
   private readonly access: PracticeAccess;
   private readonly swaps: SwapTellRepository;
 
-  constructor(pool: Pool, private readonly check: AfternoonCheckApplication, private readonly sessionId?: string) {
+  // The mode is read from the environment; a test may pass its own reader to prove the pilot branch on a rehearsal stack.
+  constructor(pool: Pool, private readonly check: AfternoonCheckApplication, private readonly sessionId?: string,
+    private readonly mode: () => ReturnType<typeof v2FeatureMode> = () => v2FeatureMode(process.env)) {
     this.access = new PracticeAccess(pool, sessionId);
     this.swaps = new SwapTellRepository(pool);
   }
 
   async apply(jobId: string, input: SwapTellCommand, now: Date = new Date()): Promise<SwapTellReceipt> {
-    if (process.env.JOBGUARD_LOCAL_V2 !== "1" || process.env.JOBGUARD_ENV !== "synthetic_demo") {
-      throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
-    }
+    // CW-46 run area: rehearsal and the V2 pilot. In the pilot the swap still applies, but nobody is told: sending is
+    // switched off there, decided here before anything is written (planner, 21 Dec).
+    const mode = this.mode();
+    if (mode === null) throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
     const { context } = await this.access.job(jobId);
     const parsed = swapTellV1.safeParse(input);
     if (!parsed.success) throw new WorkPlanError("WORK_PLAN_INVALID_EDIT");
@@ -57,6 +61,7 @@ export class SwapTellApplication {
         commandId, digest, quoteRevisionId: plan.quoteRevisionId, planVersion: swap.planVersion, edits,
         trades: [...new Set([moved.trade, brought.trade])],
         broughtForward: { scopeItemId: brought.scopeItemId, taskKey: brought.key, title: brought.title, date: proposal.toDate },
+        tell: mode === "rehearsal",
       });
     } catch (error) {
       // The same command racing itself: the other request may have applied this swap between our replay read and the

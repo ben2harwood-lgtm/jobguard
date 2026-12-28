@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw13-money-at-risk": {
+      "branches": [
+        "claude/cw13-money-at-risk-4lzypu"
+      ],
+      "note": "RED money, display only. CW-13 (plan to 10 wave 3): money at risk on the job header and on Today, one plain line each (approved extras on no invoice, final account not done N days after finishing, a due payment stage not invoiced yet), each linking to the place to fix it. CW-40d: Job profit so far on the job's Money tab in plain words, saying what is missing. Every figure comes from existing reads (job value, work state, payment schedule, stage invoices, profit so far); nothing new is stored or summed into a stored figure. No migration, no API change.",
+      "allow": [
+        "apps/web/app/(designed)/money-at-risk.tsx",
+        "apps/web/app/(designed)/money-at-risk.test.tsx",
+        "apps/web/app/(designed)/job-profit-card.tsx",
+        "apps/web/app/(designed)/jobs-screens.tsx",
+        "apps/web/app/(designed)/home-screens.tsx",
+        "apps/web/app/(designed)/jobs/[id]/money/page.tsx",
+        "apps/web/app/(designed)/design-fit.css",
+        "tools/v2/money-at-risk.browser.test.mjs",
+        "tools/v2/browser-shards.mjs"
+      ]
+    }
+  }
+}

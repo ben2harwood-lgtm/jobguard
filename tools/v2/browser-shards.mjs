@@ -24,7 +24,8 @@ export const shards = {
   1: ["work-stages.browser.test.mjs", "crew-briefs.browser.test.mjs", "afternoon-check.browser.test.mjs",
     "customer-link.browser.test.mjs", "handover.browser.test.mjs", "handover-release.browser.test.mjs"],
   2: ["walk.browser.test.mjs", "straight-quote.browser.test.mjs", "today-say-new-job.browser.test.mjs",
-    "feature-menu.browser.test.mjs", "calendar-feed.browser.test.mjs", "suggest-days.browser.test.mjs"],
+    "feature-menu.browser.test.mjs", "calendar-feed.browser.test.mjs", "suggest-days.browser.test.mjs",
+    "money-at-risk.browser.test.mjs"],
   3: ["payment-schedule.browser.test.mjs", "plan-clashes.browser.test.mjs", "task-progress.browser.test.mjs",
     "snag-register.browser.test.mjs", "certificates.browser.test.mjs", "rams.browser.test.mjs", "price-check.browser.test.mjs"],
   4: ["crew-lists.browser.test.mjs", "crew-brief-translation.browser.test.mjs", "fact-replies.browser.test.mjs",
@@ -58,8 +59,12 @@ export function reportProblem(file, output) {
   }
   const count = name => [...plain.matchAll(new RegExp(`^ℹ ${name} ([0-9]+)$`, "gmu"))].reduce((sum, match) => sum + Number(match[1]), 0);
   if (!/^ℹ tests [0-9]+$/mu.test(plain) || count("tests") === 0) return "no test ran";
-  if (count("skipped") > 0) return "a test was skipped";
-  if (count("todo") > 0) return "a test is only a todo";
+  // A file with no test of its own is reported as one passing test named after the file itself.
+  const passedNames = [...plain.matchAll(/^✔ (.+?) \([0-9.]+m?s\)$/gmu)].map(match => match[1]);
+  if (count("tests") === 1 && passedNames.length === 1 && passedNames[0].endsWith(file)) return "no test ran";
+  // describe.skip and describe.todo groups are not in the counts, only marked on their own line.
+  if (count("skipped") > 0 || /# SKIP\b/u.test(plain)) return "a test was skipped";
+  if (count("todo") > 0 || /# TODO\b/u.test(plain)) return "a test is only a todo";
   return null;
 }
 
@@ -69,6 +74,7 @@ function runOne(file) {
     const started = Date.now();
     const child = spawn(bin, args, { cwd: new URL(`${directory}/`, `file://${root}`), stdio: ["ignore", "pipe", "pipe"], detached: true, env: process.env });
     let output = "";
+    child.stdout.setEncoding("utf8");
     child.stdout.on("data", chunk => { output += chunk; process.stdout.write(chunk); });
     child.stderr.on("data", chunk => { process.stderr.write(chunk); });
     const timer = setTimeout(() => { try { process.kill(-child.pid, "SIGKILL"); } catch { /* already gone */ } }, fileLimitMs);
