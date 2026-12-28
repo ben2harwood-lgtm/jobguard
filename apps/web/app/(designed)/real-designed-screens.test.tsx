@@ -47,6 +47,8 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), usePat
 // The hook stand-in above keeps one slot list for the whole tree, so a subtree that appears once data loads shifts
 // every later slot. CW-22's practice guide bar renders after the page; none of these tests is about it.
 vi.mock("./guide-bar", () => ({ GuideBar: () => null }));
+const closeOut = vi.hoisted(() => ({ v2: false }));
+vi.mock("../ui/close-out-route", async original => ({ ...await original<typeof import("../ui/close-out-route")>(), useV2CloseOut: () => closeOut.v2 }));
 vi.mock("./designed-ui", async original => {
   const actual = await original<typeof import("./designed-ui")>();
   return { ...actual, Screen: ({ children }: { children: (workspace: Workspace) => React.ReactNode }) => children(workspace),
@@ -521,6 +523,35 @@ it("reads a running check again quietly every 15 s, through a failed read, until
     expect(lockReads()).toBe(after);
     hooks.reset();
   } finally { vi.useRealTimers(); }
+});
+it.each(["/value", "/receipts"])("CW-34 reads a paid job again quietly after one failed %s read, and leaves the jobs that loaded alone", async failing => {
+  const actual = await vi.importActual<typeof import("./designed-ui")>("./designed-ui");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    vi.stubGlobal("window", new EventTarget());
+    const second = "10000000-0000-4000-8000-000000000009", paidOn = `${new Date().getUTCFullYear()}-01-01`;
+    let failures = 1;
+    const paid = paidReads({ paidOn });
+    // The second job answers exactly as the first does, under its own id.
+    const fetch = vi.fn(async (url: string) => {
+      if (url.startsWith(`/api/jobs/${job.id}`) && url.endsWith(failing) && failures-- > 0) return response({ code: "UNAVAILABLE" }, 503);
+      if (!url.startsWith(`/api/jobs/${second}`)) return paid(url);
+      const answer = await paid(url.replaceAll(second, job.id));
+      return response(JSON.parse(JSON.stringify(await answer.json()).replaceAll(job.id, second)));
+    });
+    vi.stubGlobal("fetch", fetch); hooks.active = true; closeOut.v2 = true;
+    const render = () => { hooks.render(); const result = actual.useJobFacts(job.tenantId, [job.id, second], true); hooks.flush(); return result; };
+    const reads = (id: string) => fetch.mock.calls.filter(([url]) => url === `/api/jobs/${id}`).length;
+    render();
+    await vi.waitFor(() => expect(render()?.[second]?.paidExtras?.paidOn).toBe(paidOn));
+    expect(render()?.[job.id]?.paidExtras?.paidOn).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(actual.CHECKING_MS);
+    await vi.waitFor(() => expect(render()?.[job.id]?.paidExtras?.paidOn).toBe(paidOn));
+    expect(render()?.[second]?.paidExtras?.paidOn).toBe(paidOn);
+    await vi.advanceTimersByTimeAsync(actual.CHECKING_MS * 3);
+    expect([reads(job.id), reads(second)]).toEqual([2, 1]);
+    hooks.reset();
+  } finally { closeOut.v2 = false; vi.useRealTimers(); }
 });
 it("uses every saved invoice, including an older outstanding balance", async () => {
   vi.stubGlobal("fetch", reads({ "/customer-invoices": response({ version: 1, environment: "synthetic_demo", jobId: job.id, invoices: [{ ...invoice, id: "10000000-0000-4000-8000-000000000002", balancePence: 108000, paidPence: 0 }, invoice] }) }));

@@ -368,21 +368,26 @@ export function useJobFacts(tenantId: string, jobIds: readonly string[], include
     let controller: AbortController | undefined;
     const requested = JSON.parse(ids) as string[];
     // CW-12: while a locked bill's Final Check runs, read again quietly (no loading flash) until it finishes.
-    let timer: ReturnType<typeof setTimeout> | undefined, quietReads = 0;
-    const load = (quiet = false) => {
+    let timer: ReturnType<typeof setTimeout> | undefined, quietReads = 0, polling = false;
+    let facts: Record<string, JobFacts> = {};
+    const load = (quiet = false, reread = requested) => {
       const run = ++generation;
-      clearTimeout(timer); if (!quiet) quietReads = 0;
+      clearTimeout(timer); if (!quiet) { quietReads = 0; polling = false; facts = {}; }
       controller?.abort(); controller = new AbortController();
       const signal = controller.signal;
       if (!quiet) setSaved(null);
-      void Promise.all(requested.map(async id => [id, await readJobFacts(id, tenantId, signal, v2, includePaymentDay).catch(() => unavailableFacts)] as const))
+      void Promise.all(reread.map(async id => [id, await readJobFacts(id, tenantId, signal, v2, includePaymentDay).catch(() => unavailableFacts)] as const))
         .then(entries => {
           if (!current || run !== generation) return;
-          setSaved({ key, facts: Object.fromEntries(entries) });
+          facts = { ...facts, ...Object.fromEntries(entries) };
+          setSaved({ key, facts });
+          polling ||= requested.some(id => facts[id]?.checking);
           // Keep reading while a check runs, and through a failed read once polling has started, so one 503 never
           // stops Today from showing the result. Bounded either way.
-          const waiting = entries.some(([, facts]) => facts.checking) || (quietReads > 0 && entries.some(([, facts]) => !jobChecked(facts)));
-          if (waiting && quietReads < CHECKING_READS) { quietReads++; timer = setTimeout(() => load(true), CHECKING_MS); }
+          const waiting = polling && requested.some(id => facts[id]?.checking || !jobChecked(facts[id]));
+          // CW-34: one failed read hides the whole yearly figure, so read those jobs, and only those, again.
+          const again = waiting ? requested : includePaymentDay ? requested.filter(id => !paidDayRead(facts[id])) : [];
+          if (again.length && quietReads < CHECKING_READS) { quietReads++; timer = setTimeout(() => load(true, again), CHECKING_MS); }
         });
     };
     load(); const cleanup = onJobRefresh(requested, () => load());
@@ -410,6 +415,8 @@ export function attentionJobs(jobs: readonly JobSummary[], decisions: Decisions 
     return links.length ? [{ id: job.id, title: job.title, reasons: links.map(link => link.label), links, href: links[0]!.href }] : [];
   });
 }
+/** CW-34: this job's part in the yearly figure is known: its checks loaded, and so did the payment day if its extras are paid. */
+const paidDayRead = (facts: JobFacts | undefined) => Boolean(facts?.checksAvailable) && (!facts?.paidExtras || Boolean(facts.paidExtras.paidOn));
 /** Every check Today needs for this job loaded, including a finished Final Check's items (CW-12). */
 export const jobChecked = (facts: JobFacts | undefined) => Boolean(facts?.checksAvailable) && facts?.foundAvailable !== false;
 export function useAttention(workspace: Workspace, jobs: JobSummary[] | null, facts: Record<string, JobFacts> | null, refreshKey = 0, jobsFailed = false) {

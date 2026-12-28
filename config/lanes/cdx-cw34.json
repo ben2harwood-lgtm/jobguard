@@ -3,7 +3,9 @@
   "lanes": {
     "cdx-cw34": {
       "branches": [
-        "codex/sandbox/cdx-cw34"
+        "codex/sandbox/cdx-cw34",
+        "claude/cw34-retry-local",
+        "claude/project-thread-fwjnnb-cw34"
       ],
       "note": "CW-34 RED. Read-only job-paid screen and this year's extras on Today. V2 seed Playwright proof.",
       "allow": [
