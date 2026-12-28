@@ -542,6 +542,9 @@ function SettingsPanel({ workspace, close }: { workspace: Workspace; close: () =
 export function StateScreen({ load, retry, title, active = "jobs" }: { load: Load; retry: () => void; title: string; active?: string }) {
   const [busy, setBusy] = useState(false);
   const [startFailed, setStartFailed] = useState(false);
+  // PILOT-WORDS (G1 walk step 34): a signed-out builder in the pilot goes straight to sign in; the card below is the fallback.
+  const signedOutPilot = load.state === "signed-out" && pilotModeNow();
+  useEffect(() => { if (signedOutPilot) window.location.replace("/sign-in"); }, [signedOutPilot]);
 
   async function startPractice(ownFirm: boolean) {
     setBusy(true);

@@ -47,6 +47,7 @@ describe("PILOT-WORDS", () => {
       "text={pilotModeNow() ? \"Your own real records. Nothing is charged.\"",
       "text={pilotModeNow() ? \"Search your jobs.\"",
       "load.state === \"signed-out\" && pilotModeNow() ? <Card title=\"You’re signed out\">",
+      "useEffect(() => { if (signedOutPilot) window.location.replace(\"/sign-in\"); }, [signedOutPilot]);",
     ]) expect(ui).toContain(line);
     expect(editor.split("{pilotModeNow()?\"Start this job\":\"Start this practice job\"}").length).toBe(3);
   });
