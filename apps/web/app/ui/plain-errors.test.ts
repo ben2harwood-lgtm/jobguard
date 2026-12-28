@@ -165,5 +165,6 @@ describe("CW-35 plain error messages", () => {
     expect(found.filter(line => !allowed.has(line)), "new error text without a next step, or with a code: say what to do next").toEqual([]);
     const current = new Set(found);
     expect(baseline.allowed.filter(line => !current.has(line)), "fixed: remove these lines from plain-errors-baseline.json").toEqual([]);
-  });
+  // It parses every screen's source: 5.2 s on a busy runner, past the default 5 s limit.
+  }, 30_000);
 });
