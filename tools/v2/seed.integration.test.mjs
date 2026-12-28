@@ -12058,6 +12058,9 @@ test("Q151: migration 2303 is safe to run twice", async () => {
   for (let run = 0; run < 2; run += 1) {
     await admin.query(readFileSync(new URL("../../packages/db/migrations/2321_v2_imported_party_record.sql", import.meta.url), "utf8"));
   }
+  // Q147's 2358 adds firm_default to the resolver as 2303 leaves it, so a rerun of 2303 alone takes that arm out;
+  // rerun 2358 after it, as the bootstrap does.
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2358_v2_firm_default.sql", import.meta.url), "utf8"));
   assert.deepEqual(await shape(), before);
   assert.equal((await admin.query("SELECT has_table_privilege('jobguard_runtime', 'app.v2_imported_party', 'INSERT') AS can")).rows[0].can, false);
 });
@@ -12082,7 +12085,9 @@ test("Q151 upgrade: 2303 keeps 2106's party rule and 2184's audit firm arms word
   const now = arms(await live("app.v2_audit_event_firm(uuid, text, text)"));
   const earlier = arms(source("tools/v2/migrations/2184_v2_inbound_mail.sql", "v2_audit_event_firm"));
   assert.deepEqual(now.slice(0, earlier.length), earlier, "2184's arms unchanged and in order");
-  assert.deepEqual(now.slice(earlier.length).map(arm => arm.match(/^WHEN '([^']+)'/u)[1]), ["imported_party"], "only the import's arm is added");
+  // Q147's 2358 runs after 2303 (-- v2-after) and adds its own firm_default arm after the import's.
+  assert.deepEqual(now.slice(earlier.length).map(arm => arm.match(/^WHEN '([^']+)'/u)[1]), ["imported_party", "firm_default"],
+    "only the import's arm is added (then 2358's)");
 });
 
 // V2-Q93 (migration 2117): a quote line priced from the firm's book is saved through the usual quote save and says
