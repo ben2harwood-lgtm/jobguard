@@ -11,20 +11,32 @@ import { jobPageFetch } from "./job-page-fetch";
  * shows that invoice's own deductions. Outside V2, or with no deposit or stage invoice issued, it shows nothing.
  */
 type Stage = { id: string; number: string; netPence: string; taxPence: string; totalPence: string; issuedOn?: string };
-type Final = { number: string; less: { stageInvoiceId: string; number: string; netPence: string; taxPence: string }[] } | null;
+type Final = { number: string; less: { stageInvoiceId: string; number: string; netPence: string; taxPence: string }[];
+  netDuePence?: string; taxDuePence?: string; totalDuePence?: string } | null;
 export type StageRead = { stageInvoices: Stage[]; finalInvoice?: Final };
 export type Deduction = { number: string; netPence: number; taxPence: number };
 export type DeductionSummary = { less: Deduction[]; leftNetPence: number; leftTaxPence: number; leftTotalPence: number; finalNumber: string | null };
 
-/** The account's totals less the invoices already issued against it, exactly as the final invoice takes them off. */
+/**
+ * What the final invoice takes off and what it comes to.
+ * - Once the final invoice is issued: that invoice's own figures, as the server returns them (review P1). A later
+ *   account with extras added after it never changes them; those extras go on their own invoice.
+ * - Before: the account's totals less each deposit and stage invoice. A job whose invoices carry no VAT (a builder who
+ *   isn't VAT-registered, 2324's one mode per job) is invoiced net only, so nothing is added for VAT (review P2).
+ */
 export function deductionSummary(totals: { netPence: number; taxPence: number }, read: StageRead): DeductionSummary | null {
   const final = read.finalInvoice ?? null;
   const less: Deduction[] = final
     ? final.less.map(row => ({ number: row.number, netPence: Number(row.netPence), taxPence: Number(row.taxPence) }))
     : read.stageInvoices.map(row => ({ number: row.number, netPence: Number(row.netPence), taxPence: Number(row.taxPence) }));
   if (!less.length) return null;
+  if (final && final.netDuePence !== undefined && final.taxDuePence !== undefined && final.totalDuePence !== undefined) {
+    return { less, leftNetPence: Number(final.netDuePence), leftTaxPence: Number(final.taxDuePence), leftTotalPence: Number(final.totalDuePence),
+      finalNumber: final.number };
+  }
+  const netOnly = less.every(row => row.taxPence === 0);
   const leftNetPence = totals.netPence - less.reduce((sum, row) => sum + row.netPence, 0);
-  const leftTaxPence = totals.taxPence - less.reduce((sum, row) => sum + row.taxPence, 0);
+  const leftTaxPence = netOnly ? 0 : totals.taxPence - less.reduce((sum, row) => sum + row.taxPence, 0);
   return { less, leftNetPence, leftTaxPence, leftTotalPence: leftNetPence + leftTaxPence, finalNumber: final?.number ?? null };
 }
 
@@ -49,7 +61,8 @@ export function FinalAccountDeductions({ jobId, netPence, taxPence }: { jobId: s
     return () => window.removeEventListener(INVOICE_CHANGED_EVENT, changed);
   }, [load, jobId]);
   const summary = read ? deductionSummary({ netPence, taxPence }, read) : null;
-  return summary ? <DeductionsView summary={summary} vat={taxPence !== 0 || summary.less.some(row => row.taxPence !== 0)}/> : null;
+  // VAT words only when an invoice on the job carries VAT, or nothing is invoiced net only (review P2).
+  return summary ? <DeductionsView summary={summary} vat={summary.less.some(row => row.taxPence !== 0) || (summary.leftTaxPence !== 0 && taxPence !== 0)}/> : null;
 }
 
 /** The card itself: each invoice taken off, and what is left (or due on the final invoice once it is issued). */
@@ -59,7 +72,8 @@ export function DeductionsView({ summary, vat }: { summary: DeductionSummary; va
     <ul>{summary.less.map(row => <li key={row.number} data-testid="final-account-less">
       Less invoice {row.number}: <strong>{pounds(-(row.netPence + row.taxPence))}</strong>{vat ? ` (${pounds(row.netPence)} + VAT ${pounds(row.taxPence)})` : ""}
     </li>)}</ul>
-    <p>{summary.finalNumber ? "Due on the final invoice" : "Left to invoice"}: <strong data-testid="final-account-left">{pounds(summary.leftTotalPence)}</strong>
+    {/* Review P2: the invoice's total after deductions, not what is still owed (payments and credit notes are in Money). */}
+    <p>{summary.finalNumber ? `Final invoice ${summary.finalNumber} total, after these` : "Left to invoice"}: <strong data-testid="final-account-left">{pounds(summary.leftTotalPence)}</strong>
       {vat ? ` (${pounds(summary.leftNetPence)} + VAT ${pounds(summary.leftTaxPence)})` : ""}</p>
   </section>;
 }

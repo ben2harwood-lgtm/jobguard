@@ -301,6 +301,12 @@ describe("G1 fault 9: the next invoice on a job starts from the last issued invo
     render(); await tick();
     expect(fetch.mock.calls.map(([input]) => input)).toContain(`/api/v2-backend/firm/vat-registration?jobId=${jobId}`);
   });
+  it("fills in a not-registered builder's answers from their last invoice, also issued without VAT (review P3)", async () => {
+    const notRegistered = { revision: 1, registered: false, vatNumber: null };
+    vi.stubGlobal("fetch", server({ invoices: [] }, undefined, { registration: notRegistered, lastAnswers: { ...last, registered: false } } as never));
+    render(); await tick();
+    expect(selects(render()).map(node => node.props.value)).toEqual(["private", "existing_home", "no", "no"]);
+  });
   it("fills in nothing when the last invoice was in the other VAT mode, or there is none", async () => {
     for (const firm of [{ registration, lastAnswers: { ...last, registered: false } }, { registration }]) {
       hooks.reset();

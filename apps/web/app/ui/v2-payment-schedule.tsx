@@ -74,7 +74,7 @@ export function TaskConfirmation({ task, changed, busy, onConfirm, onChecked }: 
 }
 
 /** The payment plan's line in the pilot: real drafts the builder can issue; nothing goes to the customer from here. */
-export const PILOT_PAYMENT_PLAN = "Your plan for billing this job. When a stage is due it gets a draft to check, and you can issue it as an invoice. Every amount here is before VAT; VAT is added only on an invoice.";
+export const PILOT_PAYMENT_PLAN = "Your plan for billing this job. When a stage is due it gets a draft to check, and you can issue it as an invoice. Amounts here don't include VAT. An invoice adds VAT only if you're VAT-registered.";
 export function V2PaymentSchedule({ jobId, pilot = false }: { jobId: string; pilot?: boolean }) {
   const [view, setView] = useState<PaymentScheduleView | null>(null);
   const [stages, setStages] = useState(() => [blank(0), blank(1), blank(2)]);

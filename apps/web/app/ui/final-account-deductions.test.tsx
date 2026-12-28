@@ -17,14 +17,23 @@ describe("G1 fault 9: the final account shows what is already invoiced", () => {
     expect(html).toContain("Less invoice FA-1001: <strong>−£1,072.80</strong> (£894.00 + VAT £178.80)");
     expect(html).toContain("Left to invoice: <strong data-testid=\"final-account-left\">£2,605.20</strong>");
   });
-  it("after the final invoice: uses that invoice's own deductions and says what is due on it", () => {
-    const summary = deductionSummary(totals, { stageInvoices: [deposit, { ...deposit, id: "b", number: "FA-1004" }],
-      finalInvoice: { number: "FA-1002", less: [{ stageInvoiceId: "a", number: "FA-1001", netPence: "89400", taxPence: "17880" }] } })!;
+  it("after the final invoice: uses that invoice's own deductions and figures, even once the account grows (review P1)", () => {
+    // The account now holds £500 of extras agreed after the final invoice; they go on their own invoice.
+    const grown = { netPence: totals.netPence + 50_000, taxPence: totals.taxPence + 10_000 };
+    const summary = deductionSummary(grown, { stageInvoices: [deposit, { ...deposit, id: "b", number: "FA-1004" }],
+      finalInvoice: { number: "FA-1002", less: [{ stageInvoiceId: "a", number: "FA-1001", netPence: "89400", taxPence: "17880" }],
+        netDuePence: "217100", taxDuePence: "43420", totalDuePence: "260520" } })!;
     expect(summary.less.map(row => row.number)).toEqual(["FA-1001"]);
-    expect(summary.leftTotalPence).toBe(260_520);
+    expect(summary).toMatchObject({ leftNetPence: 217_100, leftTaxPence: 43_420, leftTotalPence: 260_520, finalNumber: "FA-1002" });
     const html = renderToStaticMarkup(<DeductionsView summary={summary} vat/>);
     expect(html).toContain("Taken off final invoice FA-1002");
-    expect(html).toContain("Due on the final invoice");
+    // Review P2: the invoice's total after deductions, never "due" (payments and credit notes are shown in Money).
+    expect(html).toContain("Final invoice FA-1002 total, after these: <strong data-testid=\"final-account-left\">£2,605.20</strong>");
+    expect(html).not.toContain("Due on");
+  });
+  it("before the final invoice, a job invoiced net only adds no VAT, even if the account still carries it (review P2)", () => {
+    const summary = deductionSummary(totals, { stageInvoices: [{ ...deposit, taxPence: "0", totalPence: "89400" }] })!;
+    expect(summary).toMatchObject({ leftNetPence: 217_100, leftTaxPence: 0, leftTotalPence: 217_100 });
   });
   it("shows nothing with no deposit or stage invoice, and no VAT words for a builder who isn't VAT-registered", () => {
     expect(deductionSummary(totals, { stageInvoices: [] })).toBeNull();

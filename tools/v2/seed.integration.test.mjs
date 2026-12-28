@@ -32,7 +32,7 @@ import { FactReminderApplication } from "../../apps/api/dist/workspace/index.js"
 // V2-G1
 import { SnagRepository, practiceMaterialPool } from "../../packages/db/dist/index.js";
 // PILOT-INVOICE
-import { PILOT_CREDIT_NOTE_NO_INVOICE, PILOT_INVOICE_REFUSED, PilotInvoiceRepository, PracticeInvoiceRepository, StageInvoiceRepository, DEMO_MEMBERSHIP_ID as CN_ACTOR, freezePilotFinalInvoice } from "../../packages/db/dist/index.js";
+import { PILOT_CREDIT_NOTE_NO_INVOICE, PILOT_INVOICE_REFUSED, PilotInvoiceRepository, PracticeInvoiceRepository, StageInvoiceRepository, VatGateRepository, DEMO_MEMBERSHIP_ID as CN_ACTOR, freezePilotFinalInvoice } from "../../packages/db/dist/index.js";
 import { GuardedPracticeInvoiceRepository } from "../../packages/db/dist/index.js";
 import { pilotInvoiceList } from "../../apps/api/dist/pilot-invoice-list.js";
 import { embeddedSystemId, storageData, verifyDatabaseTarget } from "./local-targets.mjs";
@@ -20883,6 +20883,9 @@ test("WALK-FIXES fault 9: the next invoice starts from the last issued invoice's
   const other = await signIn("second-builder");
   const theirs = createWorkspaceApplication({ pool: runtime, sessionId: other.sessionId });
   await assert.rejects(theirs.vatRegistration.lastIssuedAnswers(draftJob));
+  // Review P3: below the job check, the repository itself (2307's firm and job RLS) shows firm B none of firm A's answers.
+  const { context: theirContext } = await authenticatePracticeSession(runtime, other.sessionId);
+  assert.equal(await new VatGateRepository(runtime).lastIssuedAnswers(theirContext, other.sessionId, draftJob), null);
 });
 
 // must stay the last test: it signs the cached builder out
