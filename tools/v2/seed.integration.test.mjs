@@ -20964,7 +20964,9 @@ test("CREDIT-NOTE B done when: in pilot a builder credits the paid deposit in pa
     // A double tap replays the same credit note; the same command changed conflicts; a stale preview issues nothing.
     assert.deepEqual((await cnbStage(sessionId, draftJob, command)).credit, credit);
     await assert.rejects(cnbStage(sessionId, draftJob, { ...command, reason: "Another reason" }), { code: "STAGE_INVOICE_COMMAND_CONFLICT" });
-    await assert.rejects(cnbStage(sessionId, draftJob, cnbIssue({ ...preview, taxPence: "1999" }, "Stale preview")), { code: "STAGE_CREDIT_VAT_CHANGED" });
+    // £1 more on top of the £100 takes 20p VAT (half up on the £101 credited); a command saying 19p issues nothing.
+    await assert.rejects(cnbStage(sessionId, draftJob, cnbIssue({ ...preview, netPence: "100", taxPence: "19" }, "Stale preview")),
+      { code: "STAGE_CREDIT_VAT_CHANGED" });
     // The second stage credited in full, 1p then the rest: the two VAT figures add up to the invoice's own VAT exactly.
     const penny = await cnbCredit(sessionId, draftJob, second, 1, "Stage priced twice");
     const rest = await cnbCredit(sessionId, draftJob, second, Number(second.netPence) - 1, "Stage priced twice");
@@ -21032,7 +21034,7 @@ test("CREDIT-NOTE B done when: in pilot a builder credits the paid deposit in pa
       && before.some(c => c.number === row.number));
     const payer = depositPaper.billTo.name;
     assert.deepEqual(exported.map(row => [row.number, row.netPence, row.taxPence, row.invoiceNumber, row.contact]).sort(), [
-      [credit.number, "-10000", "-2000", deposit.number, payer], [penny.credit.number, "-1", `-${penny.credit.taxPence}`, second.number, payer],
+      [credit.number, "-10000", "-2000", deposit.number, payer], [penny.credit.number, "-1", String(-BigInt(penny.credit.taxPence)), second.number, payer],
       [rest.credit.number, String(1 - Number(second.netPence)), `-${rest.credit.taxPence}`, second.number, payer]].sort());
     // Every credit note was recorded in the job's audit trail.
     const { rows: [audit] } = await admin.query(`SELECT count(*)::int AS n FROM app.audit_event WHERE subject_ref = $1
