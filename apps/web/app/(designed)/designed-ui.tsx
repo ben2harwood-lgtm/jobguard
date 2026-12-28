@@ -502,17 +502,17 @@ function MessagesPanel({ pageSession, tenantId, focus, close }: { pageSession: s
     return () => { live = false; controller.abort(); };
   }, [pageSession, tenantId, reads]);
   useEffect(() => { if (focus && Array.isArray(items)) document.querySelector(`[data-sent-document="${CSS.escape(focus)}"]`)?.scrollIntoView({ block: "nearest" }); }, [focus, items]);
-  return <Panel title="Your messages" text="No real customer or supplier messages are connected to this practice workspace. Practice sends are listed under Sent." close={close}>
+  return <Panel title="Your messages" text={pilotModeNow() ? "Quotes you send to your customers are listed under Sent." : "No real customer or supplier messages are connected to this practice workspace. Practice sends are listed under Sent."} close={close}>
     <div className="rr-sent-tabs" role="tablist" aria-label="Messages views">{(["sent", "messages"] as const).map(id => <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => { if (id === "sent") setReads(n => n + 1); setView(id); }}>{id === "sent" ? "Sent" : "Messages"}</button>)}</div>
     {view === "messages" ? <div className="rr-empty-inbox"><RailIcon name="message"/><h3>No messages connected.</h3><p>Each job’s customer messages and diary are in its Records tab.</p></div>
       : items === null ? <p role="status">Loading…</p>
       : items === "failed" ? <p role="alert">The Sent list could not be loaded. Nothing was changed. Reload the page to try again.</p>
       : items === "changed" ? <p role="alert">Your practice session changed. Reload this page to see Sent.</p>
       : items === "signed-out" ? <p role="alert">You are signed out. Sign in again to see what you’ve sent.</p>
-      : items.length === 0 ? <div className="rr-empty-inbox"><RailIcon name="message"/><h3>Nothing sent yet.</h3><p>When you send a practice quote it appears here.</p></div>
+      : items.length === 0 ? <div className="rr-empty-inbox"><RailIcon name="message"/><h3>Nothing sent yet.</h3><p>{pilotModeNow() ? "When you send a quote it appears here." : "When you send a practice quote it appears here."}</p></div>
       : <ul className="rr-sent-list" aria-label="Sent">{items.map(item => <li key={item.sendId} data-sent-document={item.documentId} data-focused={focus === item.documentId ? "true" : undefined}>
         <strong>Quote {item.reference}, version {item.documentVersion}</strong>
-        <span className="rr-sent-practice">Practice, not really sent</span>
+        <span className="rr-sent-practice">{pilotModeNow() ? "Sent to your customer" : "Practice, not really sent"}</span>
         <small>To {item.recipients.join(", ")} · {new Date(item.sentAt).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })} · {SENT_STATUS[item.status]}</small>
         <small>Job: <a href={`/jobs/${item.jobId}/overview`}>{item.jobTitle}</a></small>
         <a className="rr-sent-open" href={`/api/jobs/${item.jobId}/quotes/artifacts/${item.documentId}`} data-content-hash={item.contentHash}>Open the exact quote</a>
@@ -526,7 +526,7 @@ function SearchPanel({ tenantId, pageSession, close }: { tenantId: string; pageS
   const { jobs, failed, changed } = useJobs(tenantId, pageSession);
   const [term, setTerm] = useState("");
   const found = useMemo(() => (jobs ?? []).filter(job => `${job.title} ${job.siteLabel} ${job.customerLabel}`.toLowerCase().includes(term.toLowerCase())), [jobs, term]);
-  return <Panel title="Find it in Complete Works" text="Search the practice jobs in this workspace." close={close}>
+  return <Panel title="Find it in Complete Works" text={pilotModeNow() ? "Search your jobs." : "Search the practice jobs in this workspace."} close={close}>
     <label className="rr-search-field">Search jobs<input type="search" placeholder="Try kitchen…" autoFocus value={term} onChange={event => setTerm(event.target.value)}/></label>
     <div className="rr-search-results">{failed ? <p role="alert">{changed ? "Your practice session changed. Reload this page to search its jobs." : "Your jobs could not be loaded. Nothing was changed."} <button type="button" className="btn small" onClick={() => window.location.reload()}>Reload</button></p> : jobs === null ? <p>Loading…</p> : found.length ? found.map(job => <button key={job.id} type="button" onClick={() => { close(); router.push(`/jobs/${job.id}/overview`); }}><strong>{job.title}</strong><small>{known(job.siteLabel) || jobStatusLabels[job.status]}</small><RailIcon name="arrow"/></button>) : <p>No matching practice jobs.</p>}</div>
   </Panel>;
@@ -534,7 +534,7 @@ function SearchPanel({ tenantId, pageSession, close }: { tenantId: string; pageS
 
 function SettingsPanel({ workspace, close }: { workspace: Workspace; close: () => void }) {
   function choose(id: string) { try { localStorage.setItem(TENANT_KEY, id); } catch { /* storage unavailable */ } window.location.reload(); }
-  return <Panel title={`${workspace.session.principal.displayName}’s practice workspace`} text="Signed in to a synthetic demo only. Nothing here can send a message, take a payment or create a Complete Works fee." close={close}>
+  return <Panel title={pilotModeNow() ? "Your firm" : `${workspace.session.principal.displayName}’s practice workspace`} text={pilotModeNow() ? "Your own real records. Nothing is charged." : "Signed in to a synthetic demo only. Nothing here can send a message, take a payment or create a Complete Works fee."} close={close}>
     <div className="rr-profile-options">{workspace.session.tenants.map(tenant => <button key={tenant.id} type="button" aria-pressed={tenant.id === workspace.tenantId} onClick={() => choose(tenant.id)}>{tenant.id === workspace.tenantId ? "✓ " : ""}{tenant.name}</button>)}<a href="/more">Practice tools and contractor views →</a></div>
   </Panel>;
 }
@@ -582,6 +582,8 @@ export function StateScreen({ load, retry, title, active = "jobs" }: { load: Loa
   }
 
   const body = load.state === "loading" ? <Card title="Getting your jobs ready"><div className="card-body"><p aria-live="polite">Loading…</p></div></Card>
+    // PILOT-WORDS (G1 walk step 34): a signed-out builder in the pilot is sent to sign in; there is no practice firm to open.
+    : load.state === "signed-out" && pilotModeNow() ? <Card title="You’re signed out"><div className="card-body"><p>Sign in to see your jobs.</p><div style={{ marginTop: 18 }}><a className="btn primary" href="/sign-in">Sign in</a></div></div></Card>
     : load.state === "signed-out" ? <Card title="Open the practice workspace">
       <div className="card-body">
         <div className="head-buttons">

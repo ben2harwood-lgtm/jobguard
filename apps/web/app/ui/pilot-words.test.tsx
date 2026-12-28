@@ -36,4 +36,18 @@ describe("PILOT-WORDS", () => {
     expect(source).toContain("{pilotModeNow()?\"Record acceptance\":\"Record practice acceptance\"}");
     expect(source).toContain("{pilotModeNow()?\"Supporting evidence: optional; none attached.\":");
   });
+
+  it("review P2s: Sent, Settings, Search, signed-out and Start have pilot words", () => {
+    const ui = read("(designed)/designed-ui.tsx"), editor = read("ui/quote-editor.tsx");
+    for (const line of [
+      "{pilotModeNow() ? \"Sent to your customer\" : \"Practice, not really sent\"}",
+      "text={pilotModeNow() ? \"Quotes you send to your customers are listed under Sent.\"",
+      "{pilotModeNow() ? \"When you send a quote it appears here.\"",
+      "title={pilotModeNow() ? \"Your firm\"",
+      "text={pilotModeNow() ? \"Your own real records. Nothing is charged.\"",
+      "text={pilotModeNow() ? \"Search your jobs.\"",
+      "load.state === \"signed-out\" && pilotModeNow() ? <Card title=\"You’re signed out\">",
+    ]) expect(ui).toContain(line);
+    expect(editor.split("{pilotModeNow()?\"Start this job\":\"Start this practice job\"}").length).toBe(3);
+  });
 });
