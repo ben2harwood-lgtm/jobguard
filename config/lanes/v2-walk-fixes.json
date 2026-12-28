@@ -12,6 +12,7 @@
         "apps/web/app/(designed)/jobs/[id]/money/page.tsx",
         "apps/web/app/api/v2-backend/firm/vat-registration/route.ts",
         "apps/web/app/jobs/[id]/value/page.tsx",
+        "apps/web/app/ui/final-account-deductions-load.test.tsx",
         "apps/web/app/ui/final-account-deductions.test.tsx",
         "apps/web/app/ui/final-account-deductions.tsx",
         "apps/web/app/ui/job-final-account.tsx",

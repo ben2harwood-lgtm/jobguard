@@ -27,9 +27,9 @@ export class VatGateError extends Error {
 }
 
 type Registration = NonNullable<V2VatRegistration> & { recordedAt: Date };
-/** The answers a job's last issued invoice was given, with whether it carried VAT and, for a deposit or stage, its number. */
+/** The answers a job's last issued invoice was given, with whether it carried VAT and its number (deposit, stage, final or extras). */
 export type IssuedAnswers = Pick<V2VatChecklist, "customer" | "property" | "energySavingInstall" | "retentionHeld" | "adaptationOrMobilityWork">
-  & { registered: boolean; invoiceNumber: string | null };
+  & { registered: boolean; invoiceNumber: string };
 const columns = `revision, registered, vat_number AS "vatNumber", recorded_at AS "recordedAt"`;
 
 /**
@@ -70,14 +70,23 @@ export class VatGateRepository {
   async lastIssuedAnswers(context: VerifiedTenantContext, sessionId: string, jobId: string): Promise<IssuedAnswers | null> {
     return withTenant(this.pool, context, async ({ $client: client }) => {
       await this.editor(client, sessionId);
-      const { rows: [row] } = await client.query<{ answers: V2VatChecklist; vatNumber: string | null; number: string | null }>(`
-        SELECT c.answers, c.vat_number AS "vatNumber",
-          (SELECT s.invoice_number FROM app.v2_stage_invoice s WHERE (s.tenant_id, s.command_id) = (c.tenant_id, c.issue_command_id)) AS number
+      // Codex Z10 P2: a checklist counts only when its own issue went through for this job: the stage invoice it issued, or
+      // the succeeded final (or extras) issue receipt and the invoice it made. The latest is by when the invoice was
+      // issued, not when its checklist was recorded, and both kinds carry their invoice number.
+      const { rows: [row] } = await client.query<{ answers: V2VatChecklist; vatNumber: string | null; number: string }>(`
+        SELECT c.answers, c.vat_number AS "vatNumber", issued.number
         FROM app.v2_invoice_vat_checklist c
+        JOIN LATERAL (
+          SELECT s.invoice_number AS number, s.created_at AS issued_at FROM app.v2_stage_invoice s
+            WHERE (s.tenant_id, s.job_id, s.command_id) = (c.tenant_id, c.job_id, c.issue_command_id)
+          UNION ALL
+          SELECT i.invoice_number::text, i.created_at FROM app.command_receipt r
+            JOIN app.customer_invoice i ON i.tenant_id = r.tenant_id AND i.id::text = r.result->>'invoiceId'
+            WHERE (r.tenant_id, r.command_id) = (c.tenant_id, c.issue_command_id)
+              AND r.command_type = 'IssueLockBoundInvoice' AND r.status = 'succeeded' AND i.job_id = c.job_id
+        ) issued ON true
         WHERE (c.tenant_id, c.job_id) = ($1, $2)
-          AND (EXISTS (SELECT 1 FROM app.v2_stage_invoice s WHERE (s.tenant_id, s.command_id) = (c.tenant_id, c.issue_command_id))
-            OR EXISTS (SELECT 1 FROM app.command_receipt r WHERE (r.tenant_id, r.command_id) = (c.tenant_id, c.issue_command_id)))
-        ORDER BY c.recorded_at DESC, c.issue_command_id DESC LIMIT 1`, [context.tenantId, jobId]);
+        ORDER BY issued.issued_at DESC, issued.number DESC LIMIT 1`, [context.tenantId, jobId]);
       if (!row) return null;
       const { customer, property, energySavingInstall, retentionHeld, adaptationOrMobilityWork } = row.answers;
       return { customer, property, energySavingInstall, retentionHeld,

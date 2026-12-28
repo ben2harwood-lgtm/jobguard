@@ -30,6 +30,8 @@ describe("G1 fault 9: the final account shows what is already invoiced", () => {
     // Review P2: the invoice's total after deductions, never "due" (payments and credit notes are shown in Money).
     expect(html).toContain("Final invoice FA-1002 total, after these: <strong data-testid=\"final-account-left\">£2,605.20</strong>");
     expect(html).not.toContain("Due on");
+    // Codex Z10 P1: the saved total, and plainly not a balance.
+    expect(html).toContain("This is the invoice&#x27;s total. Payments and credit notes on it aren&#x27;t taken off here.");
   });
   it("before the final invoice, a job invoiced net only adds no VAT, even if the account still carries it (review P2)", () => {
     const summary = deductionSummary(totals, { stageInvoices: [{ ...deposit, taxPence: "0", totalPence: "89400" }] })!;

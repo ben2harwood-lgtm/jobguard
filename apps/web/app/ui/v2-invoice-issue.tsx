@@ -55,6 +55,10 @@ export function startingAnswers(last: LastAnswers | null | undefined, registered
   const { customer, property, energySavingInstall, retentionHeld, adaptationOrMobilityWork } = last;
   return { draft: { customer, property, energySavingInstall, retentionHeld }, adaptation: adaptationOrMobilityWork ?? null };
 }
+/** What carried answers are tied to: the job, the invoice being issued, and the firm's VAT mode (Codex Z10 P1). */
+export function prefillBinding(jobId: string, target: string, registered: boolean | undefined) {
+  return `${jobId}|${target}|${registered === undefined ? "unanswered" : registered ? "registered" : "not_registered"}`;
+}
 /** The line above prefilled answers: which invoice they came from, and that each can still be changed. */
 export function startingNote(last: LastAnswers) {
   return `These answers are from ${last.invoiceNumber ? `invoice ${last.invoiceNumber}` : "this job's last invoice"}. Change any that's different for this invoice.`;
@@ -147,10 +151,13 @@ function V2InvoiceIssuePanel({ jobId, locked = null, blocked = false, onV2, stag
   const extraRef = useRef(extra); extraRef.current = extra;
   const extraKey = extra ? `${extra.id}/${extra.sourceHash}` : "";
   const [state, setState] = useState<{ registration: Registration; run: Run; issued: Issued; pilot: boolean } | "loading" | "not_v2" | "not_owner" | "failed">("loading");
-  // G1 walk fault 9: set once per panel, from the job's last issued invoice, and only while nothing has been answered.
+  // G1 walk fault 9: answers carried from the job's last issued invoice, only while nothing has been answered. Codex Z10
+  // P1: bound to the job, the invoice being issued and the VAT mode. When any of them changes (such as "I'm
+  // VAT-registered now"), carried answers and the line naming their invoice are cleared, and the questions start again.
   const [startedFrom, setStartedFrom] = useState<LastAnswers | null>(null);
-  const prefilled = useRef(false);
+  const prefilled = useRef<string | null>(null), inherited = useRef<string | null>(null);
   const [draft, setDraft] = useState<DraftAnswers>(UNANSWERED);
+  const draftRef = useRef(draft); draftRef.current = draft;
   const [vatText, setVatText] = useState(""), [prefix, setPrefix] = useState(""), [next, setNext] = useState("1");
   const [message, setMessage] = useState(""), [busy, setBusy] = useState(false), [addNumber, setAddNumber] = useState(false);
   const [adaptation, setAdaptation] = useState<boolean | null>(null);
@@ -178,10 +185,19 @@ function V2InvoiceIssuePanel({ jobId, locked = null, blocked = false, onV2, stag
       if (!registration.ok || !run.ok) { setState("failed"); return; }
       const registered = await registration.json() as { registration?: Registration; pilot?: boolean; lastAnswers?: LastAnswers };
       const prefill = () => {
-        const start = startingAnswers(registered.lastAnswers, registered.registration?.registered);
-        if (!start || prefilled.current) return;
-        prefilled.current = true;
-        setDraft(current => answeredNothing(current) ? start.draft : current);
+        const mode = registered.registration?.registered;
+        const binding = prefillBinding(jobId, stageKey ? `stage:${stageKey}` : extraKey ? `extra:${extraKey}` : "final", mode);
+        if (prefilled.current === binding) return;
+        prefilled.current = binding;
+        if (inherited.current !== null && inherited.current !== binding) {
+          inherited.current = null; draftRef.current = UNANSWERED;
+          setDraft(UNANSWERED); setAdaptation(null); setStartedFrom(null);
+        }
+        const start = startingAnswers(registered.lastAnswers, mode);
+        // Review LATER: the line naming the invoice shows only when its answers were the ones filled in.
+        if (!start || !answeredNothing(draftRef.current)) return;
+        inherited.current = binding; draftRef.current = start.draft;
+        setDraft(start.draft);
         setAdaptation(current => current === null ? start.adaptation : current);
         setStartedFrom(registered.lastAnswers!);
       };

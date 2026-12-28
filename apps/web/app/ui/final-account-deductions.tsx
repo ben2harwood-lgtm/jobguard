@@ -42,17 +42,44 @@ export function deductionSummary(totals: { netPence: number; taxPence: number },
 
 const pounds = (pence: number) => `${pence < 0 ? "−" : ""}£${(Math.abs(pence) / 100).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+const digits = /^-?\d{1,15}$/u;
+const pence = (value: unknown) => typeof value === "string" && digits.test(value);
+const row = (value: unknown) => typeof value === "object" && value !== null && typeof (value as Deduction).number === "string"
+  && pence((value as Stage).netPence) && pence((value as Stage).taxPence);
+
+/**
+ * Codex Z10 P2: the stage-invoices answer, checked before it is used. Anything unexpected is refused (null) rather than
+ * rendered: a missing list or a money figure that isn't whole pence. A final invoice must carry its own due figures.
+ */
+export function parseStageRead(value: unknown): StageRead | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { stageInvoices, finalInvoice } = value as { stageInvoices?: unknown; finalInvoice?: unknown };
+  if (!Array.isArray(stageInvoices) || !stageInvoices.every(row)) return null;
+  if (finalInvoice === undefined || finalInvoice === null) return { stageInvoices: stageInvoices as Stage[], finalInvoice: null };
+  const final = finalInvoice as NonNullable<Final>;
+  if (typeof final !== "object" || typeof final.number !== "string" || !Array.isArray(final.less) || !final.less.every(row)
+    || !pence(final.netDuePence) || !pence(final.taxDuePence) || !pence(final.totalDuePence)) return null;
+  return { stageInvoices: stageInvoices as Stage[], finalInvoice: final };
+}
+
+type Loaded = { kind: "read"; read: StageRead } | { kind: "none" } | { kind: "failed" };
+
 export function FinalAccountDeductions({ jobId, netPence, taxPence }: { jobId: string; netPence: number; taxPence: number }) {
-  const [read, setRead] = useState<StageRead | null>(null);
+  const [loaded, setLoaded] = useState<Loaded>({ kind: "none" });
   const reads = useRef(0);
   const load = useCallback(async () => {
-    const mine = ++reads.current;
+    const mine = ++reads.current, latest = () => mine === reads.current;
     try {
       const response = await jobPageFetch(`/api/jobs/${encodeURIComponent(jobId)}/stage-invoices`, { cache: "no-store" });
-      if (mine !== reads.current) return;
-      // Off V2 (404), or not the owner: nothing to take off, so nothing is shown.
-      setRead(response.ok ? await response.json() as StageRead : null);
-    } catch { if (mine === reads.current) setRead(null); }
+      if (!latest()) return;
+      // Off V2 (404), or not the owner (401/403): nothing to take off, so nothing is shown. Any other failure says so
+      // (Codex Z10 P2), so the account's whole total is never left looking like what is due.
+      if (response.status === 404 || response.status === 401 || response.status === 403) { setLoaded({ kind: "none" }); return; }
+      const read = response.ok ? parseStageRead(await response.json().catch(() => null)) : null;
+      // Codex Z10 P2: checked again after the body is read, so an older answer never replaces a newer one.
+      if (!latest()) return;
+      setLoaded(read ? { kind: "read", read } : { kind: "failed" });
+    } catch { if (latest()) setLoaded({ kind: "failed" }); }
   }, [jobId]);
   useEffect(() => {
     void load();
@@ -60,7 +87,10 @@ export function FinalAccountDeductions({ jobId, netPence, taxPence }: { jobId: s
     window.addEventListener(INVOICE_CHANGED_EVENT, changed);
     return () => window.removeEventListener(INVOICE_CHANGED_EVENT, changed);
   }, [load, jobId]);
-  const summary = read ? deductionSummary({ netPence, taxPence }, read) : null;
+  if (loaded.kind === "failed") return <div role="alert" data-testid="final-account-deductions-failed">
+    <p>What&apos;s already been invoiced on this job couldn&apos;t load, so this total doesn&apos;t take off any deposit or stage invoice yet.</p>
+    <button className="btn" style={{ minHeight: 44, minWidth: 44 }} type="button" onClick={() => void load()}>Try again</button></div>;
+  const summary = loaded.kind === "read" ? deductionSummary({ netPence, taxPence }, loaded.read) : null;
   // VAT words only when an invoice on the job carries VAT, or nothing is invoiced net only (review P2).
   return summary ? <DeductionsView summary={summary} vat={summary.less.some(row => row.taxPence !== 0) || (summary.leftTaxPence !== 0 && taxPence !== 0)}/> : null;
 }
@@ -75,5 +105,7 @@ export function DeductionsView({ summary, vat }: { summary: DeductionSummary; va
     {/* Review P2: the invoice's total after deductions, not what is still owed (payments and credit notes are in Money). */}
     <p>{summary.finalNumber ? `Final invoice ${summary.finalNumber} total, after these` : "Left to invoice"}: <strong data-testid="final-account-left">{pounds(summary.leftTotalPence)}</strong>
       {vat ? ` (${pounds(summary.leftNetPence)} + VAT ${pounds(summary.leftTaxPence)})` : ""}</p>
+    {/* Codex Z10 P1: the issued invoice's saved total, not a balance; say where payments and credit notes are. */}
+    {summary.finalNumber && <p data-testid="final-account-paid-note">This is the invoice&apos;s total. Payments and credit notes on it aren&apos;t taken off here.</p>}
   </section>;
 }

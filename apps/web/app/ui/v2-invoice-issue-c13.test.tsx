@@ -1,7 +1,7 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { STAGE_CREDIT_NOT_YET, UNANSWERED, V2InvoiceIssue, V2_ISSUED_NUMBER_PENDING, answered } from "./v2-invoice-issue";
+import { STAGE_CREDIT_NOT_YET, UNANSWERED, V2InvoiceIssue, V2_ISSUED_NUMBER_PENDING, answered, prefillBinding } from "./v2-invoice-issue";
 
 // C13: the V2 issue panel's VAT answers start unanswered, and "issued" comes from the saved invoice history.
 vi.mock("@jobguard/api/customer-invoice-contracts", () => import("../../../api/src/customer-invoice.contracts.js"));
@@ -306,6 +306,27 @@ describe("G1 fault 9: the next invoice on a job starts from the last issued invo
     vi.stubGlobal("fetch", server({ invoices: [] }, undefined, { registration: notRegistered, lastAnswers: { ...last, registered: false } } as never));
     render(); await tick();
     expect(selects(render()).map(node => node.props.value)).toEqual(["private", "existing_home", "no", "no"]);
+  });
+  it("clears carried answers when the VAT mode changes in the open panel, and doesn't name the old invoice (Codex Z10 P1)", async () => {
+    const firm = { registration: { revision: 1, registered: false, vatNumber: null } as unknown, lastAnswers: { ...last, registered: false } };
+    vi.stubGlobal("fetch", server({ invoices: [] }, undefined, firm as never));
+    render(); await tick();
+    expect(selects(render()).map(node => node.props.value)).toEqual(["private", "existing_home", "no", "no"]);
+    // "I'm VAT-registered now": the registration is saved and the panel reads again in the same mount.
+    firm.registration = { revision: 2, registered: true, vatNumber: "GB123456789" };
+    (globalThis.window as EventTarget).dispatchEvent(Object.assign(new Event("invoice-changed"), { detail: { jobId } }));
+    await tick();
+    const tree = render();
+    expect(selects(tree).map(node => node.props.value)).toEqual(["", "", "", ""]);
+    const html = renderToStaticMarkup(tree as React.ReactElement);
+    expect(html).not.toContain("FA-1001");
+    expect(html).toContain("Nothing is chosen for you.");
+    expect(issueButton(tree)!.props.disabled).toBe(true);
+  });
+  it("ties carried answers to the job, the invoice being issued and the VAT mode", () => {
+    const keys = [prefillBinding(jobId, "final", true), prefillBinding(jobId, "final", false), prefillBinding(jobId, "final", undefined),
+      prefillBinding(jobId, "stage:r/0/1", true), prefillBinding(jobId, "extra:x/h", true), prefillBinding("other-job", "final", true)];
+    expect(new Set(keys).size).toBe(keys.length);
   });
   it("fills in nothing when the last invoice was in the other VAT mode, or there is none", async () => {
     for (const firm of [{ registration, lastAnswers: { ...last, registered: false } }, { registration }]) {

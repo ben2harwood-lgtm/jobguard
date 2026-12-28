@@ -20875,10 +20875,28 @@ test("WALK-FIXES fault 9: the next invoice starts from the last issued invoice's
   [row.tenant_id, row.firm_key, draftJob, randomUUID(), row.registration_revision, row.vat_number,
     JSON.stringify({ ...row.answers, energySavingInstall: true }), "e".repeat(64), row.actor_membership_id]);
   assert.deepEqual(await app.vatRegistration.lastIssuedAnswers(draftJob), { ...given, adaptationOrMobilityWork: false, invoiceNumber: deposit.number }, "the refused try is skipped");
-  // The final invoice issued with other answers becomes the last one (main's receipt marks it issued); it has no stage number.
+  // Codex Z10 P2: a checklist whose command id matches some other succeeded receipt in the firm (not a final invoice issue)
+  // is not an issued invoice either.
+  const { rows: [unrelated] } = await admin.query(`SELECT r.command_id FROM app.command_receipt r WHERE r.tenant_id = $1
+    AND r.status = 'succeeded' AND r.command_type <> 'IssueLockBoundInvoice'
+    AND NOT EXISTS (SELECT 1 FROM app.v2_invoice_vat_checklist c WHERE (c.tenant_id, c.issue_command_id) = (r.tenant_id, r.command_id)) LIMIT 1`,
+  [row.tenant_id]);
+  assert.ok(unrelated, "the firm has another succeeded command receipt to test against");
+  await admin.query(`INSERT INTO app.v2_invoice_vat_checklist (tenant_id, firm_key, job_id, issue_command_id, registration_revision,
+    vat_number, answers, issue_digest, actor_membership_id, recorded_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, clock_timestamp() + interval '2 minutes')`,
+  [row.tenant_id, row.firm_key, draftJob, unrelated.command_id, row.registration_revision, row.vat_number,
+    JSON.stringify({ ...row.answers, retentionHeld: true }), "f".repeat(64), row.actor_membership_id]);
+  assert.deepEqual(await app.vatRegistration.lastIssuedAnswers(draftJob), { ...given, adaptationOrMobilityWork: false, invoiceNumber: deposit.number }, "an unrelated receipt is skipped");
+  // The final invoice issued with other answers becomes the last one (main's receipt and the invoice it made), with its number.
   for (const draft of drafts.slice(1)) await app.stageInvoices.command(draftJob, q149Issue(draft));
   await q133Issue(app, draftJob, q152Final(account), q133Yes());
-  assert.deepEqual(await app.vatRegistration.lastIssuedAnswers(draftJob), { ...given, invoiceNumber: null });
+  const { rows: [final] } = await admin.query(`SELECT invoice_number FROM app.customer_invoice WHERE job_id = $1`, [draftJob]);
+  assert.deepEqual(await app.vatRegistration.lastIssuedAnswers(draftJob), { ...given, invoiceNumber: final.invoice_number });
+  // Codex Z10 P2: latest by issue, not by when the checklist was recorded. The deposit's checklist dated after every other
+  // still loses to the final invoice, issued later.
+  await admin.query(`UPDATE app.v2_invoice_vat_checklist SET recorded_at = clock_timestamp() + interval '1 hour'
+    WHERE (tenant_id, issue_command_id) = ($1, $2)`, [row.tenant_id, row.issue_command_id]);
+  assert.deepEqual(await app.vatRegistration.lastIssuedAnswers(draftJob), { ...given, invoiceNumber: final.invoice_number }, "issue order, not checklist order");
   // Firm B can't reach firm A's job, so it reads no answers.
   const other = await signIn("second-builder");
   const theirs = createWorkspaceApplication({ pool: runtime, sessionId: other.sessionId });
