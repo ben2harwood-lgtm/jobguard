@@ -29,7 +29,9 @@ export class CustomerSigninApplication {
   }
   async run(action: CustomerAction, raw: unknown, request: IdentityHttpRequest): Promise<{ body: unknown; cookie?: string; clearCookie?: true }> {
     try {
-      if (this.environment !== "synthetic_demo" || request.headers.origin !== this.identity.allowedOrigin || request.headers["x-tenant-id"]) throw new CustomerRefused();
+      // CW-47: in the V2 pilot a real customer opens the link a builder sent; issuing and withdrawing stay with the builder's own pilot routes.
+      const pilotCustomer = this.environment === "pilot_no_charge" && process.env.JOBGUARD_LOCAL_V2 === "1" && (action === "signin" || action === "read" || action === "signout");
+      if ((this.environment !== "synthetic_demo" && !pilotCustomer) || request.headers.origin !== this.identity.allowedOrigin || request.headers["x-tenant-id"]) throw new CustomerRefused();
       if (action === "issue" || action === "revoke") {
         if (customerToken(request) !== undefined) throw new CustomerRefused();
         const input = action === "issue" ? issue.parse(raw) : revoke.parse(raw);
