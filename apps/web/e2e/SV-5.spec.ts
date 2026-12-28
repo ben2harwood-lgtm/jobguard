@@ -414,7 +414,7 @@ test("J: three fictional sources produce one coalesced catch, one recovery and o
  await row.getByRole("button",{name:"Change price",exact:true}).click();
  await row.getByLabel("New price Outside tap",{exact:true}).fill("800.00");
  await row.getByRole("button",{name:"Save new proposed revision",exact:true}).click();
- await expect(row.getByRole("button",{name:"Approve exact revision",exact:true})).toBeVisible();
+ await expect(row.getByRole("button",{name:"Approve this price",exact:true})).toBeVisible();
  const catches=(await read("variations")).variations;
  expect(catches).toHaveLength(1);
  await approveJ3Catches(page,browser,jobId,catches);

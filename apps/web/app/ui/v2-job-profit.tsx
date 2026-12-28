@@ -38,7 +38,7 @@ export function V2JobProfit({ jobId }: { jobId: string }) {
   }, [jobId]);
   if (!state || state.jobId !== jobId || (!state.profit && !state.failed)) return null;
   return <section aria-label="Job profit so far" className="detail-block" aria-live="polite">
-    <h2>Job profit so far</h2>
+    <h2 id="job-profit">Job profit so far</h2>
     {state.profit ? <><p>{state.profit.summary}</p><p>{state.profit.notice}</p></>
       : <p>Job profit could not load. Refresh to try again.</p>}
   </section>;

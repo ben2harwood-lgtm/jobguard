@@ -329,6 +329,13 @@ describe("continuous spoken quotes", () => {
     expect(result.lines[0]!.unitPricePence.value).toBeNull();
     expect(result.questions.map(q => q.question.value)).toContain(`Confirm price: ${text}`);
   });
+  it("SQ-18: leaves nested scale words open and asks: fit the worktop for two thousand and forty five hundred pounds", () => {
+    const text = "fit the worktop for two thousand and forty five hundred pounds";
+    const result = citations(text);
+    expect(result.lines.map(line => line.unitPricePence.value)).not.toContain(650000);
+    expect(result.lines[0]!.unitPricePence.value).toBeNull();
+    expect(result.questions.map(q => q.question.value)).toContain(`Confirm price: ${text}`);
+  });
   it("keeps a line price said with VAT words unchanged and asks about VAT", () => {
     const text = "supply and fit one door for two hundred pounds plus VAT";
     const result = citations(text);
@@ -341,7 +348,10 @@ describe("continuous spoken quotes", () => {
   });
 });
 it.each([["two hundred pounds", 200], ["sixty quid", 60], ["a thousand pounds", 1000], ["one thousand two hundred and fifty pounds", 1250],
-  ["twenty five pounds", 25], ["two two pounds", null], ["hundred pounds", null], ["fifteen hundred pounds", 1500], ["two hundred three hundred pounds", null]])("reads spoken pounds: %s", (words, value) => {
+  ["twenty five pounds", 25], ["two two pounds", null], ["hundred pounds", null], ["fifteen hundred pounds", 1500], ["two hundred three hundred pounds", null],
+  // SQ-18: scale words never nest; after "thousand" only 1-999 follows.
+  ["two thousand and forty five hundred pounds", null], ["one thousand twelve hundred pounds", null], ["two thousand and nine hundred pounds", 2900],
+  ["forty five hundred pounds", 4500]])("reads spoken pounds: %s", (words, value) => {
   expect(spokenPounds(words)).toBe(value);
 });
 

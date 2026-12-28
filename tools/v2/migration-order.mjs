@@ -1,6 +1,7 @@
 // Merge-speed fix 1 (Ben, 13 Dec 2026): V2 migration numbers that never need renumbering.
 //
-// V2 migrations never ran in number order: the checked bootstrap (tools/v2/bootstrap.mjs) runs its own explicit list
+// V2 migrations never ran in number order: the checked bootstrap's schema step (tools/v2/schema.mjs, shared by the
+// rehearsal and pilot bootstraps since P1c; it was in tools/v2/bootstrap.mjs) runs its own explicit list
 // on every start, and in the shared runner (packages/db/src/migrate.ts) each V2 file is a no-op outside the V2
 // rehearsal database. So a V2 number only has to be unique; it never had to be above the base's highest. Requiring
 // that made every landing push every other migration PR to renumber, catch up, and rerun the 2-3 hour seed.
@@ -166,7 +167,7 @@ export function v2MigrationOrderProblems(migrations, listed = LISTED_V2_MIGRATIO
 export function lateV2Migrations({
   packagesDir = new URL("../../packages/db/migrations/", import.meta.url),
   toolsDir = new URL("./migrations/", import.meta.url),
-  bootstrapSource = readFileSync(new URL("./bootstrap.mjs", import.meta.url), "utf8"),
+  bootstrapSource = readFileSync(new URL("./schema.mjs", import.meta.url), "utf8"),
 } = {}) {
   const listed = listedInBootstrap(bootstrapSource);
   if (JSON.stringify(listed) !== JSON.stringify(LISTED_V2_MIGRATIONS)) {

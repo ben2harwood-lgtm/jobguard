@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-qe02-pdf-long-words": {
+      "branches": [
+        "claude/h1-qe02-pdf-long-words-1797600200"
+      ],
+      "note": "H1 pre-pilot QE-02 (no migration): a new quote is marked pdfLayout 3, and its PDF cuts a word wider than the page (84 characters) into page-wide pieces in line descriptions, room names and exclusions. Layout 2 and unmarked snapshots keep their approved bytes; the seed check of the frozen layout moves to 3.",
+      "allow": [
+        "packages/core/src/quote-document.ts",
+        "packages/core/src/quote-document-sections.test.ts",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

@@ -1,6 +1,7 @@
+import { v2FeatureMode } from "@jobguard/core";
 import type { Pool } from "pg";
 import { PracticeAccessError, RamsRepository, RamsError, WorkPlanRepository, ramsCommandV1,
-  JobRepository, JobPartiesRepository, ramsWarning, ramsReadyToSign, ramsPlanHash } from "@jobguard/db";
+  JobRepository, JobPartiesRepository, ramsWarning, ramsRecordMode, ramsReadyToSign, ramsPlanHash } from "@jobguard/db";
 import { PracticeAccess } from "../practice-access.js";
 
 export class RamsApplication {
@@ -13,7 +14,7 @@ export class RamsApplication {
     this.drafts = new RamsRepository(pool);
   }
   private async authorize(jobId: string) {
-    if (process.env.JOBGUARD_LOCAL_V2 !== "1" || process.env.JOBGUARD_ENV !== "synthetic_demo") {
+    if (process.env.JOBGUARD_LOCAL_V2 !== "1" || v2FeatureMode(process.env) === null) {
       throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
     }
     return this.access.job(jobId);
@@ -35,7 +36,7 @@ export class RamsApplication {
     const planHash = ramsPlanHash(plan);
     const current = !!latest && latest.quoteRevisionId === plan.quoteRevisionId && latest.planVersion === plan.version &&
       (latest.planHash === undefined || latest.planHash === planHash);
-    return { canSign: current && latest.status === "draft" && ramsReadyToSign(latest.sections), version: "rams-screen.v1" as const, environment: "synthetic_demo" as const, warning: ramsWarning,
+    return { canSign: current && latest.status === "draft" && ramsReadyToSign(latest.sections), version: "rams-screen.v1" as const, environment: ramsRecordMode(), warning: ramsWarning,
       job,
       plan: { quoteRevisionId: plan.quoteRevisionId, planVersion: plan.version, planHash }, drafts };
   }

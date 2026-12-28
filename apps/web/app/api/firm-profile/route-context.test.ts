@@ -2,8 +2,9 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { verifiedTenantContextFromMembership, type AuthenticatedMembership } from "@jobguard/db";
 const state = vi.hoisted(() => ({ identityToken: undefined as string | undefined, session: vi.fn(), context: vi.fn(), query: vi.fn(), connect: vi.fn(), release: vi.fn() }));
-vi.mock("@jobguard/api/identity", () => ({ AuthError: class extends Error {}, identityStatus: () => ({ code: "UNAUTHENTICATED", status: 401 }) }));
+vi.mock("@jobguard/api/identity", () => ({ AuthError: class extends Error {}, identityStatus: () => ({ code: "UNAUTHENTICATED", status: 401 }), isLinkedPracticeSession: async () => false }));
 vi.mock("server-only", () => ({}));
+vi.mock("../../lib/linked-practice-entry", () => ({ authenticateLinkedPractice: vi.fn() }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: (name: string) => name === "jobguard_session" ? (state.identityToken ? { value: state.identityToken } : undefined) : { value: "a0000000-0000-4000-8000-000000000001" } }) }));
 vi.mock("../../lib/identity-server", () => ({ identityApplication: () => ({ session: state.session, context: state.context, allowedOrigin: "http://localhost:3000" }) }));
 vi.mock("../../lib/synthetic-server", () => ({ syntheticPool: () => ({ query: state.query, connect: state.connect }), practiceFailure: () => null }));

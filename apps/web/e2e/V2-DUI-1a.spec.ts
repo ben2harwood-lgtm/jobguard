@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { CaptureWorkspaceResponse } from "@jobguard/api/capture-contracts";
 import { openNewJob } from "./helpers/spoken-quote-journey";
 import { expectDesigned, expectNoSideScroll, expectResponsiveGrid, expectTallButtons } from "./helpers/designed-v2";
+import { openLineMore } from "./helpers/line-more";
 
 // V2-SQ-I-1 / V2-DUI-1a (ported from #918's DUI-1a): on V2, an empty draft says what to add, then a typed job reaches
 // pricing through the designed review and customer-and-site card. Runs in the desktop (1280) and mobile-360 projects.
@@ -52,6 +53,7 @@ test("V2-DUI-1a: empty draft message, then the designed review and customer-and-
   await expectTallButtons(review);
   await expectNoSideScroll(page);
   // The Move to… sheet opened from the first row shows in the viewport, above the phone navigation, not after every room.
+  await openLineMore(page, "Protect room");
   await review.getByRole("button", { name: "Move Protect room", exact: true }).click();
   const moveSheet = page.getByRole("dialog", { name: "Move Protect room", exact: true });
   await expect(moveSheet).toBeInViewport({ ratio: 1 });
@@ -73,6 +75,7 @@ test("V2-DUI-1a: empty draft message, then the designed review and customer-and-
   for (const item of ["Protect room", "Prepare walls", "Paint walls", "Finish trim", "Clean site"]) {
     await review.getByRole("button", { name: `Accept ${item}`, exact: true }).click();
   }
+  await openLineMore(page, "Replace shelves");
   await review.getByRole("button", { name: "Dismiss Replace shelves", exact: true }).click();
   await review.getByLabel("Dismissal reason Replace shelves").fill("Outside this fictional job");
   await review.getByLabel(/Answer Confirm disposal/u).fill("Builder removes fictional waste");
@@ -84,6 +87,6 @@ test("V2-DUI-1a: empty draft message, then the designed review and customer-and-
   const pricing = page.locator(".designed-quote");
   await expect(pricing).toHaveAttribute("data-quote-ready", "true");
   await expect(pricing).toHaveAttribute("data-job-id", jobId);
-  await expect(pricing.getByTestId("quote-net")).toHaveText("GBP 900.00");
+  await expect(pricing.getByTestId("quote-net")).toHaveText("£900.00");
   await expectNoSideScroll(page);
 });

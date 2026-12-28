@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-pb02-prices-session-check": {
+      "branches": [
+        "claude/h1-pb02-prices-session-check-1797700100"
+      ],
+      "note": "H1 pre-pilot PB-02 / AG-9 (no migration, #1151 desktop P2s 2 and 3): the Your prices session check (?purpose=session) is authorised like the list but answers with the session alone, so slow phones meet its 4 s limit; the list read, save and import get a 20 s client limit and a timed-out save is treated as unconfirmed.",
+      "allow": [
+        "apps/api/src/workspace/price-book.application.ts",
+        "apps/web/app/api/v2-backend/price-book/route.ts",
+        "apps/web/app/api/v2-backend/price-book/route.test.ts",
+        "apps/web/app/(designed)/prices/prices-screen.tsx",
+        "apps/web/app/(designed)/prices/prices-session.test.ts"
+      ]
+    }
+  }
+}

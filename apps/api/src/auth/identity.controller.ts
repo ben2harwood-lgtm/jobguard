@@ -2,6 +2,7 @@ import { Body, Controller, Get, Post, Req, Res, HttpException, Inject } from "@n
 import { ApiBody, ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
 import { IdentityApplication } from "./identity.application.js";
 
+import { trustedClientAddress } from "./client-address.js";
 import { IDENTITY_APPLICATION, identityStatus, cookieToken, identityCookieOptions, type IdentityHttpRequest } from "./identity-http.js";
 @ApiTags("identity") @Controller("auth")
 export class IdentityController {
@@ -12,7 +13,7 @@ export class IdentityController {
   @Post("request") @ApiOperation({summary:"Request an entered identity code; fixture transport only until D04"})
   @ApiBody({schema:{type:"object",required:["version","email","purpose"],properties:{version:{type:"string",enum:["identity-request.v1"]},email:{type:"string",format:"email"},purpose:{type:"string",enum:["signup","signin","invitation"]},invitationId:{type:"string",format:"uuid"}},additionalProperties:false}})
   @ApiResponse({status:201,description:"Non-enumerating acknowledgement; synthetic code shown only for .invalid fixtures"})
-  request(@Body() body:unknown,@Req() request:IdentityHttpRequest) {return this.run(()=>this.application().request(body,request.socket?.remoteAddress??request.ip??"unknown",request.headers.origin));}
+  request(@Body() body:unknown,@Req() request:IdentityHttpRequest) {return this.run(()=>this.application().request(body,trustedClientAddress(process.env,request.headers["cf-connecting-ip"])??request.socket?.remoteAddress??request.ip??"unknown",request.headers.origin));}
   @Post("verify") @ApiOperation({summary:"Consume an entered code atomically and set a secure session cookie"})
   @ApiBody({schema:{type:"object",required:["version","email","purpose","code"],properties:{version:{type:"string",enum:["identity-verify.v1"]},email:{type:"string",format:"email"},purpose:{type:"string",enum:["signup","signin","invitation"]},code:{type:"string",pattern:"^[0-9]{8}$"},invitationId:{type:"string",format:"uuid"}},additionalProperties:false}})
   @ApiResponse({status:201,description:"Opaque HttpOnly Secure SameSite=strict cookie; no token in JSON"})

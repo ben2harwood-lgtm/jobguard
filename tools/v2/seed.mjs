@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { checkLocalTargets, storageData, verifyDatabaseTarget } from "./local-targets.mjs";
 import { validateSettings } from "./settings.mjs";
-import { refusePilotSeed } from "./pilot-bootstrap.mjs";
+import { PILOT_ENV, refusePilotSeed } from "./pilot-bootstrap.mjs";
 
 const captureId = "e2020000-0000-4000-8000-000000000001";
 const owner = { email: "builder@jobguard-v2.invalid", name: "Fictional Bramble Button Builders" };
@@ -138,7 +138,7 @@ async function buildQuote(workspace, sessionId, saved, taxPolicy) {
 }
 
 export async function seedV2(client, expectedSystemId) {
-  if (process.env.JOBGUARD_ENV === "pilot") await refusePilotSeed(client);
+  if (process.env.JOBGUARD_ENV === PILOT_ENV) await refusePilotSeed(client);
   if (process.env.JOBGUARD_LOCAL_V2 !== "1") throw new Error("V2 seed requires JOBGUARD_LOCAL_V2=1");
   const { NODE_OPTIONS, ...env } = process.env;
   const { settings, backend } = validateSettings(env);

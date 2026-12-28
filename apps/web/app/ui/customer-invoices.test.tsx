@@ -90,7 +90,7 @@ it.each([...cases, ["STALE_FINAL_ACCOUNT_AUTHORIZATION", "The final account chan
 it("blocked proof explains exactly how to rebuild and keeps invoice issue disabled", () => {
  vi.stubGlobal("React", React);
  const markup = renderToStaticMarkup(render({ code: null, kind: "final" }, true));
- expect(markup).toContain("Rebuild from approved sources");
+ expect(markup).toContain("Update with approved extras");
  expect(children(render({ code: null, kind: "final" }, true)).filter(node => node.type === "button").every(node => node.props.disabled)).toBe(true);
 });
 

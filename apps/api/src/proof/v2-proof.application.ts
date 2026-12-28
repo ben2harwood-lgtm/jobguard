@@ -95,6 +95,11 @@ export class V2ProofApplication {
     const answered: { response?: unknown; recorded?: true } = {};
     const completing = async (db: TenantTransaction) => {
       await this.bound(db, editor);
+      // H1 PR-05 (AUTH-1 desktop Codex P2): a press that overlapped this one may have completed the same command while
+      // this transaction waited for the job's proof lock (beginUpload replays its upload and runs this again). Its answer
+      // is then the answer, and its audit event is the only one.
+      const earlier = await this.answered(db, spec);
+      if (earlier) { answered.response = earlier.response; answered.recorded = true; return; }
       await this.audit(db, editor, spec);
       answered.response = await this.records.recordIn(db, DEMO_TENANT_ID, { ...spec, response: await this.project(db, jobId) });
       answered.recorded = true;
@@ -132,13 +137,18 @@ export class V2ProofApplication {
     return withTenant(this.pool, context, async db => {
       await this.bound(db, editor);
       await requireActiveActor(db, context.tenantId, DEMO_MEMBERSHIP_ID);
-      const row = (await db.$client.query<{ job_id: string; action: string; request_hash: string; response: unknown }>(
-        "SELECT job_id,action,request_hash,response FROM app.proof_application_response WHERE tenant_id=$1 AND command_id=$2",
-        [context.tenantId, spec.commandId])).rows[0];
-      if (!row) return null;
-      if (row.job_id !== spec.jobId || row.action !== spec.action || row.request_hash.trim() !== spec.requestHash) throw new WatchdogError("IDEMPOTENCY_CONFLICT");
-      return { response: row.response };
+      return this.answered(db, spec);
     });
+  }
+
+  /** The answer already recorded for this command, read inside the transaction that would complete it. */
+  private async answered(db: TenantTransaction, spec: Spec) {
+    const row = (await db.$client.query<{ job_id: string; action: string; request_hash: string; response: unknown }>(
+      "SELECT job_id,action,request_hash,response FROM app.proof_application_response WHERE tenant_id=$1 AND command_id=$2",
+      [DEMO_TENANT_ID, spec.commandId])).rows[0];
+    if (!row) return null;
+    if (row.job_id !== spec.jobId || row.action !== spec.action || row.request_hash.trim() !== spec.requestHash) throw new WatchdogError("IDEMPOTENCY_CONFLICT");
+    return { response: row.response };
   }
 
   private audit(db: TenantTransaction, editor: string, spec: Spec) {
@@ -194,12 +204,15 @@ export class V2ProofApplication {
     if (!scope) throw new ProofApplicationError("NOT_FOUND");
     // H1 PR-04/BL-05: an upload that was refused, or that ran past its expiry before its check finished, can never be
     // checked again, so the builder may attach a new image instead of being stuck behind it.
-    const upload = (await db.$client.query<{ id: string; state: string; object_version_id: string; evidence_id: string | null; expected_sha256: string; replaceable: boolean }>(
+    const uploads = (await db.$client.query<{ id: string; state: string; object_version_id: string; evidence_id: string | null; expected_sha256: string; replaceable: boolean }>(
       `SELECT u.id,u.state,COALESCE(u.object_version_id,s.object_version_id) object_version_id,e.id evidence_id,u.expected_sha256,
          (u.state='rejected' OR (u.state IN ('pending','quarantined') AND u.expires_at<=clock_timestamp())) replaceable FROM app.evidence_upload u
        LEFT JOIN app.synthetic_evidence_original s ON(s.tenant_id,s.upload_id)=(u.tenant_id,u.id)
        LEFT JOIN app.evidence_object e ON(e.tenant_id,e.upload_id)=(u.tenant_id,u.id)
-       WHERE u.tenant_id=$1 AND u.job_id=$2 AND u.scope_item_id=$3 ORDER BY u.created_at DESC LIMIT 1`, [DEMO_TENANT_ID, jobId, scope.id])).rows[0];
+       WHERE u.tenant_id=$1 AND u.job_id=$2 AND u.scope_item_id=$3 ORDER BY u.created_at DESC`, [DEMO_TENANT_ID, jobId, scope.id])).rows;
+    // H1 PR-05: the newest file of the kind the stage needs, else the newest of any kind, so a newer wrong file never
+    // hides the one that can complete the stage.
+    const upload = uploads.find(row => originalType(row.expected_sha256) === requiredType) ?? uploads[0];
     const completion = (await db.$client.query<{ id: string; review: boolean }>(
       `SELECT s.id,EXISTS(SELECT 1 FROM app.stage_review_event r WHERE (r.tenant_id,r.stage_completion_id)=(s.tenant_id,s.id)) review
        FROM app.stage_completion s WHERE s.tenant_id=$1 AND s.job_id=$2 AND s.scope_item_id=$3 AND s.stage=$4

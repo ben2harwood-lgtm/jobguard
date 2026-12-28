@@ -50,3 +50,11 @@ it("keeps the token out of every error and hides database detail", async () => {
     expect(text).not.toContain(token);
   }
 });
+
+it.each([["not JSON", "{"], ["null", "null"], ["a list", "[]"]])("H1 OF-05: a body that is %s is a 400, not a 503", async (_name, body) => {
+  const response = await POST(new Request(`${origin}/api/v2/replies`, { method: "POST",
+    headers: { "content-type": "application/json", origin }, body }));
+  expect([response.status, await response.json()]).toEqual([400, { code: "REPLY_ANSWER_INVALID" }]);
+  expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+  expect(state.receive).not.toHaveBeenCalled();
+});

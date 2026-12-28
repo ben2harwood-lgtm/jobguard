@@ -128,7 +128,7 @@ it("own-job overview payments agree with saved invoice views", async () => {
  const view=await parties.view(principal,a.jobId);
  const imported=await parties.adopt(principal,a.jobId,{version:"job-parties-import.v1",commandId:randomUUID(),expectedBindingId:view.current!.bindingId});
  expect((await parties.list(principal)).jobs.map(j=>j.id)).toContain(imported.jobId);
- expect(await a.invoices.listForJobs([imported.jobId])).toEqual([{version:1,environment:"synthetic_demo",jobId:imported.jobId,invoices:[]}]);
+ expect(await a.invoices.listForJobs([imported.jobId])).toEqual([{version:1,environment:"synthetic_demo",jobId:imported.jobId,invoices:[],stageInvoices:[]}]);
  expect((await parties.list(principal)).jobs.map(j=>j.id)).not.toContain(b.jobId);
  const other=(await b.issue())[0]!;
  await b.invoices.recordReceipt(b.jobId,{version:"practice-customer-receipt.record.v1",commandId:randomUUID(),invoiceId:other.id,amountPence:other.totalPence,paidOn:"2026-11-13",method:"bank_transfer",reference:"Other fictional firm"});
@@ -173,7 +173,7 @@ it("own-job overview payments agree with saved invoice views", async () => {
  const ownGroupsAfter=await a.invoices.listForJobs(ownJobIds);
  expect(ownGroupsAfter).toEqual(ownGroupsBefore);
  expect(ownGroupsAfter.find(group=>group.jobId===a.jobId)!.invoices.find(invoice=>invoice.id===main.id)).toMatchObject({paidPence:0,balancePence:main.totalPence});
- expect(ownGroupsAfter.find(group=>group.jobId===imported.jobId)).toEqual({version:1,environment:"synthetic_demo",jobId:imported.jobId,invoices:[]});
+ expect(ownGroupsAfter.find(group=>group.jobId===imported.jobId)).toEqual({version:1,environment:"synthetic_demo",jobId:imported.jobId,invoices:[],stageInvoices:[]});
  // Reverse direction proves repository tenant isolation, not a practice-session journey.
  expect(await foreignInvoices.list(foreign.context,a.jobId)).toEqual([]);
  expect(await a.invoices.listForJobs([])).toEqual([]);

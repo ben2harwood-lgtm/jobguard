@@ -1,0 +1,38 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-stage-invoice-pdf": {
+      "branches": [
+        "claude/project-thread-trp08u-q149b2"
+      ],
+      "note": "RED money. Q149B V2-K5B-2: the V2 final invoice's PDF prints each issued stage invoice (number, net, VAT copied from its row) and the net, VAT and total now due, and lifts Q149's V2_FINAL_DEDUCTIONS_PDF_PENDING hold. Migration 2323. Main's PDF code and tables unchanged. Codex P1 (4e27b5fd): the invoice list, receipt screen, jobs payment label and job value owe only the amount now due (full total less the persisted deductions). Codex P1 at 27dc9f9e: job-level totals and payment labels add the job's stage invoices (jobs route, payment status, designed job card, practice next step, job value).",
+      "allow": [
+        "apps/api/src/customer-invoice.contracts.ts",
+        "apps/api/src/value/value.application.ts",
+        "apps/api/src/workspace/v2-close-out.application.ts",
+        "apps/web/app/lib/invoice-payment-state.test.ts",
+        "apps/web/app/lib/invoice-payment-state.ts",
+        "apps/web/app/ui/customer-invoices.tsx",
+        "packages/db/migration-notes/2323_v2_final_invoice_deductions_pdf.md",
+        "packages/db/migrations/2323_v2_final_invoice_deductions_pdf.sql",
+        "packages/db/src/practice-invoice-repository.ts",
+        "packages/db/test/migration-proofs/2323_v2_final_invoice_deductions_pdf.proof.json",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/test/close-out-routines.mjs",
+        "packages/db/src/guarded-practice-invoice-repository.ts",
+        "apps/api/src/customer-invoice.application.ts",
+        "apps/web/app/api/jobs/route.ts",
+        "apps/web/app/ui/customer-payment-status.tsx",
+        "apps/web/app/(designed)/designed-ui.tsx",
+        "apps/web/app/ui/practice-next-step.ts",
+        "apps/web/app/ui/practice-next-step.test.ts",
+        "apps/web/app/ui/practice-journey.tsx",
+        "apps/web/app/ui/practice-journey-anchors.test.tsx",
+        "packages/db/src/practice-invoice-repository.test.ts",
+        "packages/db/test/real-overview-paid-status.integration.test.ts",
+        "packages/db/test/audit-dbsrc-03.test.ts"
+      ]
+    }
+  }
+}

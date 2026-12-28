@@ -4,6 +4,8 @@ import { useState, type ReactNode } from "react";
 import { customerTypes, type CustomerListPreview, type CustomerListProblem, type CustomerType } from "@jobguard/core";
 import { Card, Note, Screen, Shell } from "../../designed-ui";
 import { PAGE_SESSION_HEADER } from "../../../lib/page-session-header";
+import { usePilotMode } from "../../../ui/pilot-mode";
+import { UndoBar, useUndo } from "../../../ui/undo";
 
 const tap = { minWidth: 44, minHeight: 44 } as const;
 const typeLabel: Record<CustomerType, string> = {
@@ -76,10 +78,18 @@ export function afterAdd(preview: ReadList, added: ReadonlySet<number>): ReadLis
  * firm in a second tab, before or after the read, is refused instead of adding this list to that firm.
  */
 export function CustomerImport({ pageSession }: { pageSession: string | undefined }) {
+  const pilot = usePilotMode();
   const [text, setText] = useState(""), [type, setType] = useState<CustomerType | "">("");
   const [read, setRead] = useState<{ preview: CustomerListPreview } | null>(null);
   const [fresh, setFresh] = useState<Set<number>>(new Set()), [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(""), [failed, setFailed] = useState(""), [ended, setEnded] = useState(false);
+  const undo = useUndo();
+  /** CW-35: clearing the rest of the list offers Undo, which puts back the same list, preview and message. */
+  const clearRest = () => {
+    const before = { read, text, message };
+    setRead(null); setText(""); setMessage("");
+    undo.offer({ message: "The rest of your list was cleared.", restore: () => { setRead(before.read); setText(before.text); setMessage(before.message); } });
+  };
   const refused = (code: string | undefined) => { setFailed(addProblemText(code)); if (endsPage(code)) { setEnded(true); setRead(null); setText(""); } };
   const edit = <T,>(set: (value: T) => void) => (value: T) => { set(value); setRead(null); setMessage(""); };
   const bound = { "content-type": "application/json", ...(pageSession ? { [PAGE_SESSION_HEADER]: pageSession } : {}) };
@@ -141,9 +151,10 @@ export function CustomerImport({ pageSession }: { pageSession: string | undefine
         {toAdd.length > 0 && <div className="form-actions"><button type="button" className="btn primary" style={tap} disabled={busy} onClick={add}>
           {busy ? "Adding…" : `Add ${toAdd.length} ${toAdd.length === 1 ? "customer" : "customers"}`}</button></div>}
         {message && <div className="form-actions"><button type="button" className="btn" style={tap} disabled={busy}
-          onClick={() => { setRead(null); setText(""); setMessage(""); }}>Clear the rest</button></div>}
+          onClick={clearRest}>Clear the rest</button></div>}
       </div>}
-      <Note>Practice only. Use made-up details: email addresses must end in .invalid. Your list itself is not kept.</Note>
+      <UndoBar undo={undo}/>
+      <Note>{pilot ? "Your customers are added to your firm only. Your list itself is not kept." : "Practice only. Use made-up details: email addresses must end in .invalid. Your list itself is not kept."}</Note>
     </div>
   </Card>;
 }

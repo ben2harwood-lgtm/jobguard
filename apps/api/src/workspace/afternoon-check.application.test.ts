@@ -34,7 +34,7 @@ describe("V2-E4 afternoon check application (fake repositories)", () => {
       { scopeItemId: tiling, lineKey: "t", product: "Fictional tile", setAsidePacks: "0", receivedPacks: "4",
         availablePacks: "4", requiredPacks: "6", shortPacks: "2" },
     ] } as never);
-    vi.spyOn(PlanClashRepository.prototype, "bookedElsewhere").mockResolvedValue([]);
+    vi.spyOn(PlanClashRepository.prototype, "bookedElsewhere").mockResolvedValue({ slots: [], uncheckedCrew: [] });
     vi.spyOn(QuoteRoomRepository.prototype, "roomsOf").mockResolvedValue(new Map());
     edits = vi.spyOn(WorkPlanRepository.prototype, "editTogether").mockResolvedValue([] as never);
   });
@@ -53,7 +53,7 @@ describe("V2-E4 afternoon check application (fake repositories)", () => {
     ]);
   });
   it("says clash for a task whose crew record is booked on another of the firm's jobs that day, and never which job", async () => {
-    const booked = vi.mocked(PlanClashRepository.prototype.bookedElsewhere).mockResolvedValue([`${crew}/2026-12-11`]);
+    const booked = vi.mocked(PlanClashRepository.prototype.bookedElsewhere).mockResolvedValue({ slots: [`${crew}/2026-12-11`], uncheckedCrew: [] });
     const view = await app().read(job, now);
     // The lookup is given the same plan revision the check assesses, so the two can't disagree.
     const plan = await vi.mocked(WorkPlanRepository.prototype.readCurrent).mock.results[0]!.value as { tasks: unknown[] };
@@ -61,6 +61,14 @@ describe("V2-E4 afternoon check application (fake repositories)", () => {
     expect(view.tasks.map(row => [row.taskKey, row.state, row.crewClash, row.reasons.includes("Crew booked on another job that day")]))
       .toEqual([["tile", "blocked", "clash", true], ["paint", "blocked", "clash", true]]);
     expect(view.tasks.every(row => row.swap === undefined)).toBe(true);
+  });
+  // H1 CL-08: another job's plan couldn't be read. The check still answers; only that crew's rows say unknown.
+  it("still answers when another job's plan couldn't be read, and says unknown only for the crew it books", async () => {
+    vi.mocked(PlanClashRepository.prototype.bookedElsewhere).mockResolvedValue({ slots: [], uncheckedCrew: [crew] });
+    const view = await app().read(job, now);
+    expect(view.tasks.map(row => [row.taskKey, row.crewClash])).toEqual([["tile", "unknown"], ["paint", "unknown"]]);
+    vi.mocked(PlanClashRepository.prototype.bookedElsewhere).mockResolvedValue({ slots: [], uncheckedCrew: ["someone-else"] });
+    expect((await app().read(job, now)).tasks.map(row => row.crewClash)).toEqual(["no clash", "no clash"]);
   });
   it("reads builder-recorded progress by default: a predecessor recorded Done is complete, Blocked is not done", async () => {
     vi.mocked(WorkPlanRepository.prototype.readCurrent).mockResolvedValue(plan([task(tiling, "tile", "2026-12-10"),

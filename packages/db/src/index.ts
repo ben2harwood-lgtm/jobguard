@@ -38,6 +38,7 @@ export * from "./v2-spoken-question.js";
 export * from "./v2-spoken-question-repository.js";
 // V2 b1a walk session record
 export * from "./v2-walk-repository.js";
+export * from "./v2-walk-photo.js";
 export * from "./v2-swap-tell-repository.js";
 export * from "./quote-document-repository.js";
 export * from "./acceptance-repository.js";
@@ -255,6 +256,9 @@ export { assertV2Recipient, captureV2Delivery, v2CatcherAddress } from "./v2-loc
 
 export { V2FilesystemStorage, isV2FileVersion } from "@jobguard/storage";
 
+// V2-D4B: practice-only brief translation.
+export * from "./v2-brief-translator.js";
+export * from "./v2-crew-brief-translation-repository.js";
 // V2-K5A: working payment schedules, with no invoice or payment authority.
 export { PaymentScheduleRepository, type PaymentScheduleView } from "./v2-payment-schedule-repository.js";
 export { PaymentScheduleError, paymentScheduleSetV1, paymentScheduleTaskDoneV1, stageDraftCommandV1, stageDraftWithdrawCommandV1 } from "./v2-payment-schedule.js";
@@ -262,7 +266,7 @@ export { PaymentScheduleError, paymentScheduleSetV1, paymentScheduleTaskDoneV1, 
 export { approvedExtrasTotal, approvedExtrasTotalSql } from "./v2-approved-extras.js";
 // Q06 V2-K9 RAMS draft (separate registration block).
 export { RamsRepository } from "./v2-rams-repository.js";
-export { ramsCommandV1, ramsDraftV1, ramsWarning, ramsReadyToSign, ramsPlanHash, RamsError, type RamsDraft } from "./v2-rams-draft.js";
+export { ramsCommandV1, ramsDraftV1, ramsWarning, ramsRecordMode, ramsReadyToSign, ramsPlanHash, RamsError, type RamsDraft } from "./v2-rams-draft.js";
 // V2-K8: builder-only hire records.
 export * from "./v2-hire.js";
 export * from "./v2-hire-repository.js";
@@ -273,12 +277,14 @@ export * from "./v2-crew-contact-repository.js";
 export * from "./snag-repository.js";
 export * from "./v2-snag-register-repository.js";
 export * from "./v2-crew-cost-rate-repository.js";
+export * from "./v2-pilot-event-repository.js";
 // V2-DF-3: crew working days, days off and the crew import.
 export * from "./v2-crew-availability-repository.js";
 export * from "./v2-crew-import.js";
 // V2-Q92 price book.
 export * from "./v2-price-book-repository.js";
 export * from "./v2-customer-import-repository.js";
+export * from "./v2-practice-job-repository.js";
 // V2-K10: read-only builder budget.
 export { V2JobProfitRepository } from "./v2-job-profit-repository.js";
 export { readJobChanges } from "./v2-job-changes-repository.js";
@@ -321,3 +327,4 @@ export { AiSpendLedger } from "./ai-spend-repository.js";
 export * from "./v2-task-progress-repository.js";
 // P4: one V2 feature gate (rehearsal + pilot marker).
 export * from "./v2-feature-gate.js";
+export { V2PilotQuoteSendRepository, type PilotSavedCustomer, type PilotQuoteLinkState } from "./v2-pilot-quote-send-repository.js";
