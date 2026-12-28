@@ -73,8 +73,8 @@ describe("CW-26 short customer step", () => {
   it("PILOT-WORDS: in the pilot takes the customer's real address and refuses a made-up .invalid one the send would refuse", () => {
     expect(emailProblem("jones@example.com", true)).toBeNull();
     expect(emailProblem(" Jones@Builder.co.uk ", true)).toBeNull();
-    expect(emailProblem("sam@example.invalid", true)).toBe("Enter your customer's real email address. Nothing is sent until you tap Send.");
-    expect(emailProblem("sam@example.INVALID", true)).toBe("Enter your customer's real email address. Nothing is sent until you tap Send.");
+    expect(emailProblem("sam@example.invalid", true)).toBe("Enter your customer's real email address. They get an email only when you tap Send.");
+    expect(emailProblem("sam@example.INVALID", true)).toBe("Enter your customer's real email address. They get an email only when you tap Send.");
     expect(emailProblem(" ", true)).toBe("Add the customer's email.");
     expect(emailProblem("jones", true)).toBe("Check the customer's email.");
     expect(emailProblem("jones@example.com", false)).toBe("Use a made-up email ending .invalid. Nothing is sent from practice.");

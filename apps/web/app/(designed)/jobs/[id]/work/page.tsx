@@ -16,7 +16,6 @@ import { Briefs } from "./briefs";
 import { V2FactReplies } from "../../../../ui/v2-fact-replies";
 import { V2SpokenQuestions } from "../../../../ui/v2-spoken-questions";
 import { V2DataKeeping } from "../../../../ui/v2-data-keeping";
-import { v2FeatureMode } from "@jobguard/core";
 
 export const metadata = { title: "Job work" };
 // The existing job workspace (quote, proof, extras, materials, final bill), hosted in the design.

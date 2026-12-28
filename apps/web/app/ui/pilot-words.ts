@@ -9,4 +9,4 @@ export const PILOT_FOOTER = "Pilot · your own real jobs and records · your cus
 export const PILOT_DELIVERY_LINE = "Your customer gets this quote only when you tap Send now under Send to your customer, which says when it went.";
 
 /** The customer-email rule in the pilot: a real address, used only when the builder taps Send. */
-export const PILOT_EMAIL_RULE = "Enter your customer's real email address. Nothing is sent until you tap Send.";
+export const PILOT_EMAIL_RULE = "Enter your customer's real email address. They get an email only when you tap Send.";
