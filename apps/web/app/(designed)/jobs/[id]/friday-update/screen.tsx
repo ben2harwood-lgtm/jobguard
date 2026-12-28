@@ -177,7 +177,7 @@ export function FridayUpdateScreen({ jobId }: { jobId: string }) {
             </div>
             {marksChanged && !snapshot.sentAt && <p role="status">Prepare again to apply your diary marks before sending.</p>}
             {pilot && <PilotFridaySend jobId={jobId} week={week} sent={snapshot.sentAt ? { commandId: snapshot.commandId, sentAt: snapshot.sentAt } : null}
-              disabled={busy || editing || marksChanged || !!pending.current} send={async () => (await run("send"))?.commandId ?? null}/>}
+              disabled={busy || editing || marksChanged || otherPending("send")} send={async () => (await run("send"))?.commandId ?? null}/>}
             {snapshot.sentAt && !pilot && <p role="status">Version {snapshot.contentVersion} sent to the practice inbox. Sending this version again adds nothing.</p>}
           </>}
         </div>

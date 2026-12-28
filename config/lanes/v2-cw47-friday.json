@@ -18,6 +18,7 @@
         "apps/web/app/(designed)/jobs/[id]/friday-update/link.test.tsx",
         "apps/web/app/(designed)/jobs/[id]/friday-update/link.tsx",
         "apps/web/app/(designed)/jobs/[id]/friday-update/page.tsx",
+        "apps/web/app/(designed)/jobs/[id]/friday-update/screen.test.tsx",
         "apps/web/app/(designed)/jobs/[id]/friday-update/screen.tsx",
         "apps/web/app/api/customer-portal/friday/route.ts",
         "apps/web/app/api/jobs/[id]/friday-update/pilot-link/route.test.ts",
