@@ -1,6 +1,7 @@
 import { EvidenceError, PracticeAccessError, readV2WalkPhoto, saveV2WalkPhoto, WalkPhotoLimitError, WatchdogError } from "@jobguard/db";
 import { cookies } from "next/headers";
 import { z } from "zod";
+import { v2FeatureMode } from "@jobguard/core";
 import { isTrustedBrowserOrigin } from "../../../../contractor/origin";
 import { enforcePracticePair } from "../../../../../lib/linked-practice-entry";
 import { pageSessionRefusal, samePageSession } from "../../../../../lib/page-session";
@@ -8,7 +9,8 @@ import { syntheticPool } from "../../../../../lib/synthetic-server";
 
 type Route = { params: Promise<{ id: string; photoId: string }> };
 const MAX = 20 * 1024 * 1024;
-const open = () => process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGUARD_ENV === "synthetic_demo";
+// Rehearsal and (G1 walk 28 Dec) the V2 pilot; the save and the read also check the database is marked pilot.
+const open = () => v2FeatureMode(process.env) !== null;
 const refuse = (code: string, status: number) => Response.json({ code }, { status, headers: { "Cache-Control": "no-store" } });
 
 /** Reads at most `max` bytes of the body, stopping as soon as the stream goes past it (null when it does). */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { needsRoom, filingLabel, roomSummaryEntries, currentRoom, leavesWalk, newEntry, nextCaptureOrder, photoStatus, PHOTO_LIMIT_CODES, PHOTO_LIMIT_WORDS, shrunkSize, restoreEntry, validMeasurement, type EntryView } from "./walk-state";
+import { needsRoom, filingLabel, roomSummaryEntries, currentRoom, leavesWalk, newEntry, nextCaptureOrder, photoStatus, PHOTO_LIMIT_CODES, PHOTO_LIMIT_WORDS, shrunkSize, restoreEntry, validMeasurement, walkEntryTime, type EntryView } from "./walk-state";
 
 const row = (captureOrder: number, room: string, deviceCapturedAt: string) =>
   ({ captureOrder, room, kind: "room", deviceCapturedAt } as EntryView);
@@ -74,5 +74,15 @@ describe("WALK-PHOTO photo status, limits and shrinking", () => {
     expect(shrunkSize(4032, 3024)).toEqual({ width: 2048, height: 1536, scale: 2048 / 4032 });
     expect(shrunkSize(3000, 6000)).toEqual({ width: 1024, height: 2048, scale: 2048 / 6000 });
     expect(shrunkSize(1600, 1200)).toEqual({ width: 1600, height: 1200, scale: 1 });
+  });
+});
+
+describe("G1 walk 28 Dec: Walk order shows a time a builder can read", () => {
+  it("shows the phone's time as a UK date and time, never the raw stored value", () => {
+    expect(walkEntryTime("2026-12-28T10:04:24.169Z")).toBe("28 December 2026, 10:04");
+    expect(walkEntryTime("2026-07-01T09:05:00.000Z")).toBe("1 July 2026, 10:05");
+  });
+  it("shows nothing rather than a broken value", () => {
+    expect(walkEntryTime("not a time")).toBe("");
   });
 });

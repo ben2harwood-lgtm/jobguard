@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { WalkEntryCommand, WalkPhotoFilingCommand, WalkSessionCommand } from "@jobguard/api/workspace";
 import { Card, Note, Tag } from "../../../designed-ui";
-import { currentRoom, filingLabel, leavesWalk, needsRoom, roomSummaryEntries, newEntry, photoStatus, PHOTO_LIMIT_CODES, PHOTO_LIMIT_WORDS, PHOTO_SHRINK, restoreEntry, shrunkSize, validMeasurement, type EntryBody, type EntryView, type PhotoUpload, type SessionView } from "./walk-state";
+import { currentRoom, filingLabel, leavesWalk, needsRoom, roomSummaryEntries, newEntry, photoStatus, PHOTO_LIMIT_CODES, PHOTO_LIMIT_WORDS, PHOTO_SHRINK, restoreEntry, shrunkSize, validMeasurement, walkEntryTime, type EntryBody, type EntryView, type PhotoUpload, type SessionView } from "./walk-state";
 
 type Pending = ({ action: "start" } & WalkSessionCommand) | ({ action: "record" } & WalkEntryCommand) | ({ action: "file" } & WalkPhotoFilingCommand);
 
@@ -310,7 +310,7 @@ export function Walk({ jobId, pilot = false }: { jobId: string; pilot?: boolean 
                   onClick={() => setMovingPhoto(movingPhoto === entry.captureOrder ? null : entry.captureOrder)}>Move to another room</button>
                 {movingPhoto === entry.captureOrder && picker(entry)}
               </>}
-              <p><time dateTime={entry.deviceCapturedAt}>{entry.deviceCapturedAt}</time> · phone time</p>
+              <p><time dateTime={entry.deviceCapturedAt}>{walkEntryTime(entry.deviceCapturedAt)}</time> · phone time</p>
               <Tag tone="green">Saved</Tag>
             </li>)}
           </ol>
