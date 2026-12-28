@@ -36,6 +36,13 @@ export class CustomerImportApplication {
     return this.customers.confirm(context, this.sessionId!, input);
   }
 
+  async manage(input: unknown) {
+    const { context } = await this.authorize();
+    const list = z.strictObject({ version: z.literal("unused-import.v1"), action: z.literal("list") });
+    if (list.safeParse(input).success) return { customers: await this.customers.unused(context, this.sessionId!) };
+    return this.customers.change(context, this.sessionId!, input);
+  }
+
   private async authorize() {
     if (process.env.JOBGUARD_LOCAL_V2 !== "1") throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
     if (!this.sessionId) throw new PracticeAccessError("UNAUTHENTICATED");

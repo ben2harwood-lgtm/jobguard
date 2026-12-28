@@ -1,0 +1,29 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-q-06": {
+      "branches": [
+        "codex/sandbox/cdx-q-06"
+      ],
+      "note": "RED personal data. Q-06 unused practice customer imports, migration 2330.",
+      "test": "tools/v2/seed.integration.test.mjs",
+      "allow": [
+        "apps/api/src/workspace/customer-import.application.ts",
+        "apps/web/app/(designed)/customers/import/customer-import-screen.tsx",
+        "apps/web/app/api/v2-backend/customers/import/body.test.ts",
+        "apps/web/app/api/v2-backend/customers/import/body.ts",
+        "apps/web/app/api/v2-backend/customers/import/preview/route.ts",
+        "apps/web/app/api/v2-backend/customers/import/route.ts",
+        "apps/web/app/api/v2-backend/customers/import/shared.ts",
+        "packages/core/src/customer-import.test.ts",
+        "packages/core/src/customer-import.ts",
+        "packages/db/migration-notes/2330_v2_unused_import.md",
+        "packages/db/migrations/2330_v2_unused_import.sql",
+        "packages/db/src/v2-customer-import-repository.ts",
+        "packages/db/test/migration-proofs/2330_v2_unused_import.proof.json",
+        "tools/v2/prices.browser.test.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
