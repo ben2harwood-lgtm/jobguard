@@ -191,14 +191,15 @@ function readableWebp(bytes: Buffer): boolean {
   return frame && offset === bytes.length;
 }
 
-export function checkForwardedFile(declaredType: string, bytes: Buffer): ForwardedFileCheck {
+export async function checkForwardedFile(declaredType: string, bytes: Buffer): Promise<ForwardedFileCheck> {
   if (!(forwardedFileTypes as readonly string[]).includes(declaredType)) return refuse("Only PDF, JPEG, PNG and WebP files can be kept");
   if (bytes.length === 0) return refuse("The file is empty");
   if (bytes.length > forwardedFileMaxBytes) return refuse("The file is over 10 MB");
   const actual = sniff(bytes);
   if (actual !== declaredType) return refuse("The file's contents don't match its type");
   if (actual === "application/pdf") return checkPdf(bytes);
-  if (!hasCompleteImage(bytes, actual) || (actual === "image/jpeg" && !readableJpeg(bytes)) || (actual === "image/webp" && !readableWebp(bytes))) {
+  // The evidence path's PNG check streams the image data, so it answers asynchronously; it must be awaited.
+  if (!(await hasCompleteImage(bytes, actual)) || (actual === "image/jpeg" && !readableJpeg(bytes)) || (actual === "image/webp" && !readableWebp(bytes))) {
     return refuse("The image is incomplete or damaged");
   }
   return { ok: true, mediaType: actual, pages: 1 };

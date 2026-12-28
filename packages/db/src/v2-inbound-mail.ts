@@ -185,7 +185,7 @@ export class V2InboundMailRepository {
   private async seal(tenantId: string, attachmentId: string, file: AttachmentFile): Promise<SealedFile> {
     const bytes = Buffer.from(file.data, "base64");
     const base = { name: file.name, declaredType: file.contentType, byteLength: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
-    const check = checkForwardedFile(file.contentType, bytes);
+    const check = await checkForwardedFile(file.contentType, bytes);
     if (!check.ok) return { ...base, refused: check.reason };
     // Never plaintext: with no V2 file store or no usable key, the file is refused and nothing is written.
     if (!this.files) return { ...base, refused: "File storage is not set up here, so the file was not kept" };
