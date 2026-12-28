@@ -164,7 +164,7 @@ export function FinalCheckReveal({ jobId, designed = false, practice = true }: {
    <p role="status" data-testid="final-check-status">{revealStatus(read)}</p>
    {read.state === "pending" && !refreshPaused && <p data-testid="final-check-progress">{RUNNING_DETAIL} <span aria-hidden="true">Checking for {elapsed(since)}.</span></p>}
    {(read.state === "pending" || read.state === "failed") && read.lockId && <p className={designed ? "work-actions" : undefined}>
-    <button className={designed ? "btn primary" : undefined} type="button" disabled={busy || uncertain.current} onClick={() => void requestRun()}>Run the final check (practice)</button>
+    <button className={designed ? "btn primary" : undefined} type="button" disabled={busy || uncertain.current} onClick={() => void requestRun()}>{practice ? "Run the final check (practice)" : "Run the final check"}</button>
     {read.state === "failed" && <button className={designed ? "btn" : undefined} type="button" disabled={busy || uncertain.current} onClick={() => void requestRun()}>Try again</button>}
     {requested && <span data-testid="final-check-run-requested"> Asked for. The saved final check will update here.</span>}
    </p>}
