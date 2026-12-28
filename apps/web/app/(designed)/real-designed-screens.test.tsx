@@ -52,6 +52,7 @@ vi.mock("./designed-ui", async original => {
     useJobs: () => ({ jobs: state.jobs, failed: false }), useJobFacts: () => state.facts,
     useAttention: () => ({ items: actual.attentionJobs(state.jobs, state.decisions, state.facts), complete: state.decisions !== null && state.facts !== null && state.jobs.every(job => actual.jobChecked(state.facts?.[job.id])), loading: state.facts === null && state.decisions === null, failed: state.facts !== null && (state.decisions === null || state.jobs.some(job => !actual.jobChecked(state.facts?.[job.id]))) }) };
 });
+import { PilotModeProvider } from "../ui/pilot-mode";
 import { StateScreen, shortDate, quoteLine, agreedLine, attentionJobs, projectBillCheck, readJobFacts, unavailableFacts, jobValueV1, catchLabel, type JobFacts, type Decisions, type Workspace } from "./designed-ui";
 import { DesignedNewJob, DesignedJob, JobsList, Overview, MoneyTab, useJobDetail } from "./jobs-screens";
 import { Today } from "./home-screens";
@@ -98,6 +99,32 @@ it("offers the blank practice firm first and keeps example sign-in as the second
   expect(html).toContain("Made-up jobs only. Nothing is sent or charged.");
 });
 
+
+it("in the pilot, a signed-out page offers no practice firm and goes to sign-in (walk step 34)", () => {
+  const replace = vi.fn();
+  vi.stubGlobal("window", { location: { replace } });
+  try {
+    const html = renderToStaticMarkup(<PilotModeProvider pilot><StateScreen load={{ state: "signed-out" }} retry={() => {}} title="Today"/></PilotModeProvider>);
+    expect(html).toContain("Sign in to see your jobs");
+    expect(html).toContain('href="/sign-in"');
+    for (const text of ["Open the practice workspace", "Start my own practice firm", "Look around an example firm", "Made-up jobs only"]) expect(html).not.toContain(text);
+    hooks.active = true;
+    hooks.reset();
+    StateScreen({ load: { state: "signed-out" }, retry: () => {}, title: "Today" });
+    hooks.flush();
+    expect(replace).toHaveBeenCalledWith("/sign-in");
+    // The other states keep their own screens in the pilot, and nothing navigates.
+    replace.mockClear();
+    const failed = renderToStaticMarkup(<PilotModeProvider pilot><StateScreen load={{ state: "error" }} retry={() => {}} title="Today"/></PilotModeProvider>);
+    expect(failed).toContain("Your jobs did not load");
+    hooks.reset();
+    StateScreen({ load: { state: "error" }, retry: () => {}, title: "Today" });
+    hooks.flush();
+    expect(replace).not.toHaveBeenCalled();
+  } finally {
+    renderToStaticMarkup(<PilotModeProvider pilot={false}><i/></PilotModeProvider>); // back to practice mode for the rest
+  }
+});
 
 it.each(["linked", "unlinked", "anonymous"])("opens the designed own-firm button for a %s browser", async kind => {
   hooks.active = true;

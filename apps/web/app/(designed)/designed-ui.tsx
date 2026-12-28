@@ -18,7 +18,7 @@ import { jobStatusLabels } from "../ui/workspace-lifecycle";
 import { useV2CloseOut } from "../ui/close-out-route";
 import { finalCheckReadV1, foundOnToday } from "../ui/final-check-reveal-view";
 import { PracticeOnly, pilotModeNow } from "../ui/pilot-mode";
-import { PILOT_FOOTER } from "../ui/pilot-words";
+import { PILOT_FOOTER, PILOT_SIGNED_OUT_LINE, PILOT_SIGNED_OUT_TITLE } from "../ui/pilot-words";
 
 const RAIL_ICONS: Record<string, string> = {
   home: "M3 10 12 3l9 7v11h-6v-7H9v7H3Z", jobs: "M4 6h16v15H4ZM8 6V3h8v3M4 11h16", bell: "M5 17h14l-2-3V9c0-7-10-7-10 0v5ZM10 21h4",
@@ -542,7 +542,8 @@ function SettingsPanel({ workspace, close }: { workspace: Workspace; close: () =
 export function StateScreen({ load, retry, title, active = "jobs" }: { load: Load; retry: () => void; title: string; active?: string }) {
   const [busy, setBusy] = useState(false);
   const [startFailed, setStartFailed] = useState(false);
-  // PILOT-WORDS (G1 walk step 34): a signed-out builder in the pilot goes straight to sign in; the card below is the fallback.
+  // PILOT-WORDS (G1 walk step 34, lines from the hosting thread's 256f37d9a): in the pilot there are no practice firms to
+  // offer. A signed-out builder page goes straight to sign-in, which also covers a builder whose jobs session lapsed.
   const signedOutPilot = load.state === "signed-out" && pilotModeNow();
   useEffect(() => { if (signedOutPilot) window.location.replace("/sign-in"); }, [signedOutPilot]);
 
@@ -585,8 +586,9 @@ export function StateScreen({ load, retry, title, active = "jobs" }: { load: Loa
   }
 
   const body = load.state === "loading" ? <Card title="Getting your jobs ready"><div className="card-body"><p aria-live="polite">Loading…</p></div></Card>
-    // PILOT-WORDS (G1 walk step 34): a signed-out builder in the pilot is sent to sign in; there is no practice firm to open.
-    : load.state === "signed-out" && pilotModeNow() ? <Card title="You’re signed out"><div className="card-body"><p>Sign in to see your jobs.</p><div style={{ marginTop: 18 }}><a className="btn primary" href="/sign-in">Sign in</a></div></div></Card>
+    : signedOutPilot ? <Card title={PILOT_SIGNED_OUT_TITLE}>
+      <div className="card-body"><p role="status">{PILOT_SIGNED_OUT_LINE}</p><p style={{ marginTop: 18 }}><a className="btn primary" href="/sign-in">Sign in</a></p></div>
+    </Card>
     : load.state === "signed-out" ? <Card title="Open the practice workspace">
       <div className="card-body">
         <div className="head-buttons">
