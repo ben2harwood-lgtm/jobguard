@@ -16,6 +16,7 @@ describe("PILOT-WORDS", () => {
   it("the shared pilot words say only what is true in the pilot", () => {
     for (const words of [PILOT_FOOTER, PILOT_DELIVERY_LINE, PILOT_EMAIL_RULE]) expect(words).not.toMatch(untrue);
     expect(PILOT_FOOTER).toMatch(/real/u);
+    expect(PILOT_FOOTER).not.toMatch(/pilot/iu); // design rule: no word "pilot" on screen
     expect(PILOT_FOOTER).toMatch(/only when you tap Send/u);
     expect(PILOT_FOOTER).toMatch(/nothing is charged/u);
   });

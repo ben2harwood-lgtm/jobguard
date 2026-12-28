@@ -3,7 +3,7 @@
 // Builder A (Money) and Builder D (Final Check) use these too, so the pilot says the same thing on every page.
 
 /** The footer on every designed page in the pilot. */
-export const PILOT_FOOTER = "Pilot · your own real jobs and records · your customer gets an email only when you tap Send · nothing is charged";
+export const PILOT_FOOTER = "Your own real jobs and records · your customer gets an email only when you tap Send · nothing is charged";
 
 /** The quote panel's delivery line in the pilot: the real send and its date live in Send to your customer. */
 export const PILOT_DELIVERY_LINE = "Your customer gets this quote only when you tap Send now under Send to your customer, which says when it went.";
