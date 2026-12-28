@@ -1,0 +1,4 @@
+{"version":2,"lanes":{"v2-work-large-text":{
+  "note":"The Work screen at 360px with text doubled no longer scrolls sideways or cuts off card tags. Layout only.",
+  "branches":["claude/project-thread-pu6cq8-bigtext"],
+  "allow":["apps/web/app/(designed)/design-fit.css"]}}}
