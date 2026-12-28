@@ -1,0 +1,38 @@
+import * as React from "react";
+Object.assign(globalThis, { React });
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { PilotModeProvider, PracticeOnly } from "./pilot-mode";
+import { PILOT_DELIVERY_LINE, PILOT_EMAIL_RULE, PILOT_FOOTER } from "./pilot-words";
+
+// PILOT-WORDS (G1 walk 28 Dec, faults 1 and 2): in the pilot every page says what is true (the builder's own real
+// records, an email only on their tap, nothing charged), and never "practice", "fictional" or "nothing sent".
+const read = (path: string) => readFileSync(join(process.cwd(), "app", path), "utf8");
+const untrue = /practice|fictional|made-up|simulated|nothing (?:real )?(?:is |was )?sent|no real/iu;
+
+describe("PILOT-WORDS", () => {
+  it("the shared pilot words say only what is true in the pilot", () => {
+    for (const words of [PILOT_FOOTER, PILOT_DELIVERY_LINE, PILOT_EMAIL_RULE]) expect(words).not.toMatch(untrue);
+    expect(PILOT_FOOTER).toMatch(/real/u);
+    expect(PILOT_FOOTER).toMatch(/only when you tap Send/u);
+    expect(PILOT_FOOTER).toMatch(/nothing is charged/u);
+  });
+
+  it("the designed footer shows the shared pilot words in the pilot and the practice words elsewhere", () => {
+    const source = read("(designed)/designed-ui.tsx");
+    expect(source).toContain("<PracticeOnly pilot={<span data-testid=\"pilot-footer\">{PILOT_FOOTER}</span>}><span>Practice workspace · fictional records · no real messages, invoices or payments sent</span></PracticeOnly>");
+    const footer = <PracticeOnly pilot={<span>{PILOT_FOOTER}</span>}><span>Practice workspace</span></PracticeOnly>;
+    expect(renderToStaticMarkup(<PilotModeProvider pilot>{footer}</PilotModeProvider>)).toBe(`<span>${PILOT_FOOTER}</span>`);
+    expect(renderToStaticMarkup(<PilotModeProvider pilot={false}>{footer}</PilotModeProvider>)).toBe("<span>Practice workspace</span>");
+  });
+
+  it("the quote panel's delivery facts give the pilot's own words, not the practice delivery state", () => {
+    const source = read("ui/quote-editor.tsx");
+    expect(source).toContain("{!pilotModeNow()&&<><p>Provider accepted: no</p><p>Delivered: no</p></>}");
+    expect(source).toContain("data-testid=\"quote-delivery\">{pilotModeNow()?PILOT_DELIVERY_LINE:delivery===\"queued\"");
+    expect(source).toContain("{pilotModeNow()?\"Record acceptance\":\"Record practice acceptance\"}");
+    expect(source).toContain("{pilotModeNow()?\"Supporting evidence: optional; none attached.\":");
+  });
+});

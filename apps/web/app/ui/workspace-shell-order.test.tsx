@@ -32,7 +32,7 @@ vi.mock("./job-final-account", async original => {
 });
 afterEach(() => vi.unstubAllGlobals());
 const jobId = "11111111-1111-4111-8111-111111111112";
-function workspace(status: CaptureWorkspaceResponse["status"], fragment = "", initialPricing = false, savedJobId = jobId) {
+function workspace(status: CaptureWorkspaceResponse["status"], fragment = "", initialPricing = false, savedJobId = jobId, shell: { designed?: boolean; pilot?: boolean } = {}) {
  vi.stubGlobal("React", React);
  const capture: CaptureWorkspaceResponse = {
   version: 1, environment: "synthetic_demo", captureId: savedJobId, jobId: savedJobId, proposalId: savedJobId, reviewId: savedJobId,
@@ -42,7 +42,7 @@ function workspace(status: CaptureWorkspaceResponse["status"], fragment = "", in
  state.live = ["live", "invoiced", "paid"].includes(status);
  state.effects = [];state.setters=[];
  state.values = [null, capture, null, false, fragment];
- return WorkspaceShell({ jobId: savedJobId, initialPricing });
+ return WorkspaceShell({ jobId: savedJobId, initialPricing, ...shell });
 }
 function ids(html: string, attribute: string) {
  return [...new Set([...html.matchAll(new RegExp(`(?:^|\\s)${attribute}="([^"]+)"`, "gu"))].map(match => match[1]))].sort();

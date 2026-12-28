@@ -17,6 +17,8 @@ import { deriveJobPaymentState, jobPaymentFacts, type JobPaymentState } from "..
 import { jobStatusLabels } from "../ui/workspace-lifecycle";
 import { useV2CloseOut } from "../ui/close-out-route";
 import { finalCheckReadV1, foundOnToday } from "../ui/final-check-reveal-view";
+import { PracticeOnly, pilotModeNow } from "../ui/pilot-mode";
+import { PILOT_FOOTER } from "../ui/pilot-words";
 
 const RAIL_ICONS: Record<string, string> = {
   home: "M3 10 12 3l9 7v11h-6v-7H9v7H3Z", jobs: "M4 6h16v15H4ZM8 6V3h8v3M4 11h16", bell: "M5 17h14l-2-3V9c0-7-10-7-10 0v5ZM10 21h4",
@@ -401,7 +403,7 @@ export function Shell({ workspace, title, subtitle, active, onSearch, today = fa
   useEffect(() => setNow(new Date()), []);
   const name = workspace?.session.principal.displayName ?? "";
   const firstName = name.split(/\s+/u)[0] ?? "";
-  const company = workspace?.session.tenants.find(tenant => tenant.id === workspace.tenantId)?.name ?? "Your practice workspace";
+  const company = workspace?.session.tenants.find(tenant => tenant.id === workspace.tenantId)?.name ?? (pilotModeNow() ? "Your firm" : "Your practice workspace");
   const go = (tab: string) => router.push(ROUTES[tab] ?? "/today");
   const greeting = now ? `Good ${now.getHours() < 12 ? "morning" : now.getHours() < 18 ? "afternoon" : "evening"}${firstName ? `, ${firstName}` : ""}.` : "";
   const date = now ? now.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" }).replace(",", "") : "";
@@ -412,7 +414,7 @@ export function Shell({ workspace, title, subtitle, active, onSearch, today = fa
       <a className="rr-brand" href="/today" onClick={event => { event.preventDefault(); go("today"); }}><Logo/><div><strong>Complete Works</strong><p>Run the job.<br/>Protect the profit.<br/>Get paid.</p></div><span className="rr-beta">BETA</span></a>
       <nav className="rr-navigation" aria-label="Main navigation">{TABS.map(([id, label, icon]) => <button key={id} type="button" className={active === id ? "active" : ""} aria-current={active === id ? "page" : undefined} onClick={() => go(id)}><RailIcon name={icon}/><span>{label}</span>{id === "check" && <b>{workspace?.pending ?? 0}</b>}</button>)}</nav>
       <div className="rr-secondary-navigation"><button type="button" onClick={() => setPanel("search")}><RailIcon name="search"/><span>Search</span></button><button type="button" onClick={() => setPanel("messages")}><RailIcon name="message"/><span>Messages</span></button><button type="button" onClick={() => setPanel("settings")}><RailIcon name="settings"/><span>Settings</span></button></div>
-      <button type="button" className="rr-account" onClick={() => setPanel("settings")}><span>{initials(name)}</span><div>{firstName || "Practice"}<small>Builder</small></div><RailIcon name="chevron"/></button>
+      <button type="button" className="rr-account" onClick={() => setPanel("settings")}><span>{initials(name)}</span><div>{firstName || (pilotModeNow() ? "Your account" : "Practice")}<small>Builder</small></div><RailIcon name="chevron"/></button>
       <div className="rr-rail-foot"><div className="rr-rail-photo"></div><p>BUILT<br/>FOR BUILDERS.<br/>BACKED BY<br/>EVIDENCE.</p></div>
     </aside>
     <main className="rr-main" id="main">
@@ -421,7 +423,8 @@ export function Shell({ workspace, title, subtitle, active, onSearch, today = fa
         <div className="rr-date"><span>{date}</span><span>{greeting}</span></div>
       </header>
       <div id="reference-content" className={today ? "" : "rr-inner-content"}>{children}{workspace && <GuideBar scope={guideScope(workspace)}/>}</div>
-      <footer className="rr-footer"><span>Practice workspace · fictional records · no real messages, invoices or payments sent</span></footer>
+      {/* PILOT-WORDS: in the pilot these are the builder's own real records, sent only on their tap, with nothing charged. */}
+      <footer className="rr-footer"><PracticeOnly pilot={<span data-testid="pilot-footer">{PILOT_FOOTER}</span>}><span>Practice workspace · fictional records · no real messages, invoices or payments sent</span></PracticeOnly></footer>
     </main>
     <nav className="rr-mobile-nav" inert={staticChrome} aria-label="Mobile navigation">{TABS.map(([id, label, icon]) => <button key={id} type="button" className={active === id ? "active" : ""} aria-current={active === id ? "page" : undefined} onClick={() => go(id)}><RailIcon name={icon}/><span>{label}</span></button>)}</nav>
     {panel === "search" && <SearchEntry workspace={workspace} close={() => setPanel(null)}/>}

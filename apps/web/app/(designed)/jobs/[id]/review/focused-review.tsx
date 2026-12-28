@@ -14,6 +14,7 @@ import { assertReviewConfirmable, proposalReviewV1, suggestCapturePartyClause, u
 import { z } from "zod";
 import { EMPTY_DETAILS, SAVING_LABELS, STRAIGHT_LABEL, markStraight, readDetailsNeeded, saveNeededDetails, type DetailsForm, type DetailsNeeded } from "../../../../ui/straight-quote";
 import { DetailsStep } from "./details-step";
+import { pilotModeNow } from "../../../../ui/pilot-mode";
 
 /** The part of the job read this screen needs: whose job it is. */
 const jobOwnerV1 = z.object({ job: z.object({ id: z.string(), tenantId: z.string() }).passthrough() }).passthrough();
@@ -470,7 +471,7 @@ export function FocusedReview({ workspace, jobId }: { workspace: Workspace | nul
           still left, so that line is hidden here and read only for its live total. */}
       <style>{"[data-testid=focused-review] .move-sheet{z-index:101}[data-testid=focused-review] [data-testid=running-total]{display:none}"}</style>
       {failed ? <Card title={failed === "forbidden" ? "You cannot open this job" : failed === "missing" ? "This job has no draft to check" : "Your draft could not load"}><div className="card-body">
-        <p role="alert">{failed === "forbidden" ? "Use a job available to this practice session." : failed === "missing" ? "Open the full job to see what it has." : "Nothing changed. Try again."}</p>
+        <p role="alert">{failed === "forbidden" ? (pilotModeNow() ? "You can't open this job. It may belong to another firm or have been removed, or your sign-in may have ended." : "Use a job available to this practice session.") : failed === "missing" ? "Open the full job to see what it has." : "Nothing changed. Try again."}</p>
         {failed === "unavailable" ? <button type="button" className="btn primary" style={{ minHeight: 44 }} onClick={() => void load()}>Try again</button> : <a className="btn" href={full}>Open the full job</a>}
       </div></Card>
       : !capture ? <Empty title="Loading your draft…" text="This takes a moment."/>

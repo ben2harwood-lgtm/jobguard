@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from "react";
 import type { PaymentScheduleView } from "@jobguard/api/workspace";
 import { StageDraftCard } from "./v2-stage-draft";
 import { UndoBar, useUndo } from "./undo";
+import { pilotModeNow } from "./pilot-mode";
 
 type StageDraft = { label: string; kind: "percentage" | "fixed"; value: string;
   trigger: "acceptance" | "date" | "task"; date: string; task: string };
@@ -180,7 +181,7 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
   };
   return <section aria-labelledby="payment-schedule-heading" className="card">
     <h2 id="payment-schedule-heading">Payment schedule</h2>
-    <p>Practice sandbox — synthetic data; nothing is sent or charged.</p>
+    {!pilotModeNow() && <p>Practice sandbox — synthetic data; nothing is sent or charged.</p>}
     <p>Plan only. No invoice is issued or sent. A due stage can have a draft to check. Every amount here is ex-VAT; VAT is added only on an invoice.</p>
     {error && <p role={error === ACCEPT_FIRST_MESSAGE ? "status" : "alert"}>{error}</p>}
     {!view && !error && <p>Loading payment schedule…</p>}

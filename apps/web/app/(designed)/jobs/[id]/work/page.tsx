@@ -16,6 +16,7 @@ import { Briefs } from "./briefs";
 import { V2FactReplies } from "../../../../ui/v2-fact-replies";
 import { V2SpokenQuestions } from "../../../../ui/v2-spoken-questions";
 import { V2DataKeeping } from "../../../../ui/v2-data-keeping";
+import { v2FeatureMode } from "@jobguard/core";
 
 export const metadata = { title: "Job work" };
 // The existing job workspace (quote, proof, extras, materials, final bill), hosted in the design.
@@ -30,7 +31,10 @@ export default async function JobWorkPage({ params }: { params: Promise<{ id: st
       {/* CW-46 quote area: pilot builders see their own real job, without the practice examples; the demo-only practice tools are not mounted. */}
       {pilot ? <WorkspaceShell designed pilot jobId={id} practiceTools={false}/> : <WorkspaceShell designed jobId={id}/>}
       {v2 && <V2SpokenQuestions key={`spoken-${id}`} jobId={id}/>}
-      {v2 && <V2FactReplies jobId={id}/>}
+      {/* CW-46: replies stay refused on the server in the pilot; say so plainly instead of showing a load error. */}
+      {v2 && (pilot ? <section aria-labelledby="fact-replies-heading" className="card" data-testid="v2-fact-replies-pilot">
+        <h2 id="fact-replies-heading">Replies</h2><p>Replies from customers, suppliers and crew aren’t switched on in the pilot yet, so nothing is collected here.</p>
+      </section> : <V2FactReplies jobId={id}/>)}
     </>,
     plan: v2 ? <><WorkPlan key={id} jobId={id}/><AfternoonCheck key={`tomorrow:${id}`} jobId={id}/><CrewLists key={`crew-lists:${id}`} jobId={id}/><Briefs key={id} jobId={id}/></> : null,
     site: v2 ? <><TaskProgress key={`progress:${id}`} jobId={id}/><Measurements key={`measurements:${id}`} jobId={id}/><Materials key={`materials:${id}`} jobId={id}/></> : null,
