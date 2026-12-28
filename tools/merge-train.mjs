@@ -18,7 +18,7 @@
  *        migration order check on the combined tree, and refuses a train that adds V2 migrations when that check
  *        (tools/v2/migration-order.mjs, #1431) is not in the tree. Then it runs the quick checks that CI runs first
  *        (preflightChecks: every tools/lint.mjs rule, with the lane lint reading the train as CI's draft pull request, and
- *        the two commercial-integrity source checks), so a train they refuse fails here in minutes, before CI. They need
+ *        the two commercial-integrity source checks) and checks the pilot's route list is current, so a train they refuse fails here in minutes, before CI. They need
  *        the worktree's dependencies (pnpm install). It does not push: the merge thread pushes the branch and opens a
  *        DRAFT pull request into the base with the full-ci label (the lane lint's train rule needs a draft).
  * land   after the train PR's `checks` is green at its head: refuses unless the base's tip is still an ancestor of the
@@ -28,7 +28,7 @@
  *        The require-checks ruleset still applies: the base only moves to a commit whose `checks` passed.
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -111,12 +111,19 @@ export function migrationCheckRefusal(added, hasValidator) {
   return `The train adds V2 migrations (${added.join(", ")}) but tools/v2/migration-order.mjs is not in its tree, so their combined order can't be checked. Land those pieces on their own until #1431 is on the base.`;
 }
 
-/** Pure: the quick checks CI runs on a train, in the order run here. */
+/** Pure: the quick checks CI runs on a train, in the order run here. An optional one is skipped when the base has no such
+ *  script (main has no pilot deploy). */
 export const preflightChecks = [
   { name: "lint rules (lanes, migration numbers, money, boundaries)", script: "tools/lint.mjs" },
   { name: "commercial-integrity boundary", script: "tools/commercial-integrity-boundary.mjs" },
   { name: "commercial-integrity source guard", script: "tools/commercial-integrity-current-source-guard.mjs" },
+  { name: "pilot route list (deploy/pilot/next-routes.caddy)", script: "deploy/pilot/next-api-routes.sh", args: ["--check"], optional: true },
 ];
+
+function runCheck({ script, args = [], optional }, env) {
+  if (optional && !existsSync(script)) return;
+  execFileSync(script.endsWith(".sh") ? "bash" : process.execPath, [script, ...args], { stdio: ["ignore", 2, 2], env });
+}
 
 /** Pure: the pull-request event CI will see for this train, so the lane lint applies its train rule here too. */
 export function trainEvent({ name, base, baseSha, head }) {
@@ -125,14 +132,14 @@ export function trainEvent({ name, base, baseSha, head }) {
 
 /** Runs every quick check, even after one fails, so one build shows all the problems. Returns the names that failed.
  *  Their output goes to stderr: stdout carries only build's JSON result. */
-export function preflight(train, run = (script, env) => execFileSync(process.execPath, [script], { stdio: ["ignore", 2, 2], env })) {
+export function preflight(train, run = runCheck) {
   const dir = mkdtempSync(join(tmpdir(), "merge-train-"));
   try {
     const event = join(dir, "event.json");
     writeFileSync(event, JSON.stringify(trainEvent(train)));
     const env = { ...process.env, GITHUB_EVENT_NAME: "pull_request", GITHUB_EVENT_PATH: event, GITHUB_HEAD_REF: `train/${train.name}` };
     delete env.AGENT_LANE; // an operator's own lane setting would switch the train rule off
-    return preflightChecks.filter(({ script }) => { try { run(script, env); return false; } catch { return true; } }).map(({ name }) => name);
+    return preflightChecks.filter((check) => { try { run(check, env); return false; } catch { return true; } }).map(({ name }) => name);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 

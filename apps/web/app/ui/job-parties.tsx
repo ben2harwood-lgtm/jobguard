@@ -6,6 +6,7 @@ import { captureWorkspaceResponseV1 } from "@jobguard/api/capture-contracts";
 import type { z } from "zod";
 import { MAX_ADDRESS_LINES, addressLinesFromDraft, moreAddressLines, sameSite } from "./job-parties-draft";
 import styles from "./job-parties.module.css";
+import { pilotModeNow } from "./pilot-mode";
 const labels = ["A person (homeowner)", "A business", "Landlord or letting agent", "Insurer", "Main contractor", "Housing association", "Council"];
 type View = z.infer<typeof jobPartiesWorkspaceV1>;
 const CHANGED_MESSAGE = "This job changed. Reload the details before saving again. The latest saved details are now shown. If a shared customer or payer changed in the registry, its latest registry details are shown in the draft; saving again uses that revision. Check them before saving again.";
@@ -27,7 +28,9 @@ function conflictSince(observed: View, latest: View, refs: DraftRefs): string | 
   if (isLive(observed.status) !== isLive(latest.status)) return WENT_LIVE_MESSAGE;
   return partiesChanged(observed, latest, refs) ? CHANGED_MESSAGE : null;
 }
-export function JobParties({ jobId, designed = false, pilot = false }: { jobId: string; designed?: boolean; pilot?: boolean }) {
+export function JobParties({ jobId, designed = false, pilot: pilotProp = false }: { jobId: string; designed?: boolean; pilot?: boolean }) {
+  // CW-47: the page passes pilot where it can; the client pilot signal covers every other host of this form.
+  const pilot = pilotProp || pilotModeNow();
   // CW-46 quote area: a pilot builder enters their own real customer, so no fictional example is filled in or asked for.
   const emailLabel = pilot ? "Customer email (optional)" : "Customer email (fictional, optional)";
   const phoneLabel = pilot ? "Customer phone (optional)" : "Customer phone (fictional, optional)";
@@ -179,7 +182,7 @@ export function JobParties({ jobId, designed = false, pilot = false }: { jobId: 
         reuseSiteId: reuse || null, expectedReuseRevisionId: latest.sites.find(s => s.id === reuse)?.revisionId ?? null,
         confirmSamePlace: confirm, payingPartyRevisionId: payer || null, expectedPayerRevisionId: latest.customers.find(c => c.id === payerId)?.revisionId ?? null, correct: isLive(latest.status), ...(reason ? { reason } : {}) };
       const parsed = jobPartiesFormV1.safeParse(draft);
-      const fields = !parsed.success ? partiesFieldErrors(parsed.error.issues) : parsed.data.customer.email && !parsed.data.customer.email.endsWith(".invalid") ? partiesFieldErrors([{ path: ["email"] }]) : [];
+      const fields = !parsed.success ? partiesFieldErrors(parsed.error.issues) : parsed.data.customer.email && !pilot && !parsed.data.customer.email.endsWith(".invalid") ? partiesFieldErrors([{ path: ["email"] }]) : [];
       if (fields.length) { invalidField.current = fields[0]!.field; setError(`${fields.map(field => field.message).join(" ")} INVALID_PARTIES`); return; }
       const payload = JSON.stringify({ ...draft, commandId: null });
       if (pending.current?.payload !== payload) pending.current = { payload, commandId: draft.commandId };
