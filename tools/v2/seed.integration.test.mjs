@@ -12902,7 +12902,10 @@ test("K5A saves 30/40/30, persists across reads, audits once, rejects replay cha
   assert.equal("version" in event.payload.references, false);
   assert.doesNotMatch(JSON.stringify(event.payload), /Fictional stage/u);
   const saved = await json(await request(path, { cookies }));
-  assert.deepEqual(saved, await app.paymentSchedule.read(draftJob));
+  // Q147 (V6): the web read also names the session it answered for (a one-way binding, never the session itself).
+  const { session, ...savedView } = saved;
+  assert.match(session, /^[A-Za-z0-9_-]{43}$/u);
+  assert.deepEqual(savedView, await app.paymentSchedule.read(draftJob));
   const pence = amount => BigInt(amount.replace(".", ""));
   assert.equal(saved.schedule.stages.reduce((sum, stage) => sum + pence(stage.amount), 0n), pence(saved.acceptedTotal));
   assert.deepEqual(saved.schedule.stages.map(stage => stage.status), ["due", "planned", "planned"]);
