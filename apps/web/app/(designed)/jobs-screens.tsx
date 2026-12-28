@@ -18,7 +18,7 @@ import { JobProgressBar } from "./job-progress";
 import { NextStepBar } from "./next-step";
 import { INVOICE_CHANGED_EVENT } from "../ui/customer-payment-status";
 import { WorkStages, type WorkStageContent } from "./jobs/[id]/work/work-stages";
-import { Card, Empty, Head, Icon, Legacy, Note, PHOTOS, Screen, Shell, Tag, agreedLine, useJobFacts, useAttention, onJobRefresh, type AttentionLink, catchLabel, type JobFacts, quoteLine, documentLine, known, money, readJson, shortDate, statusTag, useJobs, type JobValue, type Workspace } from "./designed-ui";
+import { Card, Empty, Head, Icon, Legacy, Note, PHOTOS, Screen, Shell, Tag, agreedLine, useJobFacts, useAttention, onJobRefresh, type AttentionLink, catchLabel, paidExtrasKnown, type JobFacts, quoteLine, documentLine, known, money, readJson, shortDate, statusTag, useJobs, type JobValue, type Workspace } from "./designed-ui";
 
 const LIST_SUBTITLE = "One place to manage the job, spot problems early and know what comes next.";
 
@@ -137,7 +137,8 @@ function JobFrame({ workspace, jobId, tab, plan, stages, planned, fridayUpdate, 
   stages?: WorkStageContent | undefined; planned: boolean; fridayUpdate: boolean; children?: ReactNode }) {
   const router = useRouter();
   const { detail: loadedDetail, failed } = useJobDetail(jobId, workspace.tenantId, workspace.session.pageSession);
-  const facts = useJobFacts(workspace.tenantId, [jobId]);
+  // CW-34: the paid screen waits for this read, so on Money a failed one is tried again quietly.
+  const facts = useJobFacts(workspace.tenantId, [jobId], false, tab === "money" && planned);
   const risk = useMoneyAtRisk(loadedDetail ? [loadedDetail.job] : null, facts);
   const attention = useAttention(workspace, loadedDetail?.summary ? [loadedDetail.summary] : null, facts);
   const detail = loadedDetail ? { ...loadedDetail, value: facts?.[jobId]?.value ?? null, facts: facts?.[jobId], checks: attention.items[0]?.reasons.length ?? (attention.complete ? 0 : null), attentionReasons: attention.items[0]?.reasons ?? [], attentionComplete: attention.complete, attentionFailed: attention.failed, attentionLinks: attention.items[0]?.links ?? [] } : null;
@@ -293,7 +294,7 @@ function WorkTab({ plan, folded, children }: { plan?: ReactNode; folded?: ReactN
 
 // The event only asks to show the screen. The refreshed job-wide facts decide
 // whether anything is owed and supply every figure. A reload never asks again.
-function JobPaidMoment({ jobId, facts }: { jobId: string; facts: JobFacts | undefined }) {
+export function JobPaidMoment({ jobId, facts }: { jobId: string; facts: JobFacts | undefined }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [invoiceId, setInvoiceId] = useState<string>();
   useEffect(() => {
@@ -306,8 +307,9 @@ function JobPaidMoment({ jobId, facts }: { jobId: string; facts: JobFacts | unde
   }, [jobId]);
   useEffect(() => {
     if (!invoiceId || !facts) return;
-    if (facts.paidExtras?.invoiceIds.includes(invoiceId)) dialog.current?.showModal();
-    else setInvoiceId(undefined);
+    if (facts.paidExtras?.invoiceIds.includes(invoiceId)) { if (!dialog.current?.open) dialog.current?.showModal(); }
+    // A read that failed or left something out says nothing yet: keep the request until one answers.
+    else if (paidExtrasKnown(facts)) setInvoiceId(undefined);
   }, [facts, invoiceId]);
   if (!invoiceId || !facts?.paidExtras?.invoiceIds.includes(invoiceId)) return null;
   return <dialog ref={dialog} className="rr-assist" aria-labelledby="job-paid-title" onClose={() => setInvoiceId(undefined)}>

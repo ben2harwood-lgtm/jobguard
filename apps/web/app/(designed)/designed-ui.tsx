@@ -210,6 +210,8 @@ const lockReadV1 = z.object({ version: z.literal("final-account-lock.view.v1"), 
 });
 export type JobFacts = { agreed: number | null | undefined; payment: JobPaymentState | null; value: JobValue | null;
   paidExtras?: { invoiceIds: string[]; paidOn?: string };
+  /** CW-34: the job is paid and has extras, but an answer left out what says whether they were on the bill. */
+  paidExtrasUnknown?: true;
   blocker: string | null; checksAvailable: boolean;
   /** CW-12: unanswered items of a finished Final Check; null when unknown. Never counts towards checksAvailable. */
   found?: number | null;
@@ -233,15 +235,20 @@ export function projectBillCheck(raw: unknown, jobId: string, tenantId: string) 
 // approval added after issue cannot turn into a paid job.
 const paidBill = z.object({
   lock: z.object({ finalAccountRevisionId: z.guid() }),
-  account: z.object({ id: z.guid(), lines: z.array(z.object({ kind: z.string(), commercialRevisionId: z.guid() })) }),
+  account: z.object({ id: z.guid(), lines: z.array(z.object({ kind: z.string(), commercialRevisionId: z.guid().nullish() })) }),
 });
-function paidWithExtras(value: JobValue, invoices: PracticeInvoiceResponse["invoices"], raw: unknown) {
+/** null: an answer left something out, so this can't be said either way. Never read as "no extras". */
+function paidWithExtras(value: JobValue, invoices: PracticeInvoiceResponse["invoices"], raw: unknown): boolean | null {
   const extras = value.approvedExtras, paid = value.recordedGross.pence;
-  if (!extras.pence || extras.pence < 0 || !extras.sources?.length || !paid || paid < 0 ||
+  if (!extras.pence || extras.pence < 0) return false;
+  if (!extras.sources?.length || paid === null || value.invoicedGross.pence === null || value.outstandingGross.pence === null ||
+      invoices.some(i => i.creditedPence === undefined || i.paidPence === undefined)) return null;
+  if (paid <= 0 ||
       value.outstandingGross.pence !== 0 || paid !== value.invoicedGross.pence ||
       invoices.some(i => i.creditedPence !== 0 || i.customerCreditPence !== 0)) return false;
+  if (!lockReadV1.parse(raw).lock) return false;
   const bill = paidBill.safeParse(raw);
-  if (!bill.success) return false;
+  if (!bill.success || bill.data.account.lines.some(line => line.kind === "variation" && !line.commercialRevisionId)) return null;
   const { lock, account } = bill.data;
   return account.id === lock.finalAccountRevisionId && invoices.some(i => i.finalAccountRevisionId === account.id)
     && extras.sources.every(source => account.lines.some(line => line.kind === "variation" && line.commercialRevisionId === source.id));
@@ -314,8 +321,10 @@ export async function readJobFacts(jobId: string, tenantId: string, signal?: Abo
   ]);
   const payment = payments?.payment, blocker = bill?.blocker;
   let paidExtras: JobFacts["paidExtras"];
-  if (v2 && acceptance && value && bill && !blocker && payments?.payment.state === "paid" &&
-      paidWithExtras(value, payments.invoices, bill.raw)) {
+  // "settled" is a cleared balance whose payment source was left out of the answer.
+  const withExtras = v2 && acceptance && value && bill && !blocker && (payments?.payment.state === "paid" || payments?.payment.state === "settled")
+    ? paidWithExtras(value, payments.invoices, bill.raw) : false;
+  if (withExtras && payments) {
     const paidOn = includePaymentDay ? await optional(() => lastPaymentDay(payments.invoices, payments.stageInvoices, readBound)) : undefined;
     paidExtras = { invoiceIds: payments.invoices.map(i => i.id), ...(paidOn && { paidOn }) };
   }
@@ -331,7 +340,7 @@ export async function readJobFacts(jobId: string, tenantId: string, signal?: Abo
       else foundAvailable = false;
     } catch { signal?.throwIfAborted(); foundAvailable = false; }
   }
-  return { ...(paidExtras && { paidExtras }), agreed: acceptance === undefined ? undefined : acceptance?.totalPence ?? null, payment: payment ?? null,
+  return { ...(paidExtras && { paidExtras }), ...(withExtras === null && { paidExtrasUnknown: true as const }), agreed: acceptance === undefined ? undefined : acceptance?.totalPence ?? null, payment: payment ?? null,
     value: value ?? null, blocker: blocker ?? null, checksAvailable: blocker !== undefined && acceptance !== undefined && payment !== undefined && value !== undefined, found, foundAvailable, checking };
 }
 const JOB_EVENTS = ["job-lifecycle-changed", "job-saved", "jobguard:invoice-changed"];
@@ -357,28 +366,40 @@ export function onJobRefresh(jobIds: readonly string[], refresh: () => void) {
 }
 /** Today reads a running Final Check again every 15 s, for up to 30 minutes. */
 export const CHECKING_MS = 15_000, CHECKING_READS = 120;
+/** CW-34: how long one round of the reads that are tried again may take. A job not read by then counts as not loaded. */
+export const READ_ROUND_MS = 30_000;
 /** Identity is part of the render key as well as the effect: old-company data is never rendered for one frame. */
-export function useJobFacts(tenantId: string, jobIds: readonly string[], includePaymentDay = false) {
+/** `retryFailed` reads a job again quietly until all its facts are known, and never waits on one answer for longer than a round. */
+export function useJobFacts(tenantId: string, jobIds: readonly string[], includePaymentDay = false, retryFailed = includePaymentDay) {
   const ids = JSON.stringify(jobIds);
   const v2 = useV2CloseOut();
-  const key = `${tenantId}:${ids}:${v2}:${includePaymentDay}`;
+  const key = `${tenantId}:${ids}:${v2}:${includePaymentDay}:${retryFailed}`;
   const [saved, setSaved] = useState<{ key: string; facts: Record<string, JobFacts> } | null>(null);
   useEffect(() => {
     let current = true, generation = 0;
     let controller: AbortController | undefined;
     const requested = JSON.parse(ids) as string[];
     // CW-12: while a locked bill's Final Check runs, read again quietly (no loading flash) until it finishes.
-    let timer: ReturnType<typeof setTimeout> | undefined, quietReads = 0, polling = false;
+    let timer: ReturnType<typeof setTimeout> | undefined, roundTimer: ReturnType<typeof setTimeout> | undefined, quietReads = 0, polling = false;
     let facts: Record<string, JobFacts> = {};
     const load = (quiet = false, reread = requested) => {
       const run = ++generation;
-      clearTimeout(timer); if (!quiet) { quietReads = 0; polling = false; facts = {}; }
-      controller?.abort(); controller = new AbortController();
-      const signal = controller.signal;
+      clearTimeout(timer); clearTimeout(roundTimer); if (!quiet) { quietReads = 0; polling = false; facts = {}; }
+      controller?.abort(); const round = controller = new AbortController();
+      const signal = round.signal;
       if (!quiet) setSaved(null);
-      void Promise.all(reread.map(async id => [id, await readJobFacts(id, tenantId, signal, v2, includePaymentDay).catch(() => unavailableFacts)] as const))
+      // One answer that never comes must not hold back the jobs that did load, or the next try.
+      const tooLong = retryFailed ? new Promise<JobFacts>(resolve => {
+        roundTimer = setTimeout(() => { resolve(unavailableFacts); round.abort(); }, READ_ROUND_MS);
+      }) : null;
+      const read = (id: string) => {
+        const facts = readJobFacts(id, tenantId, signal, v2, includePaymentDay).catch(() => unavailableFacts);
+        return tooLong ? Promise.race([facts, tooLong]) : facts;
+      };
+      void Promise.all(reread.map(async id => [id, await read(id)] as const))
         .then(entries => {
           if (!current || run !== generation) return;
+          clearTimeout(roundTimer);
           facts = { ...facts, ...Object.fromEntries(entries) };
           setSaved({ key, facts });
           polling ||= requested.some(id => facts[id]?.checking);
@@ -386,13 +407,13 @@ export function useJobFacts(tenantId: string, jobIds: readonly string[], include
           // stops Today from showing the result. Bounded either way.
           const waiting = polling && requested.some(id => facts[id]?.checking || !jobChecked(facts[id]));
           // CW-34: one failed read hides the whole yearly figure, so read those jobs, and only those, again.
-          const again = waiting ? requested : includePaymentDay ? requested.filter(id => !paidDayRead(facts[id])) : [];
+          const again = waiting ? requested : retryFailed ? requested.filter(id => !paidExtrasKnown(facts[id]) || (includePaymentDay && facts[id]?.paidExtras && !facts[id].paidExtras.paidOn)) : [];
           if (again.length && quietReads < CHECKING_READS) { quietReads++; timer = setTimeout(() => load(true, again), CHECKING_MS); }
         });
     };
     load(); const cleanup = onJobRefresh(requested, () => load());
-    return () => { current = false; clearTimeout(timer); controller?.abort(); cleanup(); };
-  }, [key, ids, tenantId, v2, includePaymentDay]);
+    return () => { current = false; clearTimeout(timer); clearTimeout(roundTimer); controller?.abort(); cleanup(); };
+  }, [key, ids, tenantId, v2, includePaymentDay, retryFailed]);
   return saved?.key === key ? saved.facts : null;
 }
 export type AttentionLink = { label: string; href: string };
@@ -415,8 +436,8 @@ export function attentionJobs(jobs: readonly JobSummary[], decisions: Decisions 
     return links.length ? [{ id: job.id, title: job.title, reasons: links.map(link => link.label), links, href: links[0]!.href }] : [];
   });
 }
-/** CW-34: this job's part in the yearly figure is known: its checks loaded, and so did the payment day if its extras are paid. */
-const paidDayRead = (facts: JobFacts | undefined) => Boolean(facts?.checksAvailable) && (!facts?.paidExtras || Boolean(facts.paidExtras.paidOn));
+/** CW-34: whether this job is paid with extras on its bill is known, either way. */
+export const paidExtrasKnown = (facts: JobFacts | undefined) => Boolean(facts?.checksAvailable) && !facts?.paidExtrasUnknown;
 /** Every check Today needs for this job loaded, including a finished Final Check's items (CW-12). */
 export const jobChecked = (facts: JobFacts | undefined) => Boolean(facts?.checksAvailable) && facts?.foundAvailable !== false;
 export function useAttention(workspace: Workspace, jobs: JobSummary[] | null, facts: Record<string, JobFacts> | null, refreshKey = 0, jobsFailed = false) {

@@ -15,7 +15,7 @@ import { PracticeOffer } from "./practice-job-screens";
 import { guideScope } from "./guide-state";
 import { FeatureMenu } from "./more/feature-menu-screen";
 import { MoneyAtRiskList, useMoneyAtRisk } from "./money-at-risk";
-import { Card, Empty, Head, Legacy, Note, PHOTOS, RailIcon, Screen, Shell, Tag, agreedLine, useJobFacts, useAttention, quoteLine, documentLine, known, money, statusTag, useJobs, type JobFacts, type JobValue, type Workspace } from "./designed-ui";
+import { paidExtrasKnown, Card, Empty, Head, Legacy, Note, PHOTOS, RailIcon, Screen, Shell, Tag, agreedLine, useJobFacts, useAttention, quoteLine, documentLine, known, money, statusTag, useJobs, type JobFacts, type JobValue, type Workspace } from "./designed-ui";
 
 const INNER_SUBTITLE = "One place to manage the job, spot problems early and know what comes next.";
 
@@ -43,7 +43,7 @@ function extrasThisYear(jobs: JobSummary[], facts: Record<string, JobFacts>) {
   for (const job of jobs) {
     const fact = facts[job.id];
     // Don't present a partial total when any job that may be paid (settled, or payment state unknown) failed to load.
-    if (mayHavePaidExtras(job) && !fact?.checksAvailable) return null;
+    if (mayHavePaidExtras(job) && !paidExtrasKnown(fact)) return null;
     if (!fact?.paidExtras) continue;
     if (!fact.paidExtras.paidOn) return null;
     if (fact.paidExtras.paidOn.startsWith(year)) paid[job.id] = fact.value;

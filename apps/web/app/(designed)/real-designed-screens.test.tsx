@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { JobSummary } from "../lib/contracts";
 const state = vi.hoisted(() => ({ jobs: [] as JobSummary[], facts: null as Record<string, JobFacts> | null, decisions: null as Decisions | null,
-  factReads: [] as Array<{ ids: readonly string[]; paymentDay: boolean }>, riskReads: [] as Array<readonly string[] | null> }));
+  factReads: [] as Array<{ ids: readonly string[]; paymentDay: boolean; retry?: boolean | undefined }>, riskReads: [] as Array<readonly string[] | null> }));
 const hooks = vi.hoisted(() => {
   let cursor = 0;
   const slots: unknown[] = [], effects: (() => void)[] = [];
@@ -56,11 +56,11 @@ vi.mock("../ui/close-out-route", async original => ({ ...await original<typeof i
 vi.mock("./designed-ui", async original => {
   const actual = await original<typeof import("./designed-ui")>();
   return { ...actual, Screen: ({ children }: { children: (workspace: Workspace) => React.ReactNode }) => children(workspace),
-    useJobs: () => ({ jobs: state.jobs, failed: false }), useJobFacts: (_tenant: string, ids: readonly string[], paymentDay = false) => { state.factReads.push({ ids, paymentDay }); return state.facts; },
+    useJobs: () => ({ jobs: state.jobs, failed: false }), useJobFacts: (_tenant: string, ids: readonly string[], paymentDay = false, retry?: boolean) => { state.factReads.push({ ids, paymentDay, retry }); return state.facts; },
     useAttention: () => ({ items: actual.attentionJobs(state.jobs, state.decisions, state.facts), complete: state.decisions !== null && state.facts !== null && state.jobs.every(job => actual.jobChecked(state.facts?.[job.id])), loading: state.facts === null && state.decisions === null, failed: state.facts !== null && (state.decisions === null || state.jobs.some(job => !actual.jobChecked(state.facts?.[job.id]))) }) };
 });
 import { StateScreen, shortDate, quoteLine, agreedLine, attentionJobs, projectBillCheck, readJobFacts, unavailableFacts, jobValueV1, catchLabel, type JobFacts, type Decisions, type Workspace } from "./designed-ui";
-import { DesignedNewJob, DesignedJob, JobsList, Overview, MoneyTab, useJobDetail } from "./jobs-screens";
+import { DesignedNewJob, DesignedJob, JobPaidMoment, JobsList, Overview, MoneyTab, useJobDetail } from "./jobs-screens";
 import { Today } from "./home-screens";
 import MoneyPage from "./money/page";
 vi.stubGlobal("React", React);
@@ -557,6 +557,99 @@ it.each(["/value", "/receipts"])("CW-34 reads a paid job again quietly after one
     await vi.advanceTimersByTimeAsync(actual.CHECKING_MS * 3);
     expect([reads(job.id), reads(second)]).toEqual([2, 1]);
     hooks.reset();
+  } finally { closeOut.v2 = false; vi.useRealTimers(); }
+});
+it("CW-34 one paid job's answer that never comes holds nothing back past a round, and is asked for again", async () => {
+  const actual = await vi.importActual<typeof import("./designed-ui")>("./designed-ui");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    vi.stubGlobal("window", new EventTarget());
+    const second = "10000000-0000-4000-8000-000000000009", paidOn = `${new Date().getUTCFullYear()}-01-01`;
+    let hangs = 1;
+    const paid = paidReads({ paidOn });
+    const fetch = vi.fn(async (url: string) => {
+      if (url === `/api/jobs/${job.id}/value` && hangs-- > 0) return new Promise<Response>(() => {});
+      if (!url.startsWith(`/api/jobs/${second}`)) return paid(url);
+      const answer = await paid(url.replaceAll(second, job.id));
+      return response(JSON.parse(JSON.stringify(await answer.json()).replaceAll(job.id, second)));
+    });
+    vi.stubGlobal("fetch", fetch); hooks.active = true; closeOut.v2 = true;
+    const render = () => { hooks.render(); const result = actual.useJobFacts(job.tenantId, [job.id, second], true); hooks.flush(); return result; };
+    render();
+    await vi.advanceTimersByTimeAsync(actual.READ_ROUND_MS - 1);
+    expect(render()).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    await vi.waitFor(() => expect(render()?.[second]?.paidExtras?.paidOn).toBe(paidOn));
+    expect(render()?.[job.id]?.checksAvailable).toBe(false);
+    await vi.advanceTimersByTimeAsync(actual.CHECKING_MS);
+    await vi.waitFor(() => expect(render()?.[job.id]?.paidExtras?.paidOn).toBe(paidOn));
+    hooks.reset();
+  } finally { closeOut.v2 = false; vi.useRealTimers(); }
+});
+it.each([
+  ["no bill lines", "/close-out/account", (body: any) => { delete body.account.lines; }],
+  ["no account on a locked bill", "/close-out/account", (body: any) => { body.account = null; }],
+  ["an extra's bill line without its approval", "/close-out/account", (body: any) => { delete body.account.lines[0].commercialRevisionId; }],
+  ["no approval sources", "/value", (body: any) => { delete body.approvedExtras.sources; }],
+  ["no recorded total", "/value", (body: any) => { body.recordedGross.pence = null; }],
+  ["no paid amount on the invoice", "/customer-invoices", (body: any) => { delete body.invoices[0].paidPence; }],
+])("CW-34 an answer with %s hides the yearly figure instead of showing it short", async (_what, suffix, drop) => {
+  const year = new Date().getUTCFullYear(), paid = paidReads({ paidOn: `${year}-01-01` });
+  vi.stubGlobal("fetch", paid);
+  const whole = await readJobFacts(job.id, job.tenantId, undefined, true, true);
+  vi.stubGlobal("fetch", async (url: string) => {
+    const body = structuredClone(await (await paid(url)).json());
+    if (url.endsWith(suffix)) drop(body);
+    return response(body);
+  });
+  const part = await readJobFacts(job.id, job.tenantId, undefined, true, true);
+  expect([part.paidExtras, part.paidExtrasUnknown]).toEqual([undefined, true]);
+  const second = { ...job, id: "10000000-0000-4000-8000-000000000002" };
+  state.jobs = [job, second].map(item => ({ ...item, customerPayment: "settled" }));
+  state.facts = { [job.id]: whole, [second.id]: part };
+  expect(renderToStaticMarkup(<Today workspace={workspace}/>)).not.toContain("Extras kept this year");
+});
+it("CW-34 the paid screen survives a failed refresh after the last penny, and a job that turns out not paid never shows it", async () => {
+  vi.stubGlobal("fetch", paidReads());
+  const paid = await readJobFacts(job.id, job.tenantId, undefined, true);
+  const { paidExtras: _none, ...unpaid } = paid;
+  const browser = new EventTarget(); vi.stubGlobal("window", browser); hooks.active = true;
+  const render = (facts: JobFacts | undefined) => { hooks.render(); JobPaidMoment({ jobId: job.id, facts }); hooks.flush(); hooks.render(); const shown = JobPaidMoment({ jobId: job.id, facts }); hooks.flush(); return shown !== null; };
+  const record = () => browser.dispatchEvent(new CustomEvent("jobguard:invoice-changed", { detail: { jobId: job.id, paidInvoiceId: invoice.id } }));
+  expect(render(unpaid)).toBe(false);
+  record();
+  expect(render(undefined)).toBe(false);
+  expect(render(unavailableFacts)).toBe(false);
+  expect(render({ ...unpaid, paidExtrasUnknown: true })).toBe(false);
+  expect(render(paid)).toBe(true);
+  hooks.reset();
+  render(unpaid); record();
+  expect(render(unpaid)).toBe(false);
+  expect(render(paid)).toBe(false); // answered already: nothing left to show
+  hooks.reset();
+});
+it("CW-34 only the V2 Money tab asks for failed reads to be tried again", () => {
+  state.factReads = [];
+  for (const [tab, planned] of [["money", true], ["money", false], ["work", true]] as const) renderToStaticMarkup(<DesignedJob jobId={job.id} tab={tab} planned={planned}/>);
+  expect(state.factReads.map(read => read.retry)).toEqual([true, false, false]);
+});
+it("CW-34 a failed read is tried again quietly only where that is asked for", async () => {
+  const actual = await vi.importActual<typeof import("./designed-ui")>("./designed-ui");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    for (const retry of [true, false]) {
+      vi.stubGlobal("window", new EventTarget());
+      let failures = 1; const paid = paidReads();
+      const fetch = vi.fn(async (url: string) => url.endsWith("/value") && failures-- > 0 ? response({ code: "UNAVAILABLE" }, 503) : paid(url));
+      vi.stubGlobal("fetch", fetch); hooks.active = true; closeOut.v2 = true;
+      const render = () => { hooks.render(); const result = actual.useJobFacts(job.tenantId, [job.id], false, retry); hooks.flush(); return result; };
+      render();
+      await vi.waitFor(() => expect(render()?.[job.id]?.checksAvailable).toBe(false));
+      await vi.advanceTimersByTimeAsync(actual.CHECKING_MS);
+      if (retry) await vi.waitFor(() => expect(render()?.[job.id]?.paidExtras?.invoiceIds).toEqual([invoice.id]));
+      else expect(fetch.mock.calls.filter(([url]) => url.endsWith("/value"))).toHaveLength(1);
+      hooks.reset();
+    }
   } finally { closeOut.v2 = false; vi.useRealTimers(); }
 });
 it("uses every saved invoice, including an older outstanding balance", async () => {
