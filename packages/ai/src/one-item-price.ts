@@ -15,7 +15,7 @@ export const oneItemQuestion = (said: string, pence: number, description: string
 // Whole pounds only, said with £ before or "pounds"/"quid" after: "£280", "£1,200", "280 pounds", "1200 quid".
 const FIGURE = String.raw`(?:£\s?(?:\d{1,3}(?:,\d{3})+|\d{1,6})|(?:\d{1,3}(?:,\d{3})+|\d{1,6})\s?(?:pounds|quid))`;
 const END = String.raw`\s*[.!]?\s*$`;
-// "Skip hire £280." / "Skip hire, £280" / "Skip hire for £280" / "Skip hire - 280 pounds"
+// "Skip hire £280." / "Skip hire, £280" / "Skip hire: £280" / "Skip hire for £280" / "Skip hire 280 pounds"
 const after = new RegExp(String.raw`^(?<words>[^\d£]+?)(?:\s*[,:–—-]\s*|\s+for\s+|\s+)(?<price>${FIGURE})${END}`, "iud");
 // "£280 for skip hire." / "280 quid for the skip hire"
 const before = new RegExp(String.raw`^(?<price>${FIGURE})\s+for\s+(?<words>[^\d£]+?)${END}`, "iud");
@@ -25,7 +25,7 @@ const notOnePrice = new RegExp([
   // payments, discounts, totals
   String.raw`or|either|vs|versus|option|options|alternative|no|without|except|omit|omitted|exclude|excluded|due|advance|remaining|rest|left|rebate|voucher|goodwill|subtotal|sub-total|contingency|contingencies|retention|retain|retained|minus|saving|savings|back|tax|taxes|invoice|invoiced|bill|billed|stage|interim|final|instalment|installment|day|days|week|weeks|hour|hours|month|months|deposit|paid|pay|paying|payment|upfront|up front|balance|owed|owing|outstanding|refund|credit|cash|discount|off|less|reduced?|knock|deducted?|total|totals|altogether|overall|all in|all-in|in total|whole job|whole lot|the lot|everything|quote|quoted|price|priced|cost|costs|costing|comes to|come to|works out|budget|deal|free`,
   // repair round 2: negative amounts, money back and reductions (never a positive line price)
-  String.raw`negative|neg|minus|less|off|deduct|deducts|deducted|deducting|deduction|deductions|subtract|subtracts|subtracted|subtracting|refund|refunds|refunded|refunding|reimburse|reimburses|reimbursed|reimbursing|reimbursement|credit|credits|credited|crediting|rebate|rebates|rebated|overpaid|overpay|overpayment|overcharge|overcharged|discount|discounts|discounted|knock|knocked|take away|taken away|takeaway|owe|owed|owing|give back|money back|cashback|cash back`,
+  String.raw`negative|neg|minus|less|off|deduct|deducts|deducted|deducting|deduction|deductions|subtract|subtracts|subtracted|subtracting|refund|refunds|refunded|refunding|reimburse|reimburses|reimbursed|reimbursing|reimbursement|credit|credits|credited|crediting|rebate|rebates|rebated|overpaid|overpay|overpayment|overcharge|overcharged|discount|discounts|discounted|reduction|reductions|reduce|reduces|reducing|subtraction|subtractions|knock|knocked|take away|taken away|takeaway|owe|owed|owing|give back|money back|cashback|cash back`,
   // rates
   String.raw`per|each|every|apiece|daily|weekly|monthly|hourly|rate|a (?:day|week|month|hour|metre|meter|m|sqm|square|linear|room|visit|door|window|item|unit|roll|sheet|bag|tonne|ton|load|go|time|piece|panel|socket|light|radiator|tile|course|run)`,
   // VAT
@@ -53,9 +53,9 @@ export function oneItemPrice(text: string): { words: { start: number; end: numbe
   const match = after.exec(body) ?? before.exec(body);
   if (!match?.groups) return null;
   const words = match.groups.words!, price = match.groups.price!;
-  // Outside review (P1): a sign touching the figure ("Skip hire -£280", "Skip hire, −280 pounds") is a negative amount,
-  // never a price; the separator must not swallow it. A spaced dash ("Skip hire - £280") is still a separator.
-  if (/[-‐‑‒–—―−﹣－]$/u.test(body.slice(0, match.indices!.groups!.price![0]))) return null;
+  // Outside review (P1, then Y8b): a sign before the figure, touching it ("Skip hire -£280") or spaced ("Skip hire - £280"),
+  // may be a negative amount, so it is never read as a price; the recording keeps asking as before.
+  if (/[-‐‑‒–—―−﹣－]\s*$/u.test(body.slice(0, match.indices!.groups!.price![0]))) return null;
   // The words: one plain item. No other number of any kind, no sentence break, no other sign, nothing that makes
   // the figure a rate, a payment, a total, a VAT-inclusive or rough figure, or a correction.
   if (/[\d.!£$€%#@&+*/=()[\]{}"“”]/u.test(words) || /,/u.test(words) || notOnePrice.test(words)) return null;

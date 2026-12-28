@@ -132,6 +132,40 @@ describe("ONE-ITEM: one item and one clear price", () => {
     });
   }
 
+  // Outside review (Y8b): a spaced sign before the figure, and the reduction nouns, are negative amounts too. For every
+  // negative wording the final proposal (not only this step) must hold no positive price.
+  for (const text of [
+    "Skip hire - £280",
+    "Skip hire - £280.",
+    "Skip hire − £280",
+    "Skip hire – £280",
+    "Skip hire — £280",
+    "Skip hire ‑ 280 pounds",
+    "Skip hire -  1,200 quid",
+    "Skip hire, - £280",
+    "Skip hire reduction £280",
+    "Skip hire reductions £280",
+    "Skip hire reduce £280",
+    "Skip hire reducing £280",
+    "Skip hire subtraction £280",
+    "Skip hire subtractions £280",
+    "Skip hire -£280",
+    "Skip hire −£280",
+    "Skip hire negative £280",
+    "Skip hire deduction £280",
+    "Skip hire refunded £280",
+    "Skip hire credited £280",
+    "Skip hire discounted £280",
+    "£280 for skip hire refunded",
+  ]) {
+    it(`“${text}” never ends as a positive price anywhere in the proposal`, async () => {
+      expect(oneItemPrice(text)).toBeNull();
+      const proposal = await read(text);
+      expect(proposal.lines.filter(line => typeof line.unitPricePence.value === "number" && line.unitPricePence.value > 0)).toEqual([]);
+      expect(proposal.questions.some(item => /for one item\. Is that £/u.test(item.question.value))).toBe(false);
+    });
+  }
+
   it("the demo items still ask today's question when two are said together", async () => {
     const proposal = await read("Skip hire £280. Labour £500.");
     expect(proposal.lines.every(line => line.unitPricePence.value === null)).toBe(true);
