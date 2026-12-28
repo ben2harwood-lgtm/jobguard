@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { bareAmountBatch } from "@jobguard/core";
 import { extractCaptureFixture } from "../capture.js";
 import { readSpokenJob } from "../context-reader.js";
 
@@ -59,5 +60,16 @@ describe("CW-01 keeps asking, with no price, whenever the figure could be someth
     const { lines, asked } = await read(text);
     expect(lines.every(([, price]) => price === null)).toBe(true);
     expect(asked).toEqual([]);
+  });
+});
+
+// Planner, 28 Dec walk: the one "Yes, all these prices are right" (CW-02, on v2/main) covers these figures with no
+// change of its own: core's batch reads the same "with no pounds" question the rule asks, and lists each pre-filled row.
+describe("CW-01 figures reach CW-02's one yes", () => {
+  it("the walk's sentence: units, splashback and clean up are listed for the one tap; the rest are not", async () => {
+    const proposal = await extractCaptureFixture(sourceId, "Rip out the old units. Fit new units 1800. Tile the splashback 350. Skip hire 280. Make good and clean up 150.", "cw01");
+    const lines = proposal.lines.map((line, i) => ({ scopeItemId: `s${i}`, description: line.description.value, unitPricePence: line.unitPricePence.value, disposition: "accepted" }));
+    const questions = proposal.questions.map((q, i) => ({ id: `q${i}`, question: q.question.value, answer: null, disposition: "unresolved" }));
+    expect(bareAmountBatch(lines, questions).map(item => [item.line.description, item.pence])).toEqual([["Fit new units", 180000], ["Tile the splashback", 35000], ["clean up", 15000]]);
   });
 });
