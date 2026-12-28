@@ -68,12 +68,13 @@ export function Today({ workspace, practice = false }: { workspace: Workspace; p
   const paidFacts = useJobFacts(workspace.tenantId, paidJobs.map(job => job.id), true);
   // The browser sends a handful of requests to the app at a time, in order. Every job's checks (five reads each) wait
   // until the paid jobs' are in, so a firm with hundreds of jobs doesn't queue the yearly figure behind all of them.
+  // So do the money-at-risk reads (up to three a job): with 59 open jobs they held the figure back for 40 s.
   const paidRead = paidFacts !== null;
   const allFacts = useJobFacts(workspace.tenantId, paidRead ? (jobs ?? []).map(job => job.id) : []);
   const facts = paidRead ? allFacts : null;
   const kept = jobs && paidFacts ? extrasThisYear(paidJobs, paidFacts) : null;
   const attention = useAttention(workspace, jobs, facts, 0, failed);
-  const risk = useMoneyAtRisk(jobs, facts);
+  const risk = useMoneyAtRisk(paidRead ? jobs : null, facts);
   const atRisk = (jobs ?? []).filter(job => risk?.[job.id]?.length);
   const shown = attention.items;
   const active = (jobs ?? []).filter(job => job.status !== "lost" && job.status !== "paid");
