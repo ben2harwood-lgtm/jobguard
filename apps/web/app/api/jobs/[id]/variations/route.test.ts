@@ -1,3 +1,4 @@
+import { FinalAccountLockError, JobWorkStateError } from "@jobguard/core";
 import { expect, it, vi } from "vitest";
 import { pageSessionBinding } from "../../../../lib/page-session";
 import { workspaceApplication } from "../../../../lib/workspace-server";
@@ -30,10 +31,31 @@ async function failedRequest(method: "GET" | "POST", error: unknown) {
 }
 
 it.each(["GET", "POST"] as const)("%s hides infrastructure errors and allows retry", async method => {
-  for (const error of [new Error("connection lost at private-host"), new Error("ECONNRESET"), "unexpected"]) {
+  for (const error of [
+    new Error("connection lost at private-host"), new Error("ECONNRESET"), "unexpected",
+    Object.assign(new Error("relation private_table does not exist"), { code: "42P01" }),
+    new TypeError("UNEXPECTED"), new Error(), null,
+  ]) {
     const response = await failedRequest(method, error);
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ code: "DATABASE_UNAVAILABLE" });
+  }
+});
+
+it("keeps a closed final review as a permanent refusal", async () => {
+  const response = await failedRequest("POST", new FinalAccountLockError("FINAL_REVIEW_CLOSED"));
+  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual({ code: "FINAL_REVIEW_CLOSED" });
+});
+
+it("allows retry if reopening the workspace to resolve a work refusal fails", async () => {
+  vi.mocked(workspaceApplication).mockRejectedValue(new Error("private-host unavailable"));
+  try {
+    const response = await failedRequest("POST", new JobWorkStateError("JOB_WORK_CLOSED"));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ code: "DATABASE_UNAVAILABLE" });
+  } finally {
+    vi.mocked(workspaceApplication).mockReset();
   }
 });
 
