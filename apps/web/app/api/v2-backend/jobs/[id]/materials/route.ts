@@ -1,10 +1,12 @@
+import { v2FeatureMode } from "@jobguard/core";
 import { MaterialsError, QuoteApplicationError, StockError, materialLineCommandV1, materialEnquiryCommandV1 } from "@jobguard/api/workspace";
 import { NextResponse } from "next/server";
 import { practiceFailure } from "../../../../../lib/synthetic-server";
 import { workspaceApplication } from "../../../../../lib/workspace-server";
 
 type Route = { params: Promise<{ id: string }> };
-const enabled = () => process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGUARD_ENV === "synthetic_demo";
+// Rehearsal, or (CW-46 plan area) the V2 pilot. Enquiries stay internal drafts; merchant orders stay off.
+const enabled = () => process.env.JOBGUARD_LOCAL_V2 === "1" && v2FeatureMode(process.env) !== null;
 const reply = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
 function failure(error: unknown) {
   if (error instanceof MaterialsError) return reply({ code: error.code },
