@@ -235,11 +235,14 @@ const paidBill = z.object({
   lock: z.object({ finalAccountRevisionId: z.guid() }),
   account: z.object({ id: z.guid(), lines: z.array(z.object({ kind: z.string(), commercialRevisionId: z.guid() })) }),
 });
-function paidWithExtras(value: JobValue, invoices: PracticeInvoiceResponse["invoices"], raw: unknown) {
+// Codex BD7 P1: a credit or customer credit on ANY invoice of the job, final or stage, leaves it out, so a credited stage
+// (credit notes on stages, #1831) or an overpaid one never puts the job's extras or its stage payment day into the figure.
+function paidWithExtras(value: JobValue, invoices: PracticeInvoiceResponse["invoices"],
+  stages: NonNullable<PracticeInvoiceResponse["stageInvoices"]>, raw: unknown) {
   const extras = value.approvedExtras, paid = value.recordedGross.pence;
   if (!extras.pence || extras.pence < 0 || !extras.sources?.length || !paid || paid < 0 ||
       value.outstandingGross.pence !== 0 || paid !== value.invoicedGross.pence ||
-      invoices.some(i => i.creditedPence !== 0 || i.customerCreditPence !== 0)) return false;
+      [...invoices, ...stages].some(i => i.creditedPence !== 0 || i.customerCreditPence !== 0)) return false;
   const bill = paidBill.safeParse(raw);
   if (!bill.success) return false;
   const { lock, account } = bill.data;
@@ -315,7 +318,7 @@ export async function readJobFacts(jobId: string, tenantId: string, signal?: Abo
   const payment = payments?.payment, blocker = bill?.blocker;
   let paidExtras: JobFacts["paidExtras"];
   if (v2 && acceptance && value && bill && !blocker && payments?.payment.state === "paid" &&
-      paidWithExtras(value, payments.invoices, bill.raw)) {
+      paidWithExtras(value, payments.invoices, payments.stageInvoices, bill.raw)) {
     const paidOn = includePaymentDay ? await optional(() => lastPaymentDay(payments.invoices, payments.stageInvoices, readBound)) : undefined;
     paidExtras = { invoiceIds: payments.invoices.map(i => i.id), ...(paidOn && { paidOn }) };
   }
