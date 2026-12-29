@@ -16,6 +16,7 @@ describe("Enterprise yearly minimum (D16 v2, Appendix A)", () => {
     const sixth = year(3_000_000, [0, 100_000, 200_000, 300_000, 300_000, 900_000]);
     expect([at(sixth, 5).topUpSoFar.pence, at(sixth, 6).feeSoFar.pence, at(sixth, 6).minimumSoFar.pence]).toEqual([350_000, 1_800_000, 1_500_000]);
     expect([at(sixth, 6).topUpSoFar.pence, at(sixth, 6).topUpChange.pence]).toEqual([0, -350_000]);
+    expect([at(sixth, 6).billed.pence, at(sixth, 6).billedSoFar.pence]).toEqual([550_000, 1_800_000]);
   });
   it("bills whichever is bigger at every statement, never both", () => {
     for (const fees of [[0, 0, 0], [500_000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [1, 74_999, 900_000, 0, 3], [75_000, 75_000, 75_001]]) {
@@ -38,13 +39,22 @@ describe("Enterprise yearly minimum (D16 v2, Appendix A)", () => {
     expect(at(year(900_006, [0]), 1).minimumSoFar.pence).toBe(75_000);
     expect(at(year(900_018, [0]), 1).minimumSoFar.pence).toBe(75_002);
   });
-  it("never lets the minimum swallow a refund owed to the customer", () => {
+  it("pays a refund in full while the fee so far is below zero, and later fees use it up", () => {
     // £500 of fee last year is refunded this year: the customer pays the minimum less that £500.
     const row = at(year(900_000, [-50_000]), 1);
     expect([row.topUpSoFar.pence, row.billed.pence]).toEqual([75_000, 25_000]);
     // A refund of this year's fee brings the top-up back, so the total returns to the minimum.
     const back = year(900_000, [200_000, -200_000]);
     expect([at(back, 1).billed.pence, at(back, 2).topUpChange.pence, at(back, 2).billedSoFar.pence]).toEqual([200_000, 150_000, 150_000]);
+  });
+  it("bills the exact totals as the fee crosses zero, with a refund bigger than the minimum", () => {
+    // £750 of minimum a month. Expected totals worked out by hand from the D16 wording.
+    const rows = (fees: readonly number[]) => year(900_000, fees).statements.map(row => [row.billed.pence, row.billedSoFar.pence]);
+    expect(rows([-50_000, 60_000])).toEqual([[25_000, 25_000], [125_000, 150_000]]);
+    expect(rows([-200_000, 0, 150_000, 50_000, 500_000])).toEqual(
+      [[-125_000, -125_000], [75_000, -50_000], [225_000, 175_000], [125_000, 300_000], [200_000, 500_000]]);
+    // Two refunds in a row, then a month with nothing.
+    expect(rows([100_000, -60_000, -60_000, 0])).toEqual([[100_000, 100_000], [50_000, 150_000], [55_000, 205_000], [75_000, 280_000]]);
   });
   it("stops at the last statement issued, and a later statement never changes an earlier one", () => {
     const five = year(900_000, [0, 10_000, 0, 0, 0]), full = year(900_000, [0, 10_000, 0, 0, 0, 800_000, 0]);
@@ -55,6 +65,7 @@ describe("Enterprise yearly minimum (D16 v2, Appendix A)", () => {
     const rows = year(900_000, Array(12).fill(0), { startMonth: "2027-11" }).statements;
     expect([rows[0]!.period, rows[1]!.period, rows[2]!.period, rows[11]!.period]).toEqual(["2027-11", "2027-12", "2028-01", "2028-10"]);
     expect(["2027-01", "2027-10", "2027-12"].map(suggestedEnterpriseMinimumStart)).toEqual(["2027-04", "2028-01", "2028-03"]);
+    expect(() => suggestedEnterpriseMinimumStart("2998-10")).toThrow("INVALID_INPUT");
   });
   it("refuses a pilot, a minimum below £9,000, a 13th statement and anything it does not know", () => {
     for (const change of [{ agreement: "pilot" }, { yearlyMinimumPence: 899_999 }, { yearlyMinimumPence: 900_000.5 }, { feePenceByStatement: [] },

@@ -30,7 +30,7 @@ function addMonths(value: string, months: number): string {
 }
 /** A suggestion for the agreement: three months after the go-live month. */
 export function suggestedEnterpriseMinimumStart(goLiveMonth: unknown): string {
-  return addMonths(parse(month, goLiveMonth), enterpriseMinimumPolicyV2.defaultStartMonthsAfterGoLive);
+  return parse(month, addMonths(parse(month, goLiveMonth), enterpriseMinimumPolicyV2.defaultStartMonthsAfterGoLive));
 }
 
 export const enterpriseMinimumYearInputV1 = z.object({
@@ -63,7 +63,8 @@ export type EnterpriseMinimumYear = Readonly<{
 }>;
 /**
  * Every statement of one minimum year. The top-up so far is the minimum so far less the fee so far, never below zero. A
- * fee total below zero counts as zero there, so a refund owed to the customer is not swallowed by the minimum. The whole
+ * fee total below zero counts as zero there. So billed so far = fee so far + max(0, minimum so far - max(0, fee so far)):
+ * the bigger of the two once the fee is zero or more, and the minimum less the refund while it is below zero. The whole
  * year is worked out from its start each time, so rounding never builds up and nothing carries into the next year.
  */
 export function computeEnterpriseMinimumYear(raw: unknown): EnterpriseMinimumYear {
