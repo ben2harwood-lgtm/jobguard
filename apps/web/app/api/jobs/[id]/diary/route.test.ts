@@ -1,4 +1,5 @@
 import {beforeEach,describe,expect,it,vi} from "vitest";
+vi.mock("server-only",()=>({}));
 const {get,cookie,failure,oldFailure,intake}=vi.hoisted(()=>({get:vi.fn(),cookie:vi.fn(),failure:vi.fn(),oldFailure:vi.fn(),intake:vi.fn()}));
 vi.mock("next/headers",()=>({cookies:async()=>({get:cookie})}));
 vi.mock("../../../../lib/workspace-server",()=>({workspaceApplication:async()=>({jobSources:{diary:get,intake}})}));
@@ -34,4 +35,12 @@ describe("SV-7A Next read adapter",()=>{
   expect((await route.POST(new Request("https://fictional.invalid",{method:"POST",body:"{"}),{params:Promise.resolve({id:"job"})})).status).toBe(400);
   expect(intake).not.toHaveBeenCalled();
  });
+});
+
+it("refuses a queued note from a different page session before intake",async()=>{
+ const response=await route.POST(new Request("https://fictional.invalid/api/jobs/id/diary",{
+  method:"POST",headers:{"x-jobguard-page-session":"other"},body:"{}"
+ }),{params:Promise.resolve({id:"job"})});
+ expect(response.status).toBe(409);
+ expect(intake).not.toHaveBeenCalled();
 });
