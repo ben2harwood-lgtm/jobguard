@@ -3,6 +3,8 @@ BEGIN;
 DO $v2$
 BEGIN
   IF current_database() <> 'jobguard_v2_local' THEN RETURN; END IF;
+  -- The shared schema pass precedes the V2 job policy (2106).
+  IF to_regprocedure('app.v2_job_hidden(uuid,text)') IS NULL THEN RETURN; END IF;
   SET LOCAL ROLE jobguard_migration;
 
   -- A pilot link can be redeemed repeatedly. consumed_at moves on every visit.
@@ -15,9 +17,8 @@ BEGIN
       JOIN app.customer_portal_session s ON (s.tenant_id,s.job_id,s.customer_id,s.grant_id)
         = (g.tenant_id,g.job_id,g.customer_id,g.id)
      WHERE b.tenant_id = app.lp11_policy_tenant()
-       AND b.tenant_id = '11111111-1111-4111-8111-111111111111'::uuid
        AND app.current_actor() IS NOT NULL
-       AND app.current_firm_profile_key() = 'practice:' || b.practice_session_digest
+       AND NOT app.v2_job_hidden(b.tenant_id, b.id::text)
        AND b.id = j AND g.quote_document_id = doc
   $read$;
   REVOKE ALL ON FUNCTION app.v2_quote_opened_at(uuid,uuid) FROM PUBLIC;

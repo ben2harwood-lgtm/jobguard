@@ -6,5 +6,7 @@ A successful link sign-in records an opening. It cannot prove that someone read 
 No rows change. Existing sessions supply the history, including visits before adoption.
 
 The Q99 seed cases exercise unopened, opened and accepted quotes and a second firm in
-the same tenant. To roll back, restore the earlier reader then drop
+the same tenant. The isolated P4 test checks two invited pilot owners against the
+same job and document. The read uses the job policy helper from 2106, as in 2357.
+To roll back, restore the earlier reader then drop
 `app.v2_quote_opened_at(uuid,uuid)` as the migration owner.

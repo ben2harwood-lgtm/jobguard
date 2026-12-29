@@ -1,5 +1,7 @@
 import * as React from "react";
 import { afterEach, beforeEach, expect, it, vi, type Mock } from "vitest";
+import { v2FeatureMode } from "@jobguard/core";
+import { PilotModeProvider } from "./pilot-mode";
 import { QuoteEditor } from "./quote-editor";
 import type { PendingAcceptance, QuoteAcceptanceRead } from "./quote-acceptance-read";
 
@@ -263,4 +265,23 @@ it.each([["12", "Dec", "09"], ["06", "Jun", "10"]])("shows London link and accep
   expect(panel).toContain(`Accepted 28 ${label}, ${hour}:28`);
   expect(panel).not.toContain(acceptedAt);
   expect(panel).toContain("Accepted document v2");
+});
+
+it("shows both London times on the pilot quote panel", async () => {
+  vi.stubEnv("JOBGUARD_LOCAL_V2", "1");
+  vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+  try {
+    PilotModeProvider({ pilot: v2FeatureMode(process.env) === "pilot", children: null });
+    const view = commit({ documentId, documentHash: hash, documentVersion: 1, acceptedAt: "2026-12-28T09:28:37.290Z",
+      statedCustomerName: "Customer", statedMethod: "customer_portal", commandId: crypto.randomUUID(), version: "quote-acceptance-command.v1" });
+    read = async () => response({ ...view, openedAt: "2026-12-28T09:27:00Z" });
+    render(); await settle();
+    const panel = text(render());
+    expect(panel).toContain("Accepted by your customer through the link you sent");
+    expect(panel).toContain("Opened 28 Dec, 09:27");
+    expect(panel).toContain("Accepted 28 Dec, 09:28");
+  } finally {
+    PilotModeProvider({ pilot: false, children: null });
+    vi.unstubAllEnvs();
+  }
 });
