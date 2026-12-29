@@ -12,7 +12,7 @@ import { CrewBriefRepository, DEMO_TENANT_ID, MaterialsEnquiryRepository, Measur
 import { FactReplyRepository, openFactAnswerFor, openFactCommandV1 } from "../../packages/db/dist/index.js";
 import { readV2WalkPhoto, saveV2WalkPhoto, WALK_PHOTO_LIMITS, WALK_PHOTO_PILOT_LIMITS, walkPhotoLimits } from "../../packages/db/dist/index.js";
 // V2-G3
-import { HandoverReleaseRepository, authorizePracticeJob } from "../../packages/db/dist/index.js";
+import { HandoverReleaseRepository, PracticeInvoiceRepository, authorizePracticeJob } from "../../packages/db/dist/index.js";
 // V2-C3C
 import { CrewAvailabilityRepository, CrewContactRepository } from "../../packages/db/dist/index.js";
 // V2-DF-11
@@ -19548,9 +19548,15 @@ test("PILOT-INVOICE done when: in pilot the deposit, both stages and the final i
   assert.deepEqual(final.billTo.address, { addressLines: pinvOther.addressLines, postcode: pinvOther.postcode }, "the other address typed");
   // Builder C's walk (23 Dec): main stores its delivery placeholder as the invoice's recipient; the builder's own views of
   // a pilot invoice name the customer's real address from the frozen paper, and never the placeholder.
+  // Codex BA18: only in the pilot. Outside it (rehearsal on this database) the shared practice list keeps the placeholder,
+  // so no real address is read into a practice path.
   const listed = await app.customerInvoice.get(draftJob);
-  assert.equal(listed.invoices.find(row => row.id === finalId)?.recipient, final.billTo.email, "the paper's customer email");
-  assert.doesNotMatch(JSON.stringify(listed), /example\.invalid/u);
+  assert.equal(listed.invoices.find(row => row.id === finalId)?.recipient, "practice-customer@example.invalid", "outside the pilot: the placeholder");
+  assert.ok(!JSON.stringify(listed).includes(final.billTo.email), "outside the pilot no real address is listed");
+  const { context: listContext } = await authorizePracticeJob(runtime, sessionId, draftJob);
+  const inPilot = await pinvAsPilot(() => new PracticeInvoiceRepository(runtime).list(listContext, draftJob));
+  assert.equal(inPilot.find(row => row.id === finalId)?.recipient, final.billTo.email, "in the pilot: the paper's customer email");
+  assert.doesNotMatch(JSON.stringify(inPilot), /example\.invalid/u);
   assert.ok(pdf.includes("(7 Fictional Road) Tj") && pdf.includes("(BS6 2BB) Tj"));
   assert.deepEqual([final.netPence, final.taxPence, final.totalPence].map(String), [finalInvoice.fullNetPence, finalInvoice.fullTaxPence, finalInvoice.fullTotalPence]);
   assert.equal(final.lines.reduce((sum, line) => sum + line.netPence, 0), final.netPence, "the lines add up to the net");
@@ -19567,6 +19573,11 @@ test("PILOT-INVOICE done when: in pilot the deposit, both stages and the final i
   await pinvFinal(sessionId, draftJob, Q133_VAT, { kind: "site" });
   assert.equal((await pinvRows(draftJob)).length, 4);
   assert.deepEqual((await pinvRead(sessionId, draftJob, finalId)).document.billTo.address.postcode, "BS6 2BB", "the first copy is kept");
+  // Codex BA18: a replay keeps the copy before rebuilding anything, so details missing today (here no billing answer) don't
+  // make it look as if nothing was issued.
+  await pinvFinal(sessionId, draftJob, Q133_VAT, undefined);
+  assert.equal((await pinvRead(sessionId, draftJob, finalId)).document.billTo.address.postcode, "BS6 2BB", "the kept copy, not a refusal");
+  assert.equal((await pinvRows(draftJob)).length, 4);
   });
 });
 
