@@ -1,3 +1,5 @@
+import FinishAndBillPage from "../(designed)/jobs/[id]/finish/page";
+import { FinishWalk } from "../(designed)/jobs/[id]/finish/finish-walk";
 import * as React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FinalCheckReveal } from "./final-check-reveal";
@@ -508,4 +510,42 @@ it("after a failed first read, the next good read is announced", async () => {
  fetch.mockImplementation(async(input:string)=>response(input.endsWith("/disputes")?[]:saved("completed")));
  window.dispatchEvent(new CustomEvent(JOB_SAVED_EVENT,{detail:{jobId}}));await tick();await tick();render();
  expect(heard).toEqual([jobId,jobId]);
+});
+
+vi.mock("../(designed)/jobs-screens", () => ({ DesignedJob: () => null }));
+it.each(["pilot_no_charge", "synthetic_demo"])("Finish and bill after lock in %s", async mode => {
+  vi.stubEnv("JOBGUARD_LOCAL_V2", "1");
+  vi.stubEnv("JOBGUARD_ENV", mode);
+  try {
+    const root = await FinishAndBillPage({ params: Promise.resolve({ id: jobId }) });
+    const fetch = server();
+    status = "completed";
+    fetch.mockResolvedValueOnce(response({
+      version: "job-work-state-read.v1", jobId, events: [], links: [],
+      lock: { id: lockId, lockedAt: "2026-12-28T12:00:00.000000Z" }, environment: "synthetic_demo", realExternalActions: 0,
+    }));
+    // Run each mounted component's effects, then render its saved response.
+    async function mount<T>(component: () => T) {
+      hooks.reset();
+      component();
+      hooks.effects();
+      await tick();
+      hooks.render();
+      return component();
+    }
+    const walk = await mount(() => FinishWalk(root.props.children.props));
+    expect(walk.props.current).toBe("check");
+    const reveal = nodes(walk.props.body("check")).find(n => n.type === FinalCheckReveal)!;
+    const tree = await mount(() => FinalCheckReveal(reveal.props as React.ComponentProps<typeof FinalCheckReveal>));
+    expect(text(tree)).toContain("didn't spot anything missing");
+    const history = nodes(tree).find(n => typeof n.type === "function" && n.type.name === "HistoricalEvidence");
+    fetch.mockResolvedValue(response({}, false, 403));
+    const form = history && await mount(() => (history.type as React.FunctionComponent)(history.props));
+    const reads = fetch.mock.calls.filter(([url]) => url.endsWith("/historical-evidence"));
+    expect(reads).toHaveLength(mode === "synthetic_demo" ? 1 : 0);
+    expect(Boolean(history)).toBe(mode === "synthetic_demo");
+    expect(text(form ?? null).includes("Imported evidence could not load")).toBe(mode === "synthetic_demo");
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
