@@ -19388,6 +19388,39 @@ test("CW-11c: a job that issued net-only invoices before CW-11c (its accepted qu
   }
 });
 
+// Codex BA17 P1: before CW-11c a job could have a quote and locked final account priced with VAT (£744) and net-only stage
+// invoices (Q152, builder not registered by then). 2324 zeroed the final invoice's VAT after main's total check; 2360 moves
+// that line before the check, so it must still let this job's net-only final invoice through against the account's net.
+test("CW-11c: a pre-CW-11c job with a final account priced with VAT and a net-only deposit still issues its final invoice net only", async () => {
+  const { app, draftJob, account, drafts } = await q152Checked();
+  const replica = async (sql, params) => {
+    await admin.query("BEGIN");
+    try { await admin.query("SET LOCAL session_replication_role = replica"); await admin.query(sql, params); await admin.query("COMMIT"); }
+    catch (error) { await admin.query("ROLLBACK"); throw error; }
+  };
+  const { rows: [accepted] } = await admin.query("SELECT document_id AS id FROM app.quote_acceptance WHERE job_id = $1", [draftJob]);
+  const { rows: [locked] } = await admin.query(`SELECT net_pence::text AS net, tax_pence::text AS tax, total_pence::text AS total
+    FROM app.final_account_revision WHERE id = $1`, [account.id]);
+  assert.deepEqual([locked.net, locked.tax, locked.total], ["62000", "12400", "74400"], "the locked account carries VAT");
+  try {
+    // Then (Q152, before CW-11c) the builder said "not registered" and the deposit was issued net only. Today's gate keeps
+    // the quote's mode, so the mark is lent to the accepted document for that one issue and then taken off again.
+    await q133Register(app, false);
+    await replica("UPDATE app.quote_document_version SET snapshot = snapshot || '{\"noVat\":true}' WHERE id = $1", [accepted.id]);
+    const deposit = (await app.stageInvoices.command(draftJob, q149Issue(drafts[0], { checklist: q152None() }))).invoice;
+    await replica("UPDATE app.quote_document_version SET snapshot = snapshot - 'noVat' WHERE id = $1", [accepted.id]);
+    assert.deepEqual([deposit.taxPence, deposit.vatNumber], ["0", null]);
+    assert.equal((await app.quote.get(draftJob)).taxTreatment, "standard_rate_20");
+    // The final invoice: net only, the account's net to the penny, nothing refused.
+    await app.closeOut.command(draftJob, { version: "v2-final-invoice.issue.v1", issue: q152Final(account), checklist: q152None() });
+    const { rows: [final] } = await admin.query(`SELECT net_pence::text AS net, tax_pence::text AS tax, total_pence::text AS total
+      FROM app.customer_invoice WHERE job_id = $1`, [draftJob]);
+    assert.deepEqual([final.net, final.tax, final.total], ["62000", "0", "62000"]);
+  } finally {
+    await q133Register(app);
+  }
+});
+
 // CW-11c outside review (P1): with no VAT answer on record the job's mode falls back to the standard rate, so in pilot a
 // real firm could send a customer a price with 20% VAT it may not charge. In pilot nothing is previewed or first sent until
 // the builder has answered; once they answer "not VAT-registered" and save, the quote shows No VAT. Rehearsal is unchanged.
@@ -19473,6 +19506,8 @@ test("CW-11c: 2360 is safe to run twice, puts the no-VAT line just before main's
   const noVat = " IF app.v2_invoice_no_vat(p_tenant,p_job,p_command) THEN tax:=0; gross:=net; END IF;";
   assert.equal(before.prosrc.split(noVat).length, 2, "the no-VAT line once");
   assert.ok(before.prosrc.includes(`${noVat}\n IF p_kind='final' AND ROW(net,tax,gross) IS DISTINCT FROM`), "right before the total check");
+  assert.ok(before.prosrc.includes("AND NOT (tax=0 AND gross=net AND net=final_row.net_pence AND final_row.total_pence=final_row.net_pence+final_row.tax_pence AND app.v2_invoice_no_vat(p_tenant,p_job,p_command) AND NOT EXISTS (SELECT FROM app.quote_acceptance qa"),
+    "a no-VAT invoice still matches a pre-CW-11c account priced with VAT (Codex BA17)");
   assert.deepEqual([before.owner, before.definer], ["jobguard_migration", true]);
   assert.equal(before.acl, q74Authority["app.issue_lock_bound_customer_invoice"][3]);
 });
