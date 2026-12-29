@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { priceBookRateCommandV1 } from "@jobguard/db";
 import { priceFromBook } from "@jobguard/core";
-import { attemptFor, blankDraft, commandFor, draftOf, explain, fitRule, NAME_CANNOT_MATCH, loadProblemText, percentText, priceText, problems, problemText, reconcile, saveProblemText,
-  toBasisPoints, toPence, unconfirmed, type Attempt, type Draft, type Rate } from "./prices-form";
+import { attemptFor, blankDraft, commandFor, conflictFields, draftOf, explain, fitRule, NAME_CANNOT_MATCH, loadProblemText, percentText, priceText, problems, problemText, reconcile, saveProblemText,
+  toBasisPoints, toPence, unconfirmed, unconfirmedConflict, type Attempt, type Draft, type Rate } from "./prices-form";
 
 const ids = { commandId: "11111111-1111-4111-8111-111111111111", rateId: "22222222-2222-4222-8222-222222222222" };
 const draft = (patch: Partial<Draft>): Draft => ({ ...blankDraft, name: "Double socket", price: "65", ...patch });
@@ -103,35 +103,94 @@ describe("V2-Q92-UI price form", () => {
     expect(unconfirmed("PRICE_BOOK_INVALID")).toBe(false);
   });
 
-  it("keeps one rate id for the life of an add, so a correction after a lost answer changes that rate instead of adding a second", () => {
-    // A stand-in for the price book: receipts replay, and a rate's next revision must name the one before it.
+  it("keeps one rate id for the life of an add: an unchanged retry replays without revision 2 or extra audit, a correction writes revision 2, and an advanced revision conflicts", () => {
+    // A stand-in for the price book: receipts replay (no revision or audit), and a rate's next revision must name the one before it.
     const receipts = new Map<string, string>(), heads = new Map<string, number>();
+    let audits = 0;
     const record = (command: ReturnType<typeof commandFor>) => {
       const seen = receipts.get(command.commandId), body = JSON.stringify(command);
       if (seen !== undefined) { if (seen !== body) throw new Error("PRICE_BOOK_COMMAND_CONFLICT"); return; }
       if ((heads.get(command.rateId) ?? 0) !== command.expectedRevision) throw new Error("PRICE_BOOK_VERSION_CONFLICT");
-      receipts.set(command.commandId, body); heads.set(command.rateId, command.expectedRevision + 1);
+      receipts.set(command.commandId, body); heads.set(command.rateId, command.expectedRevision + 1); audits += 1;
     };
     let n = 0; const newId = () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`;
     const adding = draft({ newRateId: "66666666-6666-4666-8666-666666666666" });
     const first = attemptFor(null, adding, false, newId);
-    record(commandFor(adding, first.ids)); // £65 kept; its answer was lost
+    record(commandFor(adding, first.ids)); // £65 kept as revision 1; its answer was lost
+    expect(audits).toBe(1);
+    const listed = row({ rateId: adding.newRateId!, revision: 1, kind: "item", name: "Double socket", trade: "Electrics", unit: "each", pencePerUnit: 6500, markupBasisPoints: 0 });
+    // PB-01: retrying the recovered add unchanged (even with equivalent formatting like "65.00") stays at revision 0
+    // and replays the original command id: no revision 2 and no second audit entry.
+    const unchanged = reconcile(adding, [listed]);
+    expect(unchanged).toBe(adding);
+    expect(reconcile({ ...adding, price: "65.00" }, [listed])).toMatchObject({ rateId: null, revision: 0 });
+    const retry = attemptFor(first, unchanged, false, newId);
+    expect(retry.ids).toEqual(first.ids);
+    record(commandFor(unchanged, retry.ids));
+    expect([...heads]).toEqual([[adding.newRateId, 1]]);
+    expect(audits).toBe(1);
+    expect(unconfirmedConflict(adding, [listed])).toBeNull();
+    expect(unconfirmedConflict(adding, [])).toBeNull();
     const corrected = { ...adding, price: "70" };
     // Without the reloaded book the correction still names the same rate, so the book refuses it rather than add one.
     expect(commandFor(corrected, attemptFor(first, corrected, false, newId).ids).rateId).toBe(adding.newRateId);
     expect(() => record(commandFor(corrected, attemptFor(first, corrected, false, newId).ids))).toThrow("PRICE_BOOK_VERSION_CONFLICT");
-    // With it, the form becomes a change to the kept rate, and the correction is its next revision.
-    const listed = row({ rateId: adding.newRateId!, revision: 1, kind: "item", name: "Double socket", trade: "Electrics", unit: "each", pencePerUnit: 6500, markupBasisPoints: 0 });
+    // With it, a genuine edit becomes a change to the kept rate, and the correction is its next revision.
     const reconciled = reconcile(corrected, [listed]);
     expect(reconciled).toMatchObject({ rateId: adding.newRateId, revision: 1, price: "70" });
     record(commandFor(reconciled, attemptFor(first, reconciled, false, newId).ids));
     expect([...heads]).toEqual([[adding.newRateId, 2]]);
+    expect(audits).toBe(2);
     // Nothing kept: the form stays an add. A saved rate's form is never touched.
     expect(reconcile(corrected, [])).toBe(corrected);
-    // Changed by someone else since the add: still bound to revision 1, so the next save is a conflict to compare.
-    expect(reconcile(corrected, [{ ...listed, revision: 2, pencePerUnit: 7200 }])).toMatchObject({ rateId: adding.newRateId, revision: 1 });
-    const changing = draftOf(listed);
-    expect(reconcile(changing, [listed])).toBe(changing);
+    // Changed by someone else since the add (advanced revision): whether the builder edited or not, and even if the
+    // advanced revision returned to £65, reconcile binds to revision 1 (never replays rev 0, never adopts rev 2/3)
+    // and unconfirmedConflict surfaces the advanced rate immediately.
+    const rev2 = { ...listed, revision: 2, pencePerUnit: 7200 };
+    const rev3Same = { ...listed, revision: 3, pencePerUnit: 6500 };
+    for (const candidate of [adding, corrected]) {
+      const bound = reconcile(candidate, [rev2]);
+      expect(bound).toMatchObject({ rateId: adding.newRateId, revision: 1 });
+      expect(() => record(commandFor(bound, attemptFor(first, bound, false, newId).ids))).toThrow("PRICE_BOOK_VERSION_CONFLICT");
+      expect(reconcile(candidate, [rev3Same])).toMatchObject({ rateId: adding.newRateId, revision: 1 });
+    }
+    expect(unconfirmedConflict(adding, [rev2])).toEqual({ latest: rev2 });
+    expect(unconfirmedConflict(adding, [rev3Same])).toEqual({ latest: rev3Same });
+    // Existing rate after an unconfirmed edit: unchanged rev+1 stays replayable; different values, rev+2 or retired conflict immediately.
+    const editing = { ...draftOf(listed), price: "70" };
+    expect(reconcile(editing, [listed])).toBe(editing);
+    expect(unconfirmedConflict(editing, [listed])).toBeNull();
+    expect(unconfirmedConflict(editing, [{ ...listed, revision: 2, pencePerUnit: 7000 }])).toBeNull();
+    expect(unconfirmedConflict(editing, [rev2])).toEqual({ latest: rev2 });
+    expect(unconfirmedConflict(editing, [{ ...listed, revision: 3, pencePerUnit: 7000 }])).toEqual({ latest: { ...listed, revision: 3, pencePerUnit: 7000 } });
+    expect(unconfirmedConflict(editing, [])).toEqual({ latest: null });
+  });
+
+  it("compares every differing field before Keep my changes", () => {
+    const saved = row({ kind: "item", name: "Double socket", trade: "Electrics", unit: "each", pencePerUnit: 7200, markupBasisPoints: 0 });
+    expect(conflictFields(draft({ price: "75" }), saved)).toEqual([{ label: "Price", saved: "£72.00", yours: "£75.00" }]);
+    // Trade or kind changed elsewhere with the same name and price is still shown.
+    expect(conflictFields(draft({ price: "72", trade: "Plumbing" }), saved)).toEqual([{ label: "Trade", saved: "Electrics", yours: "Plumbing" }]);
+    expect(conflictFields(draft({ price: "72" }), saved)).toEqual([]);
+    // Switching between fitted item and marked-up material compares kind, price/cost and markup.
+    const materialSaved = row({ kind: "material", name: "Tile adhesive", trade: "Tiling", unit: "bag", pencePerUnit: 1800, markupBasisPoints: 1250 });
+    expect(conflictFields(draft({ kind: "item", name: "Grey adhesive", trade: "Other", unit: "tub", price: "22", markup: "0" }), materialSaved)).toEqual([
+      { label: "Kind", saved: "Material", yours: "Fitted item" },
+      { label: "Trade", saved: "Tiling", yours: "Other" },
+      { label: "Name", saved: "Tile adhesive", yours: "Grey adhesive" },
+      { label: "Priced by", saved: "bag", yours: "tub" },
+      { label: "Price / cost", saved: "£18.00", yours: "£22.00" },
+      { label: "Markup", saved: "12.5%", yours: "None" },
+    ]);
+    // Two materials compare Your cost and Markup, and handle in-progress invalid text safely.
+    expect(conflictFields({ ...draftOf(materialSaved), price: "19.50", markup: "20" }, materialSaved)).toEqual([
+      { label: "Your cost", saved: "£18.00", yours: "£19.50" },
+      { label: "Markup", saved: "12.5%", yours: "20%" },
+    ]);
+    expect(conflictFields({ ...draftOf(materialSaved), price: "bad", markup: "" }, materialSaved)).toEqual([
+      { label: "Your cost", saved: "£18.00", yours: "bad" },
+      { label: "Markup", saved: "12.5%", yours: "—" },
+    ]);
   });
 
   it("says a failed list load changed nothing about a save", () => {

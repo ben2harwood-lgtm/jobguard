@@ -4,8 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { PriceBookTrade, PricedLine } from "@jobguard/core";
 import { Card, Head, Note, Screen, Shell, Tag } from "../designed-ui";
 import { PRICE_BOOK_MAX_PENCE } from "@jobguard/core";
-import { attemptFor, blankDraft, commandFor, draftOf, explain, fitRule, kindLabel, loadProblemText, priceText, problems, problemText, reconcile, saveProblemText,
-  toPence, trades, unconfirmed, type Attempt, type Draft, type Rate } from "./prices-form";
+import { attemptFor, blankDraft, commandFor, conflictFields, draftOf, explain, fitRule, kindLabel, loadProblemText, priceText, problems, problemText, reconcile, saveProblemText,
+  toPence, trades, unconfirmed, unconfirmedConflict, type Attempt, type Draft, type Rate } from "./prices-form";
 import { ImportPrices, importProblemText, type importCommand } from "./prices-import";
 
 const tap = { minWidth: 44, minHeight: 44 } as const;
@@ -140,6 +140,30 @@ function CheckLine({ book, session, onStale }: { book: number; session: string |
 /** What another editor saved while this form was open: the rate as it now stands, or null when it was taken out. */
 type Conflict = { latest: Rate | null };
 
+/** Field-level comparison shown before "Keep my changes" when someone else saved or stopped using the price first. */
+export function RateConflict({ draft, latest, onKeepMine, onUseSaved, onDiscard }: {
+  draft: Draft; latest: Rate | null; onKeepMine: () => void; onUseSaved: () => void; onDiscard: () => void;
+}) {
+  const fields = latest ? conflictFields(draft, latest) : [];
+  return <div role="alert" data-testid="rate-conflict"><Note tone="warning">
+    {latest
+      ? <>
+          <p>Saved by someone else: {latest.name} ({kindLabel[latest.kind]}, {latest.trade}), {priceText(latest)}.</p>
+          {fields.length > 0
+            ? <ul data-testid="rate-conflict-fields" style={{ margin: "8px 0", paddingLeft: 20 }}>
+                {fields.map(field => <li key={field.label}><strong>{field.label}:</strong> saved {field.saved}; yours {field.yours}</li>)}
+              </ul>
+            : <p data-testid="rate-conflict-same">Your changes match the saved price.</p>}
+        </>
+      : <p>Someone else stopped using this price, so your changes cannot be saved to it.</p>}
+    <div className="form-actions" style={{ flexWrap: "wrap" }}>
+      {latest && <Action primary onClick={onKeepMine}>Keep my changes</Action>}
+      {latest && <Action onClick={onUseSaved}>Use the saved price</Action>}
+      {!latest && <Action onClick={onDiscard}>Discard my changes</Action>}
+    </div>
+  </Note></div>;
+}
+
 /**
  * Everything on this screen belongs to the session that first loaded it. A reload answered for another session (an
  * account switch in another tab) is never shown and never saved into: the screen goes stale and asks for a reload.
@@ -182,20 +206,24 @@ function Prices({ bind, onBookChanged, onStale, refresh }: { bind: string; onBoo
   const term = search.trim().toLowerCase();
   const shown = useMemo(() => (rates ?? []).filter(r => !term || `${r.name} ${r.trade} ${r.unit}`.toLowerCase().includes(term)), [rates, term]);
   const groups = trades.map(trade => [trade, shown.filter(r => r.trade === trade)] as const).filter(([, list]) => list.length > 0);
-  const close = () => { setDraft(null); setRetiring(null); setConflict(null); };
+  const close = () => { lastAttempt.current = null; setDraft(null); setRetiring(null); setConflict(null); };
 
   async function send(next: Draft, retired: boolean, message: string) {
     if (!book || !bound.current) return;
+    // A recovered add stays at revision 0 when retried unchanged (replaying its command id with no duplicate revision
+    // or audit row), and promotes to revision 1 as soon as the builder changes a field or another editor moved ahead.
+    const effective = !retired ? reconcile(next, book.rates) : next;
+    if (effective !== next) setDraft(effective);
     setBusy(true); setFailed(""); setDone("");
     // The same change tried again keeps its ids, so a save whose answer was lost is never added twice.
-    const attempt = lastAttempt.current = attemptFor(lastAttempt.current, next, retired, () => crypto.randomUUID());
+    const attempt = lastAttempt.current = attemptFor(lastAttempt.current, effective, retired, () => crypto.randomUUID());
     try {
       // Always the session the screen first loaded, never whatever a later reload returned.
-      await call(API, commandFor(next, attempt.ids, retired), bound.current, SAVE_TIMEOUT_MS);
+      await call(API, commandFor(effective, attempt.ids, retired), bound.current, SAVE_TIMEOUT_MS);
       lastAttempt.current = null;
       // Saved: the checker's old answers go now, whether or not the list then reloads.
       onBookChanged();
-      setDone(message);
+      setDone(effective !== next ? `Changed “${effective.name.trim()}”.` : message);
       await load();
       close();
     } catch (error) {
@@ -207,14 +235,22 @@ function Prices({ bind, onBookChanged, onStale, refresh }: { bind: string; onBoo
         // Keep the builder's edits; show what was saved instead and let them choose.
         lastAttempt.current = null;
         const reloaded = await load();
-        if (reloaded) setConflict({ latest: reloaded.rates.find(rate => rate.rateId === (next.rateId ?? next.newRateId)) ?? null });
+        if (reloaded) setConflict({ latest: reloaded.rates.find(rate => rate.rateId === (effective.rateId ?? effective.newRateId)) ?? null });
       } else if (code === "PRICE_BOOK_VERSION_CONFLICT" || code === "PRICE_BOOK_COMMAND_CONFLICT") {
         lastAttempt.current = null; close(); await load();
       } else if (unconfirmed(code)) {
         // It may have been kept: the checker forgets old answers, and the form follows what the book now holds.
         onBookChanged();
         const reloaded = await load();
-        if (reloaded && !retired) setDraft(current => current && reconcile(current, reloaded.rates));
+        if (reloaded && !retired) {
+          setDraft(current => current && reconcile(current, reloaded.rates));
+          const ahead = unconfirmedConflict(effective, reloaded.rates);
+          if (ahead) {
+            lastAttempt.current = null;
+            setFailed(saveProblemText("PRICE_BOOK_VERSION_CONFLICT"));
+            setConflict(ahead);
+          }
+        }
       }
     } finally { setBusy(false); }
   }
@@ -247,16 +283,10 @@ function Prices({ bind, onBookChanged, onStale, refresh }: { bind: string; onBoo
       onCancel={() => { setImporting(false); setFailed(""); }}/></>;
   }
   if (draft && canEdit) {
-    const conflictNote = conflict && <div role="alert" data-testid="rate-conflict"><Note tone="warning">
-      {conflict.latest
-        ? <p>Saved by someone else: {conflict.latest.name}, {priceText(conflict.latest)}.</p>
-        : <p>Someone else stopped using this price, so your changes cannot be saved to it.</p>}
-      <div className="form-actions" style={{ flexWrap: "wrap" }}>
-        {conflict.latest && <Action primary onClick={() => { setDraft({ ...draft, rateId: conflict.latest!.rateId, revision: conflict.latest!.revision }); setConflict(null); setFailed(""); }}>Keep my changes</Action>}
-        {conflict.latest && <Action onClick={() => { setDraft(draftOf(conflict.latest!)); setConflict(null); setFailed(""); }}>Use the saved price</Action>}
-        {!conflict.latest && <Action onClick={() => { close(); setFailed(""); }}>Discard my changes</Action>}
-      </div>
-    </Note></div>;
+    const conflictNote = conflict && <RateConflict draft={draft} latest={conflict.latest}
+      onKeepMine={() => { setDraft({ ...draft, rateId: conflict.latest!.rateId, revision: conflict.latest!.revision }); setConflict(null); setFailed(""); }}
+      onUseSaved={() => { setDraft(draftOf(conflict.latest!)); setConflict(null); setFailed(""); }}
+      onDiscard={() => { close(); setFailed(""); }}/>;
     return <RateForm draft={draft} setDraft={setDraft} busy={busy} failed={failed} conflict={conflictNote || undefined}
       onCancel={() => { close(); setFailed(""); }}
       onKeep={() => void send(draft, false, draft.rateId ? `Changed “${draft.name.trim()}”.` : `Added “${draft.name.trim()}”. Try a quote line in the checker below.`)}/>;

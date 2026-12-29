@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "nb-pb-01": {
+      "branches": ["nb/pb-01"],
+      "note": "PB-01 (follow-up to PR #1151 r3/r8): Your prices shows a field-level comparison before Keep my changes, retries a recovered add without writing a duplicate revision 2 + audit row, and surfaces advanced revisions on reconcile. No migration, repository, auth or money change.",
+      "allow": [
+        "apps/web/app/(designed)/prices/prices-form.ts",
+        "apps/web/app/(designed)/prices/prices-form.test.ts",
+        "apps/web/app/(designed)/prices/prices-screen.tsx",
+        "apps/web/app/(designed)/prices/prices-screen.test.tsx",
+        "tools/v2/prices.browser.test.mjs"
+      ]
+    }
+  }
+}
