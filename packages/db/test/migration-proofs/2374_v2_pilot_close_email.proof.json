@@ -1,0 +1,6 @@
+{
+  "migration": "2374_v2_pilot_close_email.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

@@ -1,7 +1,7 @@
 // V2-G2 (Q56): handover pack versions. Same mode and access checks as the G1 snag register.
 import type { Pool } from "pg";
-import { JobSourceError } from "@jobguard/core";
-import { HandoverError, HandoverRepository, practiceMaterialPool } from "@jobguard/db";
+import { JobSourceError, v2FeatureMode } from "@jobguard/core";
+import { HandoverError, HandoverRepository, practiceMaterialPool, requireV2Features } from "@jobguard/db";
 import { PracticeAccess } from "../practice-access.js";
 
 export { HandoverError, handoverPreviewV1, handoverSaveCommandV1, type HandoverSaveCommand, type HandoverVersion } from "@jobguard/db";
@@ -12,17 +12,19 @@ export class HandoverApplication {
   constructor(private readonly pool: Pool, private readonly sessionId?: string) {
     this.assertMode(); this.access = new PracticeAccess(pool, sessionId);
   }
+  /** Rehearsal, or (HO-SEND) the V2 pilot: saving a version sends nothing; the pilot's one email is the release. */
   private assertMode() {
-    if (process.env.JOBGUARD_ENV !== "synthetic_demo" || process.env.JOBGUARD_LOCAL_V2 !== "1") throw new JobSourceError("SYNTHETIC_MODE_REQUIRED");
+    if (v2FeatureMode(process.env) === null) throw new JobSourceError("SYNTHETIC_MODE_REQUIRED");
   }
   private async open(jobId: string) {
     this.assertMode();
+    const mode = await requireV2Features(this.pool, "open");
     const auth = await this.access.job(jobId);
-    return { auth, handover: new HandoverRepository(practiceMaterialPool(this.pool, auth.digest)) };
+    return { mode, auth, handover: new HandoverRepository(practiceMaterialPool(this.pool, auth.digest)) };
   }
   async read(jobId: string) {
-    const { auth, handover } = await this.open(jobId);
-    return { version: "v2-handover-view.v1" as const, environment: "synthetic_demo" as const, jobId,
+    const { mode, auth, handover } = await this.open(jobId);
+    return { version: "v2-handover-view.v1" as const, environment: mode === "pilot" ? "pilot_no_charge" as const : "synthetic_demo" as const, jobId,
       ...await handover.view(auth.context, jobId), realExternalActions: 0 as const };
   }
   /** Preview (writes nothing) or save a version, by `version`. */
@@ -41,6 +43,7 @@ const statuses: Record<HandoverError["code"], number> = { HANDOVER_INVALID_COMMA
 /** This piece's refusals; null falls back to the job-source mapping. */
 export function handoverFailure(error: unknown): { status: number; body: Record<string, unknown> } | null {
   if (!(error instanceof HandoverError)) return null;
-  return { status: statuses[error.code], body: { code: error.code, environment: "synthetic_demo",
+  return { status: statuses[error.code], body: { code: error.code,
+    environment: v2FeatureMode(process.env) === "pilot" ? "pilot_no_charge" : "synthetic_demo",
     ...(error.refused.length && { refused: error.refused }) } };
 }

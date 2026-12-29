@@ -21,11 +21,17 @@ export type HandoverLinkPhoto = { contentType: "image/png" | "image/jpeg" | "ima
 
 export class HandoverReleaseError extends Error {
   constructor(readonly code: "HANDOVER_RELEASE_INVALID_COMMAND" | "HANDOVER_RELEASE_NOT_FOUND" | "HANDOVER_SITE_NOT_COMPLETE" |
-    "HANDOVER_NO_RECIPIENT" | "HANDOVER_RELEASE_COMMAND_CONFLICT" | "HANDOVER_LINK_REFUSED" | "HANDOVER_RELEASE_STALE") { super(code); }
+    "HANDOVER_NO_RECIPIENT" | "HANDOVER_RELEASE_COMMAND_CONFLICT" | "HANDOVER_LINK_REFUSED" | "HANDOVER_RELEASE_STALE"
+    | "HANDOVER_EMAIL_REQUIRED" | "HANDOVER_RECIPIENT_CHANGED") { super(code); }
 }
 
 export type HandoverRelease = { releaseId: string; version: number; recipient: string; releasedAt: string; expiresAt: string;
-  acknowledgedAt: string | null; superseded: boolean };
+  acknowledgedAt: string | null; superseded: boolean;
+  /** HO-SEND, pilot only (2374): null = never emailed (rehearsal); "claimed" = claimed but no provider answer was
+   * recorded, which the screen treats as not confirmed. */
+  emailed: "sent" | "not_confirmed" | "claimed" | null };
+/** HO-SEND: what the provider said about one pilot handover email. */
+export type HandoverEmailOutcome = { kind: "succeeded"; providerReference: string } | { kind: "outcome_unknown"; code: string };
 export type HandoverLinkView = { status: "open"; version: number; firmName: string; releasedAt: string; expiresAt: string;
   content: HandoverContent; newerAvailable: boolean; acknowledgedAt: string | null };
 
@@ -41,9 +47,13 @@ export class HandoverReleaseRepository {
       SELECT r.id AS "releaseId", r.version, r.recipient_email AS recipient, r.released_at::text AS "releasedAt",
         r.expires_at::text AS "expiresAt", a.acknowledged_at::text AS "acknowledgedAt",
         EXISTS (SELECT FROM app.v2_handover_release n WHERE (n.tenant_id, n.job_id) = (r.tenant_id, r.job_id)
-          AND (n.released_at, n.id) > (r.released_at, r.id)) AS superseded
+          AND (n.released_at, n.id) > (r.released_at, r.id)) AS superseded,
+        -- HO-SEND (2374): the pilot email claim and its one outcome, if any.
+        CASE WHEN e.id IS NULL THEN NULL ELSE coalesce(o.outcome, 'claimed') END AS emailed
       FROM app.v2_handover_release r
       LEFT JOIN app.v2_handover_acknowledgement a ON (a.tenant_id, a.job_id, a.release_id) = (r.tenant_id, r.job_id, r.id)
+      LEFT JOIN app.v2_pilot_close_email e ON (e.tenant_id, e.job_id, e.kind, e.subject_id) = (r.tenant_id, r.job_id, 'handover_link', r.id)
+      LEFT JOIN app.v2_pilot_close_email_outcome o ON (o.tenant_id, o.job_id, o.email_id) = (e.tenant_id, e.job_id, e.id)
       WHERE (r.tenant_id, r.job_id) = ($1, $2) ORDER BY r.released_at, r.id`, [tenantId, jobId])).rows;
   }
 
@@ -68,8 +78,15 @@ export class HandoverReleaseRepository {
     });
   }
 
-  /** Builder: release one saved version. Returns the link once; a replay returns the release without it. */
-  async release(context: VerifiedTenantContext, jobId: string, sessionId: string, raw: unknown) {
+  /**
+   * Builder: release one saved version. Returns the link once; a replay returns the release without it.
+   * HO-SEND (pilot): `pilot` takes the job's real saved customer email instead of the practice catcher, and claims the one
+   * email (2374) in this same transaction, so the caller emails the link at most once, only when `token` is returned.
+   * `expectedRecipient` is the address the builder was shown: if the saved customer email is now different, nothing is
+   * released (HANDOVER_RECIPIENT_CHANGED), so the pack never goes to an address the builder didn't confirm.
+   */
+  async release(context: VerifiedTenantContext, jobId: string, sessionId: string, raw: unknown,
+    options: { pilot?: boolean; expectedRecipient?: string } = {}) {
     const parsed = handoverReleaseCommandV1.safeParse(raw);
     if (!parsed.success) throw new HandoverReleaseError("HANDOVER_RELEASE_INVALID_COMMAND");
     const command = parsed.data;
@@ -101,7 +118,31 @@ export class HandoverReleaseRepository {
         WHERE (x.tenant_id, x.job_id) = ($1, $2)`, [context.tenantId, jobId])).rows[0];
       const recipient = party?.email?.trim();
       if (!party || !recipient) throw new HandoverReleaseError("HANDOVER_NO_RECIPIENT");
-      assertV2Recipient(recipient);
+      if (options.pilot) {
+        // U7: only the address the builder confirmed. The parties save takes no handover lock, so this read is the one used.
+        if (options.expectedRecipient === undefined || recipient.toLowerCase() !== options.expectedRecipient.trim().toLowerCase())
+          throw new HandoverReleaseError("HANDOVER_RECIPIENT_CHANGED");
+        // HO-SEND: one email per version. While this version's latest link is live and its email went (or is going), a
+        // new tap sends nothing: it reports that link. A "not confirmed" email, an expired link or a newer pack allows
+        // a new one. So does a corrected customer email: only a link that went to this same address counts. Taps on one job
+        // wait for each other here, so two can't both pass this check.
+        await client.query("SELECT pg_advisory_xact_lock(hashtextextended('v2-handover-email:' || $1::text || ':' || $2::text, 0))", [context.tenantId, jobId]);
+        const live = (await client.query<{ id: string }>(`SELECT r.id FROM app.v2_handover_release r
+          JOIN app.v2_pilot_close_email e ON (e.tenant_id, e.job_id, e.kind, e.subject_id) = (r.tenant_id, r.job_id, 'handover_link', r.id)
+          LEFT JOIN app.v2_pilot_close_email_outcome o ON (o.tenant_id, o.job_id, o.email_id) = (e.tenant_id, e.job_id, e.id)
+          WHERE (r.tenant_id, r.job_id, r.version) = ($1, $2, $3) AND r.expires_at > $4 AND (o.outcome = 'sent' OR (o.outcome IS NULL AND e.claimed_at > $4::timestamptz - interval '10 minutes'))
+            AND NOT EXISTS (SELECT FROM app.v2_handover_release n WHERE (n.tenant_id, n.job_id) = (r.tenant_id, r.job_id)
+              AND (n.released_at, n.id) > (r.released_at, r.id))
+            AND lower(btrim(r.recipient_email)) = lower($5)`, [context.tenantId, jobId, command.handoverVersion, new Date(this.clock()), recipient])).rows[0];
+        if (live) {
+          const release = (await this.releases(client, context.tenantId, jobId)).find(row => row.releaseId === live.id)!;
+          return { release, token: null, recipient: release.recipient, replayed: true };
+        }
+      }
+      if (options.pilot) {
+        // A real address only: an invented practice address is never emailed.
+        if (!z.email().safeParse(recipient).success || recipient.toLowerCase().endsWith(".invalid")) throw new HandoverReleaseError("HANDOVER_NO_RECIPIENT");
+      } else assertV2Recipient(recipient);
       const firmName = (await readFirmProfile(db))?.tradingName ?? "Your builder";
       const token = randomBytes(32).toString("base64url");
       const releaseId = randomUUID();
@@ -118,6 +159,9 @@ export class HandoverReleaseRepository {
         if (/V2_HANDOVER_RELEASE_STALE/u.test((error as Error).message)) throw new HandoverReleaseError("HANDOVER_RELEASE_STALE");
         throw error;
       }
+      // HO-SEND: the claim for the one email, before it is sent. 2374's guard refuses it outside the pilot database.
+      if (options.pilot) await client.query(`INSERT INTO app.v2_pilot_close_email (tenant_id, job_id, id, kind, subject_id, recipient_sha256)
+        VALUES ($1, $2, $3, 'handover_link', $4, $5)`, [context.tenantId, jobId, randomUUID(), releaseId, sha256(recipient)]);
       await appendAuditBatch(db, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${actor}`, eventType: "v2.handover.released",
         subjectType: "job", subjectRef: jobId, payload: {
           references: { commandId: command.commandId, releaseId, handoverVersion: String(command.handoverVersion), expiresAt: expiresAt.toISOString() },
@@ -125,9 +169,22 @@ export class HandoverReleaseRepository {
       const release = (await this.releases(client, context.tenantId, jobId)).find(row => row.releaseId === releaseId)!;
       return { release, token, recipient, replayed: false };
     });
-    // After commit, once per new release: the local catcher only (metadata, never the link).
-    if (!result.replayed) captureV2Delivery("v2_handover_release", result.recipient);
-    return { release: result.release, token: result.token, replayed: result.replayed };
+    // After commit, once per new release: the local catcher only (metadata, never the link). The pilot emails instead.
+    if (!result.replayed && !options.pilot) captureV2Delivery("v2_handover_release", result.recipient);
+    return { release: result.release, token: result.token, replayed: result.replayed, recipient: result.recipient };
+  }
+
+  /** HO-SEND (pilot): record what the provider said about a release's one email. Written once; a later answer is ignored. */
+  recordEmailOutcome(context: VerifiedTenantContext, jobId: string, releaseId: string, outcome: HandoverEmailOutcome) {
+    return withTenant(this.pool, context, async ({ $client }) => {
+      const detail = (outcome.kind === "succeeded" ? outcome.providerReference : outcome.code).replace(/[^A-Za-z0-9_:.@/+-]/gu, "_").slice(0, 120) || "none";
+      await $client.query(`INSERT INTO app.v2_pilot_close_email_outcome (tenant_id, job_id, email_id, outcome, detail)
+        SELECT e.tenant_id, e.job_id, e.id, $4, $5 FROM app.v2_pilot_close_email e
+        WHERE (e.tenant_id, e.job_id, e.kind, e.subject_id) = ($1, $2, 'handover_link', $3)
+        ON CONFLICT (tenant_id, job_id, email_id) DO NOTHING`,
+      [context.tenantId, jobId, releaseId, outcome.kind === "succeeded" ? "sent" : "not_confirmed", detail]);
+      return (await this.releases($client, context.tenantId, jobId)).find(row => row.releaseId === releaseId) ?? null;
+    });
   }
 
   /** Customer page. One refusal for every unknown or expired link. */

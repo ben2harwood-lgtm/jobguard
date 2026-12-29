@@ -1,5 +1,6 @@
 import "server-only";
 import { NextResponse } from "next/server";
+import { v2FeatureMode } from "@jobguard/core";
 import { HandoverLinkApplication, HandoverReleaseError } from "@jobguard/api/workspace";
 import { syntheticPool } from "./synthetic-server";
 
@@ -7,8 +8,9 @@ import { syntheticPool } from "./synthetic-server";
 export const handoverLinkHeaders = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
   "X-Robots-Tag": "noindex, nofollow", "X-Content-Type-Options": "nosniff" };
 
+/** Rehearsal, or (HO-SEND) the V2 pilot, where the builder emailed the link to their real customer. */
 export function handoverLinkMode() {
-  return process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGUARD_ENV === "synthetic_demo";
+  return v2FeatureMode(process.env) !== null;
 }
 
 export function linkHandover() {

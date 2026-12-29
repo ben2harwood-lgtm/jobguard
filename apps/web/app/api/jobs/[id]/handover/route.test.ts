@@ -41,4 +41,16 @@ describe("V2-G2 handover route", () => {
     read.mockRejectedValueOnce(new Error("forbidden")); failure.mockReturnValueOnce({ status: 404, body: { code: "NOT_FOUND" } });
     expect((await GET(new Request("https://fictional.invalid/"), params)).status).toBe(404);
   });
+  it("HO-SEND: opens in the V2 pilot too, and stays shut in production and outside local V2", async () => {
+    read.mockResolvedValue({ ok: true });
+    vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+    expect((await GET(new Request("https://fictional.invalid/"), params)).status).toBe(200);
+    expect(constructed).toHaveBeenCalledTimes(1);
+    failure.mockReturnValue({ status: 403, body: { code: "SYNTHETIC_MODE_REQUIRED" } });
+    for (const [env, local] of [["production", "1"], ["pilot_no_charge", "0"], ["", "1"]]) {
+      vi.stubEnv("JOBGUARD_ENV", env); vi.stubEnv("JOBGUARD_LOCAL_V2", local);
+      expect((await GET(new Request("https://fictional.invalid/"), params)).status).toBe(403);
+    }
+    expect(constructed).toHaveBeenCalledTimes(1);
+  });
 });

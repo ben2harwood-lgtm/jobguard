@@ -56,6 +56,21 @@ describe("CW-47 pilot customer email (Brevo)", () => {
     expect(`${senderName} ${subject} ${text}`).not.toMatch(/jobguard|pay|£|practice/iu);
   });
 
+  it("HO-SEND handover pack: links to the pack, says until when, no pack contents, prices or payment in the email", async () => {
+    const handover = { ...quote, category: "handover_link", reference: "21 January 2027",
+      link: "https://pilot.completeworkshq.co.uk/handover/abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG" } as const;
+    const { senderName, subject, text } = pilotCustomerMessage(handover);
+    expect(senderName).toBe("Lee & Sons Building via Complete Works");
+    expect(subject).toBe("Your handover pack from Lee & Sons Building");
+    expect(text).toContain(`Open it here: ${handover.link}`);
+    expect(text).toContain("works until 21 January 2027, or until Lee & Sons Building sends a newer pack");
+    expect(`${senderName} ${subject} ${text}`).not.toMatch(/jobguard|pay|£|practice|invoice/iu);
+    const fetch = okFetch();
+    const refused = { kind: "outcome_unknown", code: "PILOT_MESSAGE_INVALID" };
+    await expect(new BrevoPilotCustomerEmail(env, fetch, approved).deliver({ ...handover, content: { photos: [] } })).resolves.toEqual(refused);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("sends one request with the firm as sender name and the builder as Reply-To", async () => {
     const fetch = okFetch();
     await expect(new BrevoPilotCustomerEmail(env, fetch, approved).deliver(quote)).resolves.toEqual({ kind: "succeeded", providerReference: "brevo:Q-0007" });

@@ -4,7 +4,8 @@ import type { HandoverLinkView } from "@jobguard/api/workspace";
 import { DesignedPack } from "./designed";
 import { Card, Head, Note } from "../../(designed)/designed-ui";
 import type { HandoverPhotoRef } from "../../ui/v2-handover-label";
-import { CustomerPack, acknowledgedLine, linkProblem, linkRefused, newerReadOnly, photoLoading, photoProblem } from "../../ui/v2-handover-release-label";
+import { CustomerPack, acknowledgedLine, linkProblem, linkRefused, newerReadOnly, packIntro, photoLoading, photoProblem } from "../../ui/v2-handover-release-label";
+import { usePilotMode } from "../../ui/pilot-mode";
 
 /** HO-PHOTOS: one photo the builder chose, fetched with the token in the body (never in an image URL) and shown from memory. */
 export function LinkPhoto({ token, photo, line }: { token: string; photo: HandoverPhotoRef; line: string }) {
@@ -33,6 +34,7 @@ export function CustomerPackView({ token, view, failure, designed = false, pract
   const [acknowledgedAt, setAcknowledgedAt] = useState(view?.acknowledgedAt ?? null);
   const [error, setError] = useState<"refused" | "problem" | null>(null);
   const [busy, setBusy] = useState(false);
+  const pilot = usePilotMode();
 
   async function acknowledge() {
     setBusy(true); setError(null);
@@ -51,7 +53,7 @@ export function CustomerPackView({ token, view, failure, designed = false, pract
     error={error} busy={busy} acknowledge={() => void acknowledge()}/>;
   return <div className="jgd"><div className="rr-app rr-is-inner" data-persona="link">
     <main className="content" id="main" data-testid="handover-pack-page"><div style={{ maxWidth: 720, margin: "0 auto", padding: "16px 16px 32px", overflowWrap: "anywhere" }}>
-      <Head kicker="HANDOVER · BY LINK" title="Your handover pack" text="Practice job: nothing real is sent. No amounts."/>
+      <Head kicker="HANDOVER · BY LINK" title="Your handover pack" text={packIntro(pilot)}/>
       {refused ? <div role="alert"><Note tone="warning"><strong>{linkRefused}</strong></Note></div>
         : failure === "problem" || !view ? <div role="alert"><Note tone="warning"><strong>{linkProblem}</strong></Note></div>
         : <div className="form">
