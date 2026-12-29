@@ -21073,6 +21073,9 @@ test("CREDIT-NOTE B done when: in pilot a builder credits the paid deposit in pa
     assert.ok(finalPdf.includes(`less credit note ${credit.number}`));
     assert.ok(!finalPdf.includes(`Invoice ${second.number} `), "a stage invoice credited in full isn't taken off");
     const { rows: [mainRow] } = await admin.query("SELECT encode(pdf_bytes, 'escape') AS pdf FROM app.customer_invoice WHERE id = $1", [finalId]);
+    // Main's practice PDF cuts every row at 90 characters (0187), so with two-digit invoice numbers this row runs onto the
+    // next: read the rows joined back up, as a reader of the paper would.
+    mainRow.pdf = mainRow.pdf.replace(/\) Tj\nT\* \(/gu, "");
     assert.ok(mainRow.pdf.includes(`Less stage invoice ${deposit.number} after credit note ${credit.number}: Net GBP: ${cnbGbp(left[0][1])} | VAT GBP: ${cnbGbp(left[0][2])}`));
     assert.ok(mainRow.pdf.includes(`Less stage invoice ${first.number}: Net GBP: ${cnbGbp(first.netPence)} | VAT GBP: ${cnbGbp(first.taxPence)}`));
     assert.ok(!mainRow.pdf.includes(`Less stage invoice ${second.number}`));
