@@ -20,7 +20,7 @@ A flat price for the company, by how many people work in it. Any number of live 
 
 - Prices exclude VAT. Paying for a year costs ten months.
 - New customers pay the opening price from 17 January 2027 until phone apps and card payments are both live. After that date new customers pay the standard price. A company that accepted the opening price keeps it for 12 months.
-- Free: one job from its first quote to its finish, then 3 quotes a month. Sending a changed version of a quote is not another quote. Reaching the limit stops the next free quote; it never creates a charge.
+- Free: one job from its first quote to its finish, and 3 quotes a month. The limit applies from the start (reference choice, so an unfinished first job never means free quoting for good). Sending a changed version of a quote is not another quote. Reaching the limit stops the next free quote; it never creates a charge.
 - Removed: job counting, extra jobs at £20, small-job rules, grace places, monthly maximums above the plan price, and the move to the contractor deal at 7 jobs.
 - The recovery share is a separate charge (D01). The subscription never offsets it, and it never offsets the subscription.
 

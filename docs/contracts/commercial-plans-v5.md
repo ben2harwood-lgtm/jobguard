@@ -18,11 +18,11 @@ This contract replaces `BUILD_PLAN.md` §§10.1.1 and 10.1.3 to 10.1.6, 10.1.8, 
 
 ## Rules
 
-- **A month** runs from the billing day to the same day next month, in London calendar days (28 to 31 of them). Each day costs that day's plan price divided by the days in the month. The total is rounded once, half to even. Lines are split by largest remainder so they add up to the total.
-- **Moving up** takes effect the same day, so the month is charged by the day. **Moving down** takes effect at the next billing day.
+- **A month** runs from the billing day to the same day next month, in London calendar days (28 to 31 of them). Billing dates are counted from the day billing started. When a month is too short, its last day is used and the original day returns the next month: 31 January, 28 February, 31 March. A period that does not start and end on neighbouring billing dates is refused. Each day costs that day's plan price divided by the days in the month. The total is rounded once, half to even. Lines are split by largest remainder so they add up to the total.
+- **Moving up** takes effect the same day, so the month is charged by the day. **Moving down** takes effect at the next billing day; a smaller plan part-way through a month is refused.
 - **Opening price.** A company that first accepted before the standard price opened keeps the opening price for 12 months from that date. After 12 months it pays the standard price, but only if that price has opened.
 - **Free days.** Days covered by the free first job or by a year already paid cost nothing.
-- **Free quotes.** The first job is free from its first quote to its finish. After that, a company without a paid plan can send 3 different quotes in each London calendar month. A changed version of the same quote does not count again.
+- **Free quotes.** The first job is free from its first quote to its finish. A company without a paid plan can send 3 different quotes in each London calendar month, from the start and including the first job's quote, so an unfinished first job never means free quoting for good. A changed version of the same quote does not count again.
 
 ## Not built here
 

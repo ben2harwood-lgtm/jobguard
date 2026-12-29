@@ -94,6 +94,8 @@ export const commercialPlanPeriodV5 = z.object({
   environment: z.enum(["synthetic_demo", "pilot_no_charge"]),
   policyVersion: z.literal(commercialPlanPolicyV5.version),
   terms: commercialPriceTermsV5,
+  /** London date billing first started. Every billing date is counted from it, so a 31st comes back after a short month. */
+  billingStartedOn: londonWorkDateV1,
   startDate: londonWorkDateV1, endDateExclusive: londonWorkDateV1,
   /** One entry for every London day of the month. `free` covers the first job; `annualPrepaid` was paid for the year. */
   days: z.array(z.object({
@@ -102,13 +104,27 @@ export const commercialPlanPeriodV5 = z.object({
 }).strict().readonly();
 
 /**
+ * The billing month that starts on `startDate`: the same day next month, or that month's last day when it is shorter.
+ * Billing from 31 January therefore runs 31 January, 28 February, 31 March. A date that is not a billing date refuses.
+ */
+function billingMonthEnd(billingStartedOn: string, startDate: string): string {
+  const monthOf = (date: string) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7));
+  const months = monthOf(startDate) - monthOf(billingStartedOn);
+  if (months < 0 || addMonths(billingStartedOn, months) !== startDate) throw new CommercialPlanError("INVALID_COMMERCIAL_PLAN_INPUT");
+  return addMonths(billingStartedOn, months + 1);
+}
+
+/**
  * One month's price: each day costs a share of that day's plan, and the total is rounded once, half to even. A move to a
- * bigger plan part-way through is therefore charged by the day.
+ * bigger plan part-way through is therefore charged by the day. A smaller plan can only start on a billing date.
  */
 export function computeCommercialPlanPeriod(raw: unknown) {
   const input = parse(commercialPlanPeriodV5, raw);
   if (input.days.some((day, index) => day.date !== shiftDays(input.startDate, index))
-    || input.endDateExclusive !== shiftDays(input.startDate, input.days.length)) {
+    || input.endDateExclusive !== shiftDays(input.startDate, input.days.length)
+    || input.endDateExclusive !== billingMonthEnd(input.billingStartedOn, input.startDate)
+    || input.days.some((day, index) => index > 0
+      && commercialPlanPolicyV5[day.plan].people < commercialPlanPolicyV5[input.days[index - 1]!.plan].people)) {
     throw new CommercialPlanError("INVALID_COMMERCIAL_PLAN_INPUT");
   }
   const denominator = BigInt(input.days.length);
@@ -145,15 +161,18 @@ export function computeCommercialPlanPeriod(raw: unknown) {
 export const freeQuoteAllowanceV5 = z.object({
   version: z.literal("free-quote-allowance.v5"),
   paidPlan: z.boolean(),
-  /** The one free job, from its first quote to its finish. */
-  firstJob: z.enum(["not_finished", "finished"]),
-  /** Different quotes first sent this London calendar month. Sending a changed version of a quote is not another quote. */
+  /** True when this only sends a changed version of a quote the customer already has: that is not another quote. */
+  changedVersion: z.boolean(),
+  /** Different quotes first sent this London calendar month, the free first job's own quote included. */
   quotesSentThisMonth: z.number().int().safe().nonnegative(),
 }).strict().readonly();
-/** Whether one more quote can be sent for free. A refusal is never a charge. */
+/**
+ * Whether this quote can be sent for free. The monthly limit applies from the start, so a first job that is never finished
+ * cannot keep a company quoting free for good. A refusal is never a charge.
+ */
 export function freeQuoteAllowance(raw: unknown) {
   const input = parse(freeQuoteAllowanceV5, raw);
-  if (input.paidPlan || input.firstJob === "not_finished") return Object.freeze({ allowed: true, limited: false, left: null });
+  if (input.paidPlan) return Object.freeze({ allowed: true, limited: false, left: null });
   const left = Math.max(0, commercialPlanPolicyV5.freeQuotesPerMonth - input.quotesSentThisMonth);
-  return Object.freeze({ allowed: left > 0, limited: true, left });
+  return Object.freeze({ allowed: input.changedVersion || left > 0, limited: true, left });
 }
