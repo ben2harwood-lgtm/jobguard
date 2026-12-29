@@ -19931,15 +19931,41 @@ test("PILOT-SCHEDULE-CARD done when: in pilot, with the marker and an admitted l
     try { await assert.rejects(repository.read(context, draftJob), { code: "SYNTHETIC_MODE_REQUIRED" }); }
     finally { process.env.JOBGUARD_ENV = saved; }
   }
+  // BQ8-P2-1: unlinked practice credentials. This database never issues a plain practice sign-in, so the test stores one
+  // (a practice session with no linked identity sign-in behind it) for its length, beside one that was never issued.
+  const unlinkedIds = [randomUUID(), randomUUID()];
+  const [storedDigest] = unlinkedIds.map(token => createHash("sha256").update(token).digest("hex"));
+  const asOwner = async (sql, values) => {
+    const client = await admin.connect();
+    try {
+      await client.query("BEGIN"); await client.query("SET LOCAL ROLE jobguard_migration");
+      await client.query(sql, values); await client.query("COMMIT");
+    } catch (error) { await client.query("ROLLBACK"); throw error; } finally { client.release(); }
+  };
+  await asOwner("INSERT INTO control_plane.practice_session (token_digest) VALUES ($1)", [storedDigest]);
+  // Outside the pilot the stored one is a working practice sign-in, so the pilot's refusal below is the pilot's own.
+  assert.ok((await authenticatePracticeSession(runtime, unlinkedIds[0])).context, "the stored unlinked credential signs in outside the pilot");
   await pinvWithAddress(sessionId, async () => {
     const sent = await pscOutbox();
     await pscAsPilotDatabase(sessionId, async (pool, admitLinked) => {
+      const refusesUnlinked = async () => {
+        assert.equal((await admin.query("SELECT app.is_linked_practice_session($1) AS linked", [storedDigest])).rows[0].linked, false);
+        for (const unlinkedId of unlinkedIds) {
+          const unlinked = createWorkspaceApplication({ pool, sessionId: unlinkedId });
+          for (const call of [() => unlinked.paymentSchedule.read(draftJob), () => unlinked.paymentSchedule.set(draftJob, command(rehearsalView))]) {
+            await assert.rejects(call(), { code: "UNAUTHENTICATED" });
+          }
+        }
+      };
+      await refusesUnlinked();
       const app = createWorkspaceApplication({ pool, sessionId });
       // Marked, but the builder's linked sign-in isn't admitted to the pilot yet (2343 starts closed): refused.
       await assert.rejects(app.paymentSchedule.read(draftJob), { code: "UNAUTHENTICATED" });
       // BQ5-P1: the rehearsal-made context is refused by the repository itself on the marked database too.
       await assert.rejects(new PaymentScheduleRepository(pool).read(context, draftJob), { code: "UNAUTHENTICATED" });
       await admitLinked();
+      // BQ8-P2-1: admitting linked sign-ins doesn't admit an unlinked practice credential through the app.
+      await refusesUnlinked();
       // BQ5-P2-1: the real application path, authorized in the pilot on the marked database.
       const view = await app.paymentSchedule.read(draftJob);
       assert.equal(view.schedule, null, "no schedule yet");
@@ -19971,6 +19997,7 @@ test("PILOT-SCHEDULE-CARD done when: in pilot, with the marker and an admitted l
       "no payment was taken or recorded");
   });
   assert.equal((await admin.query("SELECT app.v2_is_pilot() AS pilot")).rows[0].pilot, false, "the rehearsal database is put back");
+  await asOwner("UPDATE control_plane.practice_session SET revoked_at = clock_timestamp() WHERE token_digest = $1", [storedDigest]);
 });
 
 test("PILOT-RECEIPTS done when: part payments, a double tap, a mistake put right and the final invoice's payments give the right balance on the Money card and in the accounts export, to the penny; another firm can't touch them", async () => {

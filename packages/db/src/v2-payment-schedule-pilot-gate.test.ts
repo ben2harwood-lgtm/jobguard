@@ -12,10 +12,12 @@ const practice = () => verifiedTenantContextFromMembership(membership, { kind: "
 const MARKER = "SELECT app.v2_is_pilot() AS pilot";
 const LINKED = "SELECT app.is_linked_practice_session($1) AND app.v2_pilot_linked_credential_allowed($1) AS linked";
 
-function pool(answers: { pilot: boolean; linked?: boolean }) {
+// The database's three answers are separate: the pilot marker, whether the credential is a linked practice sign-in
+// (app.is_linked_practice_session) and whether the pilot admits that linked sign-in (v2_pilot_linked_credential_allowed).
+function pool(answers: { pilot: boolean; linked?: boolean; admitted?: boolean }) {
   const query = vi.fn(async (sql: string, _values?: unknown[]) => {
     if (sql === MARKER) return { rows: [{ pilot: answers.pilot }] };
-    if (sql === LINKED) return { rows: [{ linked: answers.linked === true }] };
+    if (sql === LINKED) return { rows: [{ linked: answers.linked === true && answers.admitted === true }] };
     throw new Error(`not reached in this test: ${sql}`);
   });
   const connect = vi.fn(async () => { throw new Error("no transaction may start before the pilot gate passes"); });
@@ -40,17 +42,20 @@ it("in the pilot, an unmarked database refuses every schedule call after reading
   }
 });
 
-it("in the pilot, a marked database still refuses a context whose session isn't a linked one the pilot admits", async () => {
+it("in the pilot, a marked database still refuses an unlinked practice credential, and a linked one the pilot hasn't admitted", async () => {
   vi.stubEnv("JOBGUARD_LOCAL_V2", "1"); vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
-  for (let n = 0; n < 5; n += 1) {
-    const fake = pool({ pilot: true, linked: false });
-    await expect(calls(new PaymentScheduleRepository(fake.pool))[n]!()).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
-    expect(fake.query.mock.calls.map(call => call[0])).toEqual([MARKER, LINKED]);
-    expect(fake.query.mock.calls[1]![1]).toEqual(["a".repeat(64)]);
-    expect(fake.connect).not.toHaveBeenCalled();
+  // BQ8-P2-1: unlinked (even where the pilot would admit it) and linked-but-not-admitted are separate refusals.
+  for (const answers of [{ pilot: true, linked: false, admitted: true }, { pilot: true, linked: true, admitted: false }]) {
+    for (let n = 0; n < 5; n += 1) {
+      const fake = pool(answers);
+      await expect(calls(new PaymentScheduleRepository(fake.pool))[n]!()).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
+      expect(fake.query.mock.calls.map(call => call[0])).toEqual([MARKER, LINKED]);
+      expect(fake.query.mock.calls[1]![1]).toEqual(["a".repeat(64)]);
+      expect(fake.connect).not.toHaveBeenCalled();
+    }
   }
   // A context with no practice session (queued system work, or a real sign-in) is never a pilot practice caller.
-  const fake = pool({ pilot: true, linked: true });
+  const fake = pool({ pilot: true, linked: true, admitted: true });
   const bare = verifiedTenantContextFromMembership(membership);
   await expect(new PaymentScheduleRepository(fake.pool).read(bare, id(9))).rejects.toMatchObject({ code: "UNAUTHENTICATED" });
   expect(fake.query.mock.calls.map(call => call[0])).toEqual([MARKER]);
@@ -58,7 +63,7 @@ it("in the pilot, a marked database still refuses a context whose session isn't 
 
 it("in the pilot, a marked database and an admitted linked session pass the gate", async () => {
   vi.stubEnv("JOBGUARD_LOCAL_V2", "1"); vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
-  const fake = pool({ pilot: true, linked: true });
+  const fake = pool({ pilot: true, linked: true, admitted: true });
   // Past the gate the read opens its tenant transaction, which this fake refuses: reaching it is the pass.
   await expect(new PaymentScheduleRepository(fake.pool).read(practice(), id(9))).rejects.toThrow("no transaction may start");
   expect(fake.query.mock.calls.map(call => call[0])).toEqual([MARKER, LINKED]);
@@ -67,7 +72,7 @@ it("in the pilot, a marked database and an admitted linked session pass the gate
 it("outside the V2 modes nothing is read; the rehearsal needs no marker", async () => {
   for (const env of ["production_billing", "pilot_live"]) {
     vi.stubEnv("JOBGUARD_LOCAL_V2", "1"); vi.stubEnv("JOBGUARD_ENV", env);
-    const fake = pool({ pilot: true, linked: true });
+    const fake = pool({ pilot: true, linked: true, admitted: true });
     await expect(new PaymentScheduleRepository(fake.pool).read(practice(), id(9))).rejects.toMatchObject({ code: "SYNTHETIC_MODE_REQUIRED" });
     expect(fake.query).not.toHaveBeenCalled();
   }
@@ -78,7 +83,7 @@ it("outside the V2 modes nothing is read; the rehearsal needs no marker", async 
 });
 
 it("isPilotLinkedPracticeContext asks the database only for a stamped practice context", async () => {
-  const fake = pool({ pilot: true, linked: true });
+  const fake = pool({ pilot: true, linked: true, admitted: true });
   expect(await isPilotLinkedPracticeContext(fake.pool, { tenantId: id(1) } as unknown as VerifiedTenantContext)).toBe(false);
   expect(await isPilotLinkedPracticeContext(fake.pool, verifiedTenantContextFromMembership(membership, { kind: "real", credential: "b".repeat(64) }))).toBe(false);
   expect(await isPilotLinkedPracticeContext(fake.pool, verifiedTenantContextFromMembership(membership))).toBe(false);
