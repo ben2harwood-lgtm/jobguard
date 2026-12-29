@@ -8,6 +8,7 @@
       "allow": [
         "AGENTS.md",
         "BUILD_PLAN.md",
+        "config/release-inventory.v1.json",
         "docs/contracts/commercial-plans-v5.md",
         "docs/decisions/d05-authority-standing-consent.md",
         "docs/decisions/d09-plan-tiers-metering.md",
