@@ -71,7 +71,7 @@ export function ShadowJourney({ jobId }: { jobId: string }) {
 
  return <main className="workspace-page"><a href={`/demo-s/shadow-30000?${new URLSearchParams({ jobId })}`}>← Final Check £30,000 guide</a> · <a href={`/jobs/${jobId}`}>Open the job</a>
   <h1>Shadow-30000 practice guide</h1>
-  <p>Practice sandbox — made-up data; nothing is sent or charged. These controls cover the steps with no job screen.</p>
+  <p>Practice: nothing is sent or charged. These controls cover the steps with no job screen.</p>
   {error && <p role="alert">{error}</p>}
 
   <section aria-label="Completion proof"><h2>Proof of the finished work</h2>

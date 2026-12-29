@@ -110,7 +110,7 @@ test("CH-3a captures structured parties, gates live, and preserves authoritative
   const replay=await page.request.post(`/api/jobs/${jobId}/parties/import`,{data:importCommand});expect(await replay.json()).toEqual(importedJob);
   const importedParties=await (await page.request.get(`/api/jobs/${importedJob.jobId}/parties`)).json();expect(importedParties.current.customerRevisionId).toBe(view.current.customerRevisionId);expect(importedParties.current.siteRevisionId).toBe(view.current.siteRevisionId);expect(importedParties.recognition.map((r:{jobId:string})=>r.jobId)).toEqual(expect.arrayContaining([jobId,importedJob.jobId]));
   const denied=await page.request.get(`/api/jobs/${jobId}/parties?requested_tenant_id=33333333-3333-4333-8333-333333333333`);expect(denied.status()).toBe(403);
-  await expect(page.locator(".sandbox-banner")).toHaveText("Practice sandbox — synthetic data; nothing is sent or charged");
+  await expect(page.locator(".sandbox-banner")).toHaveText("Practice: nothing is sent or charged");
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
 });
 
@@ -135,7 +135,7 @@ test("CH-3a makes reuse explicit, leaves different flats separate, and rejects s
   expect(outcomes.map(r=>r.status()).sort()).toEqual([200,409]);expect((await outcomes.find(r=>r.status()===409)!.json()).code).toBe("REVISION_CONFLICT");await other.close();
   await page.reload();await expect(page.getByTestId("party-site")).toContainText("Flat 2");
   await page.goto("/classic");await page.locator(".job-card").filter({has:page.locator(`a[href="/jobs/${jobId}"]`)}).getByRole("link").click();await expect(page.getByTestId("party-site")).toContainText("Flat 2");
-  await expect(page.locator(".sandbox-banner")).toHaveText("Practice sandbox — synthetic data; nothing is sent or charged");expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
+  await expect(page.locator(".sandbox-banner")).toHaveText("Practice: nothing is sent or charged");expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
 });
 
 // Round 2 (checker findings on b0f88fb): stale editing must be refused, never silently overwritten.

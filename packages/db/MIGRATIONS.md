@@ -1562,6 +1562,62 @@ check. A `retryable` client-approval send noticed lost authority only after its 
 pinned the old behaviour change on purpose: `lp-10-worker-login`, `scim-deactivation-access` G5/G7, and
 `extra-approval-chain` LATER-SAFETY-36. Contract: `docs/contracts/access-removal-v1.md`. Forward fix only.
 
+### 0813 — SSO-required leaves out code-only operatives (Enterprise R1 C, RED identity)
+
+`0813_sso_required_code_only_operatives.sql` (#1204 desktop round 1 LATER P2). A code-only operative (0797) has a
+membership and a locator but no email, so it can never sign in through SSO and link a subject. Before 0813 the
+SSO-required switch refused `SSO_REQUIRED_UNLINKED_MEMBERS` for as long as any operative existed, and the
+remediation list (which joins on email) omitted them, so its total and its list disagreed. Turning SSO-required on
+already revokes every open operative code and code session and blocks new ones (`identity.operative_codes_on_sso`),
+so `identity.sso_required_command` (0749 body), `identity.sso_required_view` and `identity.sso_required_detail`
+(0143 bodies) now leave code-only operatives out of the unlinked population. Same signatures, owners and ACLs.
+Forward fix only: a corrective migration can restore the earlier bodies.
+
+### 0814 — C4b phone sign-out takes the practice lock first (Enterprise R1 C, RED identity)
+
+`0816_operative_phone_signout_lock_order.sql` (#1302 desktop Codex P2). A phone sign-out
+(`PersistedAuthProvider.revokeSession`) updated its `identity.session` row first, and 0798's deferred trigger locked
+the linked contractor practice session only at COMMIT. `identity.operative_revoke_access` (0806) takes the practice
+row first and then the session rows, so a phone sign-out racing a sign-out-everywhere for the same operative could
+deadlock. The new definer `identity.operative_lock_linked_practice(token digest)` locks every live practice session
+linked to that live identity session in `session_id` order (the 0806 query). It is EXECUTE for `jobguard_identity`
+only, and the identity service calls it before every session revocation. It changes no rows. Forward fix only.
+
+### 0810 — C4 credential tables read only inside the sign-in scope (Enterprise R1 C, RED identity)
+
+`0810_operative_credential_lookup_rls.sql` turns row security ON (not FORCE) for `identity.code_only_user` and
+`identity.operative_session`, with one `lp11_credential_lookup` SELECT policy each for `jobguard_session_lookup`. Before 0810 that
+role held SELECT on both tables with row security off, so it could read every company's code-only operatives and every operative
+session. Its only readers are its own definers, and both already set the 0765 identity scope before they read:
+`identity.current_memberships` reads `code_only_user` for the tenant it has just scoped, and `identity.lp11_sso_session_memberships`
+reads `operative_session` for the session it has just scoped. The policies follow 0765's credential tables (tenant from the identity
+scope or the LP-11 policy tenant; session from the identity scope). The owner `jobguard_migration` and its definers are unaffected.
+No routine, grant or owner changes (#1204 pre-review P2-2, defence in depth). Forward fix only: a corrective migration can drop the
+two policies and turn row security off.
+
+### 0807 — duplicate link bound to the group on screen (Enterprise R1 F, RED approval authority)
+
+`0807_extra_duplicate_link_on_screen.sql` adds the writer `app.xa_mark_duplicate_group` (SECURITY DEFINER, LP-6d prefix, owned by
+`jobguard_migration`, EXECUTE for `jobguard_runtime` only; command type `MarkDuplicate`, body `mark-duplicate.v2` with `groupId` and
+`fingerprint`). It is `app.xa_mark_duplicate` (latest body 0749) plus one check: under the job's command lock a candidate group with that id
+and that fingerprint (`app.final_lock_hash` of its snapshot, the fingerprint a "not duplicates" disposition is bound to since 0623) must still
+exist unresolved (not marked "not duplicates" since, `app.extra_duplicate_unresolved`) and hold both extras, otherwise
+`STALE_REVISION`. Since 0790 a correction or revision gives an extra a new price binding, which changes the
+fingerprint, so a tab still showing the old group cannot dismiss a replacement request its user never saw (#1186 round-6 P2-3). The group is
+checked before the states. No table, policy or table grant changes; `app.lp5b_contractor_result` already completes `MarkDuplicate` on its link
+row. `app.xa_mark_duplicate` is unchanged for running instances; the practice screen moves to v2. Forward fix only: a corrective migration can
+revoke the writer's grant.
+
+### 0811 — C4 tenant keys on every operative access-code lookup (Enterprise R1 C, RED identity)
+
+`0811_operative_access_tenant_keys.sql` is hygiene from the #1204 desktop review (P3). Membership ids are
+globally unique, so no lookup could reach another company; every access-code lookup now carries the tenant key
+too. The one-open-code unique index becomes `(tenant_id, membership_id)`. `identity.operative_revoke_access`
+(0806 body), `identity.operative_issue_code` (0802 body, reissue count) and `identity.operative_roster` (0797
+body, open-code and last-sign-in subqueries) filter `identity.operative_access_code` by `tenant_id` as well as
+`membership_id`. Same signatures, owners and ACLs. Forward fix only: a corrective migration can restore the
+earlier bodies and index.
+
 ### 0806 — C4b lock order: sign-out-everywhere cannot deadlock a practice revoke (Enterprise R1 C, RED identity)
 
 `0806_operative_site_lock_order.sql` replaces `identity.operative_revoke_access` and `identity.operative_codes_on_sso`
@@ -1572,3 +1628,40 @@ was locked before the practice rows. A concurrent contractor practice revoke loc
 then the audit head, so the two could deadlock and roll one back. Member removal, contractor revocation and SCIM
 deactivation reach the first routine; the SSO-required, SSO emergency and SCIM enable commands (which also seal an
 audit before COMMIT) reach the second. Forward fix only: a corrective migration can restore the 0797 bodies.
+
+### 0808 — D6b per-reason caps on the refused intake log (Enterprise R1 D)
+
+`0808_connector_refusal_reason_cap.sql` replaces `connector.record_refusal` (same signature, owner and ACL). The
+refused intake log now keeps at most 30 rows per reason per binding per UTC day, instead of 200 rows per binding per
+day for all reasons together, so a flood of one reason (for example bad signatures) can no longer fill the day and
+leave only overflow counts for every later reason. Attempts above a reason's cap are still counted exactly in
+`connector.intake_refusal_overflow`. The writers, the read and the tables are unchanged. Forward fix only: a
+corrective migration can restore the 0795 body.
+
+`0815_billing_allocation_export_line_identity.sql` replaces `app.cb_derive` (0748 body) so each receipt line allocation keeps the
+export line it was first allocated to. Before 0815 the allocation's export line came from an unordered `LIMIT 1` over every
+valid invoiced observation of that invoice number and line id. When a second observation of the same invoice line was matched to
+another extra's export line, a later run (for example one written by a payment reversal) could carry the paid amount forward on
+the other extra. Now a carried-forward allocation reuses the export line its predecessor run recorded for the same movement and
+line, and a new allocation takes the earliest non-held matching observation (by server time, then id). Forward fix only: a
+corrective migration can restore the 0748 body; allocations already written by earlier runs are not rewritten.
+
+### 0817 — D6/D6b connector exceptions: a malformed tenant setting is NOT_FOUND (Enterprise R1 D)
+
+`0817_connector_exception_tenant_guard.sql` adds the owner-only `app.connector_exception_tenant()`, which returns
+`app.tenant_id` as a uuid only when `pg_input_is_valid` says it is one (as 0786 does), and NULL otherwise. It
+replaces `app.connector_exception_actor`, `app.connector_exception_grant`, `app.connector_exceptions`,
+`app.connector_exception_ack` and `app.connector_exception_ack_inbound` (same signatures, owners and ACLs) so they read
+the tenant through it. Before 0817, a malformed setting raised 22P02 from the cast. Now it gets each routine's own
+answer for no tenant: NOT_FOUND from the read and both acks, and no rows from the actor and grant helpers. Nothing else
+in the bodies changes. Forward fix only.
+
+### 0818 — DB-E14: a firm-wide owner reads the extras work list
+
+`0818_extra_work_list_owner_read.sql` replaces `app.cr_read_scope` (0786 body; same signature, owner and ACL). It admits an
+`owner` exactly as it already admits `finance`: the session's own membership role, plus that member's current, unrevoked
+tenant-wide grant for that role. The only caller is `ExtraCommercialReadRepository.read`, whose role matrix gives the owner the
+work list and refuses every other read. `feeReader` stays finance only. The permission matrix does not change, so the owner
+gains no other permission. The body also asks for unresolved duplicates only on jobs that have an extra; the answers are the same,
+and a firm with 2,000 orders no longer waits several seconds for it. No table, policy, grant or row changes. Recovery is forward only: a later migration can restore the
+0786 body, which closes the read again; there is no stored data to undo.

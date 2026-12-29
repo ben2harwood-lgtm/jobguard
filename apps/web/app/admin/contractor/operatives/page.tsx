@@ -85,7 +85,7 @@ export default function OperativesPage() {
 
   return <main style={{ maxWidth: 760, margin: "auto", padding: 16, overflowWrap: "anywhere" }}>
     <h1>Operatives</h1>
-    <p>Practice sandbox — synthetic data; nothing is sent or charged</p>
+    <p>Practice: nothing is sent or charged</p>
     <p>For people without a company email. Each code signs one phone in once and expires. Codes are shown once: if you reload this page, issue a new one.</p>
     <p role="status">{status}</p>
     {shown && <section aria-labelledby="code-heading" style={{ border: "2px solid", padding: 12, marginBottom: 16 }}>

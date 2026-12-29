@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-c4rls": {
+      "branches": [
+        "claude/ep-c4rls-ywaace"
+      ],
+      "note": "Enterprise R1 C4 P2-2 (#1204 pre-review, defence in depth): row security on identity.code_only_user and identity.operative_session with lp11_credential_lookup SELECT policies for jobguard_session_lookup, keyed on the 0765 identity scope. RED identity, one migration, its proof, a C4 test and the purchase-order-audit deferred stem.",
+      "allow": [
+        "packages/db/migrations/0810_operative_credential_lookup_rls.sql",
+        "packages/db/test/migration-proofs/0810_operative_credential_lookup_rls.proof.json",
+        "packages/db/MIGRATIONS.md",
+        "packages/db/test/c4-operative-access.integration.test.ts",
+        "packages/db/test/purchase-order-audit.integration.test.ts"
+      ]
+    }
+  }
+}

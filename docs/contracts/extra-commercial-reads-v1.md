@@ -12,7 +12,7 @@ Every field whose source rows do not exist on main yet is returned as `{"status"
 |---|---|
 | Schemas, work-state machine, role matrix, typed errors | `packages/core/src/extra-commercial-reads.ts` |
 | Repository | `packages/db/src/extra-commercial-reads-repository.ts` (`ExtraCommercialReadRepository`) |
-| Database (definer read routines and two customer-scoped read policies) | `packages/db/migrations/0786_extra_commercial_reads.sql` |
+| Database (definer read routines and two customer-scoped read policies) | `packages/db/migrations/0786_extra_commercial_reads.sql`; `cr_read_scope` replaced by `0818_extra_work_list_owner_read.sql` |
 | Web routes | `apps/web/app/api/contractor/...` (see the table below) |
 | Client projection | `apps/api/src/auth/extra-customer.ts`, action `entitlement` |
 
@@ -23,9 +23,10 @@ All four contractor reads need a contractor practice session: the `jg_session` c
 The authority comes from `app.cr_read_scope(session)`, which is the only place job coverage is decided. It works like this:
 
 - The actor is always the session's active membership. No request field can name a tenant, an actor, a role or a team.
-- The role must be one of `supervisor`, `surveyor`, `commercial_manager` or `finance`. Every other role (`operative`, `read_only`, `client_approver`, `owner` and others) gets `PERMISSION_DENIED`.
-- For non-finance roles, a job is covered only if `app.xa_covers(actor, [role], job, 'job.read')` is satisfied by a current, unrevoked grant. Grants can be scoped to the tenant, region, branch or team.
+- The role must be one of `supervisor`, `surveyor`, `commercial_manager`, `finance` or `owner`. Every other role (`operative`, `read_only`, `client_approver`, `admin` and others) gets `PERMISSION_DENIED`.
+- For supervisor, surveyor and commercial manager, a job is covered only if `app.xa_covers(actor, [role], job, 'job.read')` is satisfied by a current, unrevoked grant. Grants can be scoped to the tenant, region, branch or team.
 - `finance` holds the existing tenant-wide finance grant. It covers every synthetic contractor work-order job in the tenant. The same check (`app.mon8_retained_fee_actor`) decides who may see the fee trail.
+- `owner` (DB-E14, migration 0818) needs its own tenant-wide owner grant and covers the same jobs, for the work list only. The other reads refuse an owner with `PERMISSION_DENIED`, and an owner never sees the fee trail.
 - The feature gate `app.mon8_feature_decision(actor,'approval_chains','retained_read')` must be open.
 
 A job outside the caller's grants, another company's job, an unknown job, an extra that is not on the job, and a `clientContractId` filter that does not match all give the same result: `NOT_FOUND`.
@@ -34,7 +35,7 @@ A job outside the caller's grants, another company's job, an unknown job, an ext
 |---|---|
 | Entitlement context | supervisor, surveyor, commercial_manager |
 | Asked against approved | supervisor, surveyor, commercial_manager, finance |
-| Work list | supervisor, surveyor, commercial_manager, finance |
+| Work list | supervisor, surveyor, commercial_manager, finance, owner |
 | Claim record | supervisor, surveyor, commercial_manager, finance (fee trail: finance only) |
 | Claim search | supervisor, surveyor, commercial_manager, finance (the claim-record callers and scope) |
 
@@ -133,12 +134,16 @@ The work list covers open extras on jobs the caller is scoped to. Each item has:
 - `state`, `precedence`, `ownerRoles`, `nextAction`;
 - `excludedMembershipIds`: the people a duplicate resolution must not be given to;
 - `balance`, for billed-not-paid and part-paid items;
+- `approvedNetPence`: the approved net amount, in whole pence, once the extra is approved or in a billing file. An exported extra shows the amount frozen in its billing file. It is `null` before approval, including while a new price waits after an earlier rejection. A `null` on an approved or exported item means the amount could not be read: show it as unknown, never as £0;
+- `onClientOrder`: true when the client later put the work on an order line. It is then never billed as an extra;
 - `stateSince`: the latest stored fact on the extra's chain;
 - `ageSeconds`: server time minus `stateSince`.
 
 The rate code, both in the item and in the `rateCode` filter, is the code the extra is priced against, resolved as `rateItem` is (the current binding's v2 rate-code basis, otherwise the captured code). The claim search (section 4a) uses the same rule, so a free-text extra later priced against a code is found by that code.
 
 Items are sorted by precedence, then oldest first.
+
+**"Approved, not billed yet"** is the sum of `approvedNetPence` over items in `approved_not_exported` (not in a billing file) and `exported_not_billed` (in a file, not invoiced) with `onClientOrder: false`. Count any `null` amount separately. Do not subtract the dashboard's billed figure from its approved figure: those count extras by the date they were logged. `duplicate_resolution_required` items can carry an amount but cannot be billed until the duplicate is resolved, so they stay out of the total.
 
 ### State machine
 
@@ -164,6 +169,8 @@ The state machine is `classifyExtraWork(extra-work-input.v1)`. It is a pure func
 **Closed extras** do not appear in the list. They are those that are withdrawn, duplicate, paid, credited in full, or rejected by billing.
 
 **Impossible snapshots** are refused with `INCONSISTENT_WORK_INPUT`. Examples: a logged extra that has a request; billing without an export; a valid `additional` decision while a rule step is still held.
+
+**One bad extra never fails the list.** In the work list and the claim search, an extra whose own facts form an impossible snapshot is left out of `items` and named in `unreadable` (`jobId`, `extraId`, `error: "INCONSISTENT_WORK_INPUT"`), after the same filters as `items`; every other extra still reads. In the claim search, `limit` bounds `unreadable` as well as `items`, and `truncated` is true when either was cut. That extra's own reads (entitlement context, asked against approved, claim record, export) still refuse with `INCONSISTENT_WORK_INPUT`.
 
 **Unpriced under a contract rule.** A band with `steps: []` gives a `contract_rule` step that is completed only once the extra is priced. An unpriced submission therefore waits on that step, and reads as `waiting_for_pricing`.
 

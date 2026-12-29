@@ -80,7 +80,7 @@ it.each(["pending conflict","lost reply"])("%s rereads saved state after exactly
  });
  click(tree,"Try again");click(tree,"Try again");await tick();const next=render();
  expect(fetch.mock.calls.filter(call=>(call[1] as RequestInit|undefined)?.method==="POST")).toHaveLength(1);
- expect(text(next)).toContain("Running JobGuard");expect(button(next,"Run the final check (practice)").props.disabled).toBe(true);
+ expect(text(next)).toContain("Running Complete Works");expect(button(next,"Run the final check (practice)").props.disabled).toBe(true);
 });
 it("legacy restart refusal explains the limit and preserves explicit retry on saved failure",async()=>{
  const fetch=server();status="failed";render();await tick();
@@ -143,10 +143,10 @@ it("accepts two sequential seven-second reads without losing the saved pending c
  const waiting = render();
  expect(waiting.props["aria-busy"]).toBe(true);
  expect(text(waiting)).not.toContain("unavailable");
- expect(text(waiting)).not.toContain("Running JobGuard");
+ expect(text(waiting)).not.toContain("Running Complete Works");
  await vi.advanceTimersByTimeAsync(4000); await tick();
  const loaded = render();
- expect(text(loaded)).toContain("Running JobGuard");
+ expect(text(loaded)).toContain("Running Complete Works");
  expect(button(loaded, "Run the final check (practice)").props.disabled).toBe(false);
  expect(loaded.props["aria-busy"]).toBe(false);
  expect(fetch.mock.calls.every(call => !call[1]?.method)).toBe(true);
@@ -171,7 +171,7 @@ it.each([403, 500, "abort"] as const)("retains pending after read failure %s and
  await vi.advanceTimersByTimeAsync(2000); await tick(); render();
  if (failure === "abort") { await vi.advanceTimersByTimeAsync(10000); await tick(); }
  const tree = render();
- expect(text(tree)).toContain("Running JobGuard");
+ expect(text(tree)).toContain("Running Complete Works");
  expect(nodes(tree).find(node => node.props.role === "status" && String(node.props.children).includes("temporarily unavailable"))).toBeDefined();
  expect(text(tree)).not.toContain("could not finish");
  status = "completed";
@@ -217,7 +217,7 @@ it("failed polls count toward the existing refresh cap without resetting it", as
   await vi.advanceTimersByTimeAsync(2000); await tick(); render();
  }
  expect(text(render())).toContain("Automatic refresh has paused");
- expect(text(render())).toContain("Running JobGuard");
+ expect(text(render())).toContain("Running Complete Works");
  // One initial saved read and disputes read, then exactly 120 failed polls.
  expect(fetch).toHaveBeenCalledTimes(122);
  await vi.advanceTimersByTimeAsync(6000); expect(fetch).toHaveBeenCalledTimes(122);

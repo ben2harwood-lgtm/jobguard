@@ -104,20 +104,31 @@ describe("EP-D6b refused intake log", () => {
     expect((await c.admin.query("SELECT count(*)::int n FROM connector.input_event WHERE tenant_id=$1", [w.w.p.tenantId])).rows[0]!.n).toBe(0);
   });
 
-  it("caps at 200 rows per binding per day and counts the rest exactly under concurrency; rows are immutable", async () => {
+  it("caps at 30 rows per reason per binding per day (0808), counts the rest exactly under concurrency; rows are immutable", async () => {
     const w = await world(c), b = await binding(w);
+    // A flood of one reason (195 bad signatures) no longer fills the day for the others.
     await c.admin.query(`INSERT INTO connector.intake_refusal(tenant_id,id,binding_id,transport,reason)
       SELECT $1,gen_random_uuid(),$2,'push_api','SIGNATURE_INVALID' FROM generate_series(1,195)`, [w.w.p.tenantId, b.id]);
+    await c.admin.query(`INSERT INTO connector.intake_refusal(tenant_id,id,binding_id,transport,reason)
+      SELECT $1,gen_random_uuid(),$2,'push_api','SCHEMA_INVALID' FROM generate_series(1,28)`, [w.w.p.tenantId, b.id]);
     await Promise.all(Array.from({ length: 25 }, () => note(b, { transport: "push_api", reason: "SCHEMA_INVALID" })));
-    expect((await c.admin.query("SELECT count(*)::int n FROM connector.intake_refusal WHERE binding_id=$1", [b.id])).rows[0]!.n).toBe(200);
-    expect((await c.admin.query("SELECT reason,count::int FROM connector.intake_refusal_overflow WHERE binding_id=$1", [b.id])).rows).toEqual([{ reason: "SCHEMA_INVALID", count: 20 }]);
+    await note(b, { transport: "push_api", reason: "SIGNATURE_INVALID" });
+    await note(b, { transport: "push_api", reason: "MALFORMED_BODY" });
+    expect((await c.admin.query("SELECT reason,count(*)::int n FROM connector.intake_refusal WHERE binding_id=$1 GROUP BY reason ORDER BY reason", [b.id])).rows)
+      .toEqual([{ reason: "MALFORMED_BODY", n: 1 }, { reason: "SCHEMA_INVALID", n: 30 }, { reason: "SIGNATURE_INVALID", n: 195 }]);
+    expect((await c.admin.query("SELECT reason,count::int FROM connector.intake_refusal_overflow WHERE binding_id=$1 ORDER BY reason", [b.id])).rows)
+      .toEqual([{ reason: "SCHEMA_INVALID", count: 23 }, { reason: "SIGNATURE_INVALID", count: 1 }]);
+    // Another binding of the same company has its own caps.
+    const other = await binding(w);
+    await note(other, { transport: "push_api", reason: "SIGNATURE_INVALID" });
+    expect((await c.admin.query("SELECT count(*)::int n FROM connector.intake_refusal WHERE binding_id=$1", [other.id])).rows[0]!.n).toBe(1);
     for (const sql of ["UPDATE connector.intake_refusal SET reason='INTAKE_REFUSED' WHERE binding_id=$1", "DELETE FROM connector.intake_refusal WHERE binding_id=$1",
       "DELETE FROM connector.intake_refusal_overflow WHERE binding_id=$1"])
       await expect(c.admin.query(sql, [b.id])).rejects.toThrow();
     const owner = await sessionFor(w, w.w.members.owner.member);
     const view = (await repo.list(owner)).refusedIntake!;
-    expect([view.count, view.more, view.rows.length]).toEqual([200, true, 20]);
-    expect(view.overflow).toEqual([{ bindingId: b.id, day: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/u), reason: "SCHEMA_INVALID", count: 20 }]);
+    expect([view.count, view.more, view.rows.length]).toEqual([227, true, 20]);
+    expect(view.overflow).toEqual(["SCHEMA_INVALID", "SIGNATURE_INVALID"].map(reason => ({ bindingId: b.id, day: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/u), reason, count: reason === "SCHEMA_INVALID" ? 23 : 1 })));
   });
 
   it("shows refusals to owner and tenant-wide admin only, rejected reports to finance only, never another company's", async () => {

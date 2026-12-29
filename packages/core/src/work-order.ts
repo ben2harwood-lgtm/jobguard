@@ -224,7 +224,13 @@ export const workOrderOverviewV1 = z.object({
   samples: z.array(z.object({ id: z.enum(workOrderSampleIds), label: z.string(), description: z.string() }).strict()),
   batches: z.array(z.object({ id: uuidValue, sourceName: z.string(), sourceKind: z.enum(["generated", "csv"]), counts: workOrderImportResultV1.shape.counts, createdAt: z.string() }).strict()),
   orders: z.array(z.object({ id: uuidValue, reference: z.string(), jobId: uuidValue, jobStatus: z.string(), clientName: z.string(), status: z.enum(["ordered", "cancelled"]), revision: z.number().int().positive(), priority: z.enum(["routine", "urgent", "emergency"]), issuedOn: z.string(), netTotalPence: z.number().int().nonnegative() }).strict()),
+  /** Present only when the register was asked for by search or page: what was asked, and whether older orders follow this page. */
+  register: z.object({ q: z.string(), page: z.number().int().positive(), more: z.boolean() }).strict().optional(),
 }).strict();
+export const workOrderRegisterPageSize = 50;
+/** DB-E15: the register's search (part of an order reference or client name, any case; plain text, never a pattern) and page, newest first. */
+export const workOrderRegisterQueryV1 = z.object({ q: z.string().trim().max(100).regex(/^[^\u0000]*$/u).default(""), page: z.number().int().min(1).max(1_000_000).default(1) }).strict();
+export type WorkOrderRegisterQuery = z.infer<typeof workOrderRegisterQueryV1>;
 export const workOrderBatchDetailV1 = workOrderImportResultV1.omit({ replayed: true }).extend({ version: z.literal("work-order-batch.v1"), createdAt: z.string() }).strict();
 export const workOrderLineViewV1 = z.object({ position: z.number().int().nonnegative(), scopeItemId: uuidValue, clientLineReference: z.string().nullable(), sorCode: z.string(), unit: z.string(), quantity: z.string(), ratePence: z.number().int().nonnegative(), netPence: z.number().int().nonnegative(), origin: z.literal("client_instruction") }).strict();
 export const workOrderRevisionsV1 = z.object({

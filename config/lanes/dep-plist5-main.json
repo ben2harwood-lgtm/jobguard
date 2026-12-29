@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "dep-plist5-main": {
+      "branches": [
+        "claude/deps-plist-main-4lzypu"
+      ],
+      "note": "Dependency audit on main: GHSA-rwwr-mcmf-whxp (plist binary parser recursion, high) appeared in the registry on 21 Dec and failed dependency-review on every main PR. simple-plist's plist (the one copy, under Expo config-plugins > xcode) is overridden to 5.1.2, as #1673 does on v2/main. No app code change.",
+      "test": "node tools/dependency-audit.mjs",
+      "allow": [
+        "package.json",
+        "pnpm-lock.yaml"
+      ]
+    }
+  }
+}

@@ -61,7 +61,10 @@ export async function boundedRefusalNote(note: () => Promise<void>, budgetMs = R
  * its note settles, whether it succeeded or failed. */
 export class RefusalNoteCapacity {
   private pending = 0;
-  constructor(readonly capacity = 32) {}
+  constructor(readonly capacity = 32) {
+    // #1269 LATER: a NaN, zero, negative or fractional capacity from config fails closed at start-up, never as "no limit".
+    if (!Number.isSafeInteger(capacity) || capacity < 1) throw new RangeError("REFUSAL_NOTE_CAPACITY_INVALID");
+  }
   async run(write: () => Promise<void>): Promise<void> {
     if (this.pending >= this.capacity) return;
     this.pending++;

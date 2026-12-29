@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-ea-later": {
+      "branches": [
+        "claude/ep-ea-later-4lzypu"
+      ],
+      "note": "E-a LATER (#1284 Neon review): resolveByCommand maps any request-binding refusal (typed or raw 42501) to NOT_FOUND; the authority check and the origin read share one transaction; an API test drives resolveByCommand through the real contractorSessionContext bridge.",
+      "allow": [
+        "packages/db/src/site-extra-repository.ts",
+        "packages/db/test/site-extra-resolve.integration.test.ts",
+        "apps/api/src/contractor/site-extra.application.test.ts"
+      ]
+    }
+  }
+}

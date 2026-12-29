@@ -48,7 +48,7 @@ export function PilotJobs({ screen, jobId }: { screen: "list" | "capture" | "rev
   const jobsHref = selected ? `/jobs?tenant=${encodeURIComponent(selected)}` : "/jobs";
   return <main id="main" className="rr-main">
     <header className="rr-header">
-      <a href={jobsHref}>JobGuard · Jobs</a>
+      <a href={jobsHref}>Complete Works · Jobs</a>
       <h1>{screen === "list" ? "Your jobs" : screen === "capture" ? "Start a new job" : "Job details"}</h1>
       {session && !!session.memberships.length && <label>Business <select value={selected} onChange={event => {
         const tenant = event.target.value;

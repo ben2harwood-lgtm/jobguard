@@ -8,6 +8,8 @@ import { closeTestPools } from "./pool-test-utils.js";
 import { closeWorkerFixtureCluster } from "./worker-login-fixture.js";
 import { appendAuditBatch } from "../src/audit.js";
 import { verifiedTenantContextFromMembership, withTenant, type AuthenticatedMembership } from "../src/tenant-context.js";
+import { IdentityRepository } from "../src/index.js";
+import { PersistedAuthProvider } from "../../../apps/api/src/auth/persisted-auth-provider.js";
 
 // C4 (Enterprise R1): operatives without company email sign in with an owner-issued one-time code.
 let fixture: Awaited<ReturnType<typeof startLp0Database>>;
@@ -575,4 +577,120 @@ it("C4b lock order (0806): turning on SSO-required holds the linked practice ses
     await c.query("INSERT INTO sso_lock_fixture VALUES($1)", [o.tenant]);
   }, db.owner);
   expect(await sitePractice(r.site!)).toEqual([]);
+});
+
+// 0810 (C4 P2-2, defence in depth): jobguard_session_lookup reads code_only_user and operative_session only inside the
+// LP-11 identity scope its own definers set: a company's operatives in that company's scope, one session in that session's
+// scope, nothing without a scope. The definer paths (redeem, then the session's memberships) still work.
+it("0810: the session-lookup role sees code-only operatives and operative sessions only in the identity scope", async () => {
+  const a = await member(), b = await member();
+  const ka = await add(a, "Kofi"), kb = await add(b, "Bea");
+  const ra = await redeem(ka.code.selector, ka.code.secret), rb = await redeem(kb.code.selector, kb.code.secret);
+  expect((await memberships(ra.token!)).map(m => m.id)).toEqual([ka.result.membershipId]);
+  expect((await memberships(rb.token!)).map(m => m.id)).toEqual([kb.result.membershipId]);
+  const sessionOf = async (token: string) => (await db.owner.query("SELECT id FROM identity.session WHERE token_digest=$1", [token])).rows[0].id as string;
+  const [sa, sb] = [await sessionOf(ra.token!), await sessionOf(rb.token!)];
+  const asLookup = async (tenant: string | null, session: string | null) => {
+    const c = await db.owner.connect();
+    try {
+      await c.query("BEGIN");
+      if (tenant || session) await c.query("SELECT app.lp11_set_identity_scope($1,$2)", [tenant, session]);
+      await c.query("SET LOCAL ROLE jobguard_session_lookup");
+      const users = (await c.query("SELECT membership_id FROM identity.code_only_user WHERE membership_id=ANY($1::uuid[]) ORDER BY 1", [[ka.result.membershipId, kb.result.membershipId]])).rows.map(r => r.membership_id);
+      const sessions = (await c.query("SELECT session_id FROM identity.operative_session WHERE session_id=ANY($1::uuid[]) ORDER BY 1", [[sa, sb]])).rows.map(r => r.session_id);
+      return { users, sessions };
+    } finally { await c.query("ROLLBACK"); c.release(); }
+  };
+  expect(await asLookup(null, null)).toEqual({ users: [], sessions: [] });
+  expect(await asLookup(a.tenant, null)).toEqual({ users: [ka.result.membershipId], sessions: [] });
+  expect(await asLookup(b.tenant, null)).toEqual({ users: [kb.result.membershipId], sessions: [] });
+  expect(await asLookup(null, sa)).toEqual({ users: [], sessions: [sa] });
+  expect(await asLookup(b.tenant, sb)).toEqual({ users: [kb.result.membershipId], sessions: [sb] });
+  const rls = (await db.owner.query("SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid IN ('identity.code_only_user'::regclass,'identity.operative_session'::regclass) ORDER BY 1")).rows;
+  expect(rls).toEqual([{ relname: "code_only_user", relrowsecurity: true, relforcerowsecurity: false }, { relname: "operative_session", relrowsecurity: true, relforcerowsecurity: false }]);
+});
+
+it("0811: every access-code lookup carries the tenant key, and roster, reissue limit and revoke still work", async () => {
+  const index = (await db.owner.query("SELECT indexdef FROM pg_indexes WHERE schemaname='identity' AND indexname='operative_access_code_one_open'")).rows[0].indexdef as string;
+  expect(index).toContain("(tenant_id, membership_id)");
+  const body = async (sig: string) => (await db.owner.query("SELECT pg_get_functiondef($1::regprocedure) d", [sig])).rows[0].d as string;
+  expect(await body("identity.operative_revoke_access(uuid,uuid,text,boolean)")).toContain("WHERE tenant_id=p_tenant AND membership_id=p_membership AND consumed_at IS NULL");
+  expect(await body("identity.operative_issue_code(char,uuid,uuid,uuid,text,text,integer)")).toContain("WHERE c.tenant_id=p_tenant AND c.membership_id=p_membership");
+  expect((await body("identity.operative_roster(char,uuid)")).split("(a.tenant_id,a.membership_id)=(c.tenant_id,c.membership_id)").length).toBe(3);
+
+  const o = await member(), k = await add(o, "Kofi"), m = k.result.membershipId as string;
+  const roster = async () => (await tx(async c => (await c.query("SELECT identity.operative_roster($1,$2) r", [o.digest,o.tenant])).rows[0].r)).operatives[0];
+  expect((await roster()).openCodeExpiresAt).not.toBeNull();
+  expect((await roster()).lastSignInAt).toBeNull();
+  expect((await redeem(k.code.selector, k.code.secret)).outcome).toBe("session");
+  expect((await roster()).lastSignInAt).not.toBeNull();
+  // add issued one code this hour; four reissues reach the limit of five, the sixth is refused.
+  for (let n = 0; n < 4; n++) await issue(o, m);
+  await expect(issue(o, m)).rejects.toMatchObject({ message: expect.stringContaining("OPERATIVE_REISSUE_LIMIT") });
+  expect((await roster()).openCodeExpiresAt).not.toBeNull();
+  await ownerCall("operative_sign_out_everywhere", o, m);
+  expect((await db.owner.query("SELECT count(*)::int n FROM identity.operative_access_code WHERE tenant_id=$1 AND membership_id=$2 AND consumed_at IS NULL AND revoked_at IS NULL", [o.tenant,m])).rows[0].n).toBe(0);
+  expect((await roster()).openCodeExpiresAt).toBeNull();
+});
+
+// 0814 (#1302 P2): a phone sign-out locks its linked practice session before the identity session row, the same
+// order as sign-out-everywhere (0806), so the two cannot deadlock.
+it("0814: the phone sign-out lock takes the linked practice session first, and only the identity service may call it", async () => {
+  const o = await member(), a = await add(o, "A"), r = await redeemLinked(a.code.selector, a.code.secret);
+  const practice = (await db.owner.query("SELECT p.session_id FROM identity.operative_site_session l JOIN control_plane.contractor_practice_session p ON p.session_digest=l.practice_session_digest WHERE l.identity_session_id=$1", [r.session])).rows[0].session_id as string;
+  // Another transaction holds the phone's identity session row (as sign-out-everywhere does after its practice lock).
+  const holder = await db.owner.connect(), c1 = await db.identity.connect();
+  try {
+    await holder.query("BEGIN");
+    await holder.query("SELECT 1 FROM identity.session WHERE id=$1 FOR UPDATE", [r.session]);
+    await c1.query("BEGIN");
+    await c1.query("SET LOCAL lock_timeout='3s'");
+    // The lock never touches the identity session row, so it does not wait for the holder.
+    await c1.query("SELECT identity.operative_lock_linked_practice($1)", [r.token]);
+    const probe = await db.owner.connect();
+    try {
+      await probe.query("BEGIN");
+      await expect(probe.query("SELECT 1 FROM control_plane.contractor_practice_session WHERE session_id=$1 FOR UPDATE NOWAIT", [practice])).rejects.toMatchObject({ code: "55P03" });
+    } finally { await probe.query("ROLLBACK").catch(() => undefined); probe.release(); }
+    await holder.query("ROLLBACK");
+    await c1.query("UPDATE identity.session SET revoked_at=clock_timestamp() WHERE token_digest=$1 AND revoked_at IS NULL", [r.token]);
+    await c1.query("COMMIT");
+  } catch (e) { await c1.query("ROLLBACK").catch(() => undefined); await holder.query("ROLLBACK").catch(() => undefined); throw e; }
+  finally { c1.release(); holder.release(); }
+  expect(await sitePractice(r.site!)).toEqual([]);
+  // A session with no linked practice session locks nothing and succeeds; the runtime role cannot call it.
+  await tx(c => c.query("SELECT identity.operative_lock_linked_practice($1)", [o.digest]));
+  await expect(db.runtime.query("SELECT identity.operative_lock_linked_practice($1)", [o.digest])).rejects.toMatchObject({ code: "42501" });
+});
+
+it("0814: the identity service's phone sign-out takes the practice lock before it waits on the session row", async () => {
+  const o = await member(), a = await add(o, "A"), provider = new PersistedAuthProvider(new IdentityRepository(db.identity), "s".repeat(40));
+  // Redeem with the session digest the identity service computes, so its own sign-out finds this session.
+  const token = randomBytes(32).toString("base64url"), session = randomUUID(), site = randomUUID();
+  await tx(async c => {
+    const begin = (await c.query("SELECT * FROM identity.operative_redeem_begin($1,$2,10)", [a.code.selector, ip()])).rows[0];
+    const finish = (await c.query("SELECT * FROM identity.operative_redeem_finish($1,$2,$3,$4,$5,$6,NULL)", [begin.code_id, a.code.selector, digestOf(a.code.selector, a.code.secret), session, provider.digest(`session:${token}`), "csrf-fictional-token-0000"])).rows[0];
+    expect(finish.outcome).toBe("session");
+    await c.query("SELECT identity.operative_site_session($1,$2)", [session, site]);
+  });
+  const practice = (await db.owner.query("SELECT p.session_id FROM identity.operative_site_session l JOIN control_plane.contractor_practice_session p ON p.session_digest=l.practice_session_digest WHERE l.identity_session_id=$1", [session])).rows[0].session_id as string;
+  const holder = await db.owner.connect();
+  try {
+    await holder.query("BEGIN");
+    await holder.query("SELECT 1 FROM identity.session WHERE id=$1 FOR UPDATE", [session]);
+    const signOut = provider.revokeSession(token);
+    // While the sign-out waits on the held session row it already holds the practice row (0814's order).
+    const probe = await db.owner.connect();
+    try {
+      await expect.poll(async () => {
+        await probe.query("BEGIN");
+        try { await probe.query("SELECT 1 FROM control_plane.contractor_practice_session WHERE session_id=$1 FOR UPDATE NOWAIT", [practice]); return "free"; }
+        catch (e) { return (e as { code?: string }).code; } finally { await probe.query("ROLLBACK"); }
+      }, { timeout: 5000, interval: 100 }).toBe("55P03");
+    } finally { probe.release(); }
+    await holder.query("ROLLBACK");
+    await signOut;
+  } finally { await holder.query("ROLLBACK").catch(() => undefined); holder.release(); }
+  expect((await db.owner.query("SELECT revoked_at IS NOT NULL r FROM identity.session WHERE id=$1", [session])).rows[0].r).toBe(true);
+  expect(await sitePractice(site)).toEqual([]);
 });

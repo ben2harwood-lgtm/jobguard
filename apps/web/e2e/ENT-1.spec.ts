@@ -42,7 +42,7 @@ test('admin organisation and immutable contracts persist across refresh, deep li
  const forbidden=await page.request.get(`/api/contractor?tenantId=${crypto.randomUUID()}`);expect(forbidden.status()).toBe(404);expect((await forbidden.json()).code).toBe('NOT_FOUND');
  const unknown=await page.request.get(`/api/contractor?tenantId=${first.tenantId}&resource=contracts&id=${crypto.randomUUID()}`);expect(unknown.status()).toBe(404);
  const csrf=await page.request.post('/api/contractor',{data:{}});expect(csrf.status()).toBe(403);
- await expect(page.getByText('Practice sandbox — synthetic data; nothing is sent or charged',{exact:true})).toHaveCount(1);
+ await expect(page.getByText('Practice: nothing is sent or charged',{exact:true})).toHaveCount(1);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
  const reload=B(page,'Reload persisted organisation');await reload.focus();await expect(reload).toBeFocused();expect(await reload.evaluate(el=>getComputedStyle(el).outlineStyle)).not.toBe('none');const box=await reload.boundingBox();expect(box!.width).toBeGreaterThanOrEqual(44);expect(box!.height).toBeGreaterThanOrEqual(44);
  await page.getByRole('link',{name:'Back to Jobs',exact:true}).click();await page.getByRole('button',{name:'Skip tour',exact:true}).click();await page.getByRole('button',{name:'Account',exact:true}).click();const accountLink=page.getByRole('link',{name:'Contractor organisation practice',exact:true});await page.keyboard.press('Tab');await accountLink.focus();await expect(accountLink).toBeFocused();expect(await accountLink.evaluate(el=>getComputedStyle(el).outlineStyle)).not.toBe('none');const accountBox=await accountLink.boundingBox();expect(accountBox!.width).toBeGreaterThanOrEqual(44);expect(accountBox!.height).toBeGreaterThanOrEqual(44);await accountLink.click();await expect(page.getByTestId('contractor-tenant')).toHaveText(first.tenantId);
@@ -80,7 +80,7 @@ test('an acknowledged change whose refresh fails is shown as stale, never as sav
  await expect(B(page,'Add team')).toBeEnabled();
  await B(page,'Add team').click();await expect(page.getByTestId('contractor-revision')).toHaveText('2');await expect(main.getByRole('status')).toHaveText('Saved to the organisation');
  await page.reload();await expect(page.getByTestId('contractor-revision')).toHaveText('2');
- await expect(page.getByText('Practice sandbox — synthetic data; nothing is sent or charged',{exact:true})).toHaveCount(1);
+ await expect(page.getByText('Practice: nothing is sent or charged',{exact:true})).toHaveCount(1);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
 });
 
@@ -104,7 +104,7 @@ test('failed manual reload makes all revision-dependent actions stale until a su
   for(const name of ['Add unit','Add team','Add fictional member','Add scoped grant','Revoke membership','Move member','Add fictional client','Save contract version','Revoke operative grant'])await expect(B(page,name)).toBeEnabled();
  }
  await B(page,'Add team').click();await expect(page.getByTestId('contractor-revision')).toHaveText('3');await page.reload();await expect(page.getByTestId('contractor-revision')).toHaveText('3');
- await expect(page.getByText('Practice sandbox — synthetic data; nothing is sent or charged',{exact:true})).toHaveCount(1);
+ await expect(page.getByText('Practice: nothing is sent or charged',{exact:true})).toHaveCount(1);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
 });
 test('role selectors only offer valid scopes and invalid API inputs return typed 422 without effects',async({page})=>{
@@ -120,7 +120,7 @@ test('role selectors only offer valid scopes and invalid API inputs return typed
   expect(result.status()).toBe(422);expect((await result.json()).code).toBe('INVALID_COMMAND');
  }
  expect(await view(page)).toEqual(persisted);await page.reload();await expect(page.getByTestId('contractor-revision')).toHaveText('0');
- await expect(page.getByText('Practice sandbox — synthetic data; nothing is sent or charged',{exact:true})).toHaveCount(1);
+ await expect(page.getByText('Practice: nothing is sent or charged',{exact:true})).toHaveCount(1);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
 });
 
@@ -156,7 +156,7 @@ for(const fault of ['STALE_REVISION','lost mutation response'] as const){
   await expect(main.getByRole('status')).toHaveText('Persisted organisation loaded');for(const name of actions)await expect(B(page,name)).toBeEnabled();
   await B(page,'Add team').click();await expect(page.getByTestId('contractor-revision')).toHaveText('4');await page.reload();await expect(page.getByTestId('contractor-revision')).toHaveText('4');
   const recovered=await view(page);expect(recovered.tenantId).toBe(persisted.tenantId);expect(recovered.teams.some((team:any)=>team.name==='Fictional response recovery team')).toBe(true);
-  await expect(page.getByText('Practice sandbox — synthetic data; nothing is sent or charged',{exact:true})).toHaveCount(1);
+  await expect(page.getByText('Practice: nothing is sent or charged',{exact:true})).toHaveCount(1);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
  });
 }
@@ -183,7 +183,7 @@ test('a delayed initial unauthenticated read gates Start and successful practice
  await expect(B(page,'Add team')).toBeEnabled();await B(page,'Add team').click();await expect(page.getByTestId('contractor-revision')).toHaveText('1');
  await B(page,'Reload persisted organisation').click();await expect(main.getByRole('status')).toHaveText('Persisted organisation loaded');await expect(B(page,'Add team')).toBeEnabled();
  await page.reload();await expect(page.getByTestId('contractor-revision')).toHaveText('1');await expect(page.getByTestId('contractor-tenant')).toHaveText(persisted.tenantId);
- await expect(page.getByText('Practice sandbox — synthetic data; nothing is sent or charged',{exact:true})).toHaveCount(1);
+ await expect(page.getByText('Practice: nothing is sent or charged',{exact:true})).toHaveCount(1);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
 });
 
@@ -205,7 +205,7 @@ test('FAULT TEST — first-load transport abort recovers the same tenant without
  await reload.click();await expect(page.getByTestId('contractor-tenant')).toHaveText(persisted.tenantId);await expect(page.getByTestId('contractor-revision')).toHaveText('1');
  expect(await view(page)).toEqual(persisted);expect(sessionPosts-sessionsBeforeFault).toBe(0);
  await page.reload();await expect(page.getByTestId('contractor-tenant')).toHaveText(persisted.tenantId);await expect(page.getByTestId('contractor-revision')).toHaveText('1');expect(sessionPosts).toBe(1);
- await expect(page.getByText('Practice sandbox — synthetic data; nothing is sent or charged',{exact:true})).toHaveCount(1);
+ await expect(page.getByText('Practice: nothing is sent or charged',{exact:true})).toHaveCount(1);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
 });
 
@@ -223,6 +223,6 @@ test('FAULT TEST — committed start with transport-aborted response reconciles 
  await B(page,'Reload persisted organisation').click();await expect(page.getByTestId('contractor-tenant')).toHaveText(committedTenant);await expect(page.getByTestId('contractor-revision')).toHaveText('0');
  await expect(main.getByRole('status')).toHaveText('Persisted organisation loaded');const persisted=await view(page);expect(persisted.tenantId).toBe(committedTenant);
  await page.reload();await expect(page.getByTestId('contractor-tenant')).toHaveText(committedTenant);expect(await view(page)).toEqual(persisted);expect(sessionPosts).toBe(1);expect(startPosts).toBe(2);
- await expect(page.getByText('Practice sandbox — synthetic data; nothing is sent or charged',{exact:true})).toHaveCount(1);
+ await expect(page.getByText('Practice: nothing is sent or charged',{exact:true})).toHaveCount(1);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
 });

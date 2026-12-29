@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "fc-ordinary-words-save-wait": {
+      "branches": [
+        "claude/project-thread-pu6cq8-fc-save"
+      ],
+      "note": "Test-only: the ordinary-words Final Check browser test clicked Save customer and site and moved on. If scope confirmation won the race the save was refused (409) and Preview this quote stayed disabled, which failed web-shards on #1665. It now waits for the saved customer before continuing.",
+      "test": "pnpm --filter @jobguard/web exec playwright test real-fc-ordinary-words-saved-estimate",
+      "allow": [
+        "apps/web/e2e/real-fc-ordinary-words-saved-estimate.spec.ts"
+      ]
+    }
+  }
+}

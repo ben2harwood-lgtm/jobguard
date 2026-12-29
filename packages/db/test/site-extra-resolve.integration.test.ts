@@ -75,8 +75,24 @@ describe("E-a resolve a logged site extra by its command id", () => {
 
   it("a request-binding refusal (removed member, live session) is NOT_FOUND, not a retryable error", async () => {
     const f = await siteFixture(c), operative = f.members.operative.member, mine = await log(f, operative);
-    const spy = vi.spyOn(repo as unknown as { precheck: (...args: unknown[]) => unknown }, "precheck").mockRejectedValueOnce(new RequestBindingRefusedError());
+    const spy = vi.spyOn(repo as unknown as { authorityIn: (...args: unknown[]) => unknown }, "authorityIn").mockRejectedValueOnce(new RequestBindingRefusedError());
     try { await notFound(f, operative, f.jobId, mine.commandId, "binding refused"); } finally { spy.mockRestore(); }
+  });
+
+  it("a guarded routine's raw 42501 REQUEST_BINDING_REFUSED is the same NOT_FOUND (#1284 LATER)", async () => {
+    const f = await siteFixture(c), operative = f.members.operative.member, mine = await log(f, operative);
+    const raw = Object.assign(new Error("REQUEST_BINDING_REFUSED"), { code: "42501" });
+    const spy = vi.spyOn(repo as unknown as { authorityIn: (...args: unknown[]) => unknown }, "authorityIn").mockRejectedValueOnce(raw);
+    try { await notFound(f, operative, f.jobId, mine.commandId, "raw binding refusal"); } finally { spy.mockRestore(); }
+  });
+
+  it("the authority answer and the origin read take one connection and one transaction (#1284 LATER)", async () => {
+    const f = await siteFixture(c), operative = f.members.operative.member, mine = await log(f, operative);
+    const connect = vi.spyOn(c.runtime, "connect");
+    try {
+      await expect(resolve(f, operative, f.jobId, mine.commandId)).resolves.toMatchObject({ extraId: mine.variationId });
+      expect(connect).toHaveBeenCalledTimes(1);
+    } finally { connect.mockRestore(); }
   });
 
   it("malformed ids are NOT_FOUND, never a database error", async () => {

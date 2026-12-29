@@ -57,7 +57,7 @@ export default function Page() {
   async function after(text: string) { await load().catch(() => undefined); setMessage(text); }
   return <main style={{ maxWidth: 760, margin: "auto", padding: 16, overflowWrap: "anywhere" }}>
     <h1>Connector exceptions</h1>
-    <p>Practice sandbox — synthetic data; nothing is sent or charged</p>
+    <p>Practice: nothing is sent or charged</p>
     <p role="status">{message}</p>
     {data && <>
       <Section title="Connections" list={data.sync}>{data.sync?.rows.map(row => <article key={row.bindingId} style={{ border: "1px solid", padding: 12, marginBottom: 8 }}>

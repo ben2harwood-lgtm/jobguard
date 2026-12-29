@@ -1,9 +1,10 @@
 import "server-only";
 import { z } from "zod";
-import { ExtraApprovalRepository, markDuplicateV1, readExtraDuplicateCandidates, ExtraApprovalError } from "@jobguard/db";
+import { ExtraApprovalRepository, markDuplicateV2, readExtraDuplicateCandidates, ExtraApprovalError } from "@jobguard/db";
 import { isTrustedBrowserOrigin } from "../../../origin";
 import { duplicateActor, duplicateFailure, duplicateJson } from "./transport";
-const bodySchema = markDuplicateV1.omit({ jobId: true }).strict();
+// 0807: the screen names the candidate group it showed; only the group-bound writer is reachable from here.
+const bodySchema = markDuplicateV2.omit({ jobId: true }).strict();
 type Route = { params: Promise<{ id: string }> };
 export async function GET(_request: Request, route: Route) {
  try {

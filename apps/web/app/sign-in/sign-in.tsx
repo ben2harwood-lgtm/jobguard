@@ -57,7 +57,7 @@ export function IdentitySignIn({ embedded = false, pilot = false }: { embedded?:
         RATE_LIMITED:"Please wait before requesting another code.",
         IDENTITY_ROUTE_BLOCKED:pilot ? "Sign-in codes are unavailable. Try again later." : "Use a supplied fictional .invalid address. Real identity email is blocked pending D04.",
         INVALID_AUTH_INPUT:"Check the email address and invitation reference, then submit again.",
-        ORIGIN_FORBIDDEN:"Your sign-in has not completed. Reload this page or close it and open JobGuard again.",
+        ORIGIN_FORBIDDEN:"Your sign-in has not completed. Reload this page or close it and open Complete Works again.",
       };
       setError(Object.hasOwn(messages,reason)?messages[reason]!:"Identity storage is unavailable. Your sign-in has not completed.");
     }
@@ -73,7 +73,7 @@ export function IdentitySignIn({ embedded = false, pilot = false }: { embedded?:
     finally{setBusy(false);}
   }
   return <main style={{maxWidth:480,margin:"32px auto",padding:20,boxSizing:"border-box",overflowWrap:"anywhere"}}>
-    <h1>Sign in to JobGuard</h1>{pilot ? <p>Use the email address on your pilot invitation.</p> : <p>Use the supplied fictional address. Do not enter real names or email addresses.</p>}
+    <h1>Sign in to Complete Works</h1>{pilot ? <p>Use the email address on your pilot invitation.</p> : <p>Use the supplied fictional address. Do not enter real names or email addresses.</p>}
     {error&&<p role="alert" ref={errorRef} tabIndex={-1}>{error}</p>}
     {checking?<p role="status">Checking your persisted session…</p>:<>
       {session&&<section aria-label="Verified account"><h2>You're signed in.</h2>{session.memberships.map(m=><article key={m.id}><h3>{m.name}</h3><p>{m.role === "read_only" ? "Read only" : m.role.charAt(0).toUpperCase()+m.role.slice(1)}</p></article>)}<details><summary>Technical details</summary><p>Identity: <span data-testid="identity-id">{session.principal.id}</span></p>{session.memberships.map(m=><div key={m.id}><p data-testid="identity-tenant">{m.tenantId}</p><p>Membership: {m.id}</p></div>)}</details>{accepted==="new"&&<p role="status">Invitation accepted. Your memberships above are current.</p>}{accepted==="added"&&<p role="status">Invitation accepted. The invited business is now one of this account's memberships above.</p>}{accepted==="switched"&&<p role="status">Invitation accepted. This browser is now signed in as the invited address, which is a different account from the one you were using. The memberships above belong to that account; sign in with your previous address to return to the other one.</p>}{pilot && session.memberships.length > 0 && <p><a href="/jobs">Open my jobs</a></p>}{!pilot&&<><p>This is a practice version: made-up jobs only, nothing is sent or charged.</p>{!busy&&session.memberships.length===1&&session.memberships[0]!.role==="owner"&&<section className="practice-firm-profile" aria-label="Name your practice business">

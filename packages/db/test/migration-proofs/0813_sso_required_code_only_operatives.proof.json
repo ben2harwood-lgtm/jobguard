@@ -1,0 +1,140 @@
+{
+  "migration": "0813_sso_required_code_only_operatives.sql",
+  "lp0": [
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:identity.sso_required_command(character,jsonb)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_identity"
+        ],
+        "definitionSha256": "1256c633fa70fa7ddc19435151219582708240b81eae50f9f3831b32d42afbc1",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.mon8_sso_feature_decision",
+          "identity.sso_require_admin",
+          "identity.sso_required_append",
+          "identity.sso_session_scope"
+        ]
+      },
+      "after": {
+        "identity": "function:identity.sso_required_command(character,jsonb)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_identity"
+        ],
+        "definitionSha256": "86edab05b005137dcae1739845e139aeecdd826671ae1a1b610e10037cb7ed30",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.mon8_sso_feature_decision",
+          "identity.sso_require_admin",
+          "identity.sso_required_append",
+          "identity.sso_session_scope"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:identity.sso_required_detail(character,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_identity"
+        ],
+        "definitionSha256": "5566ce1a5216fa4889d68044bf6a4815a6f92ea1bbe25bf4c1aa3e13f48fac65",
+        "staticWrites": [],
+        "staticCalls": [
+          "identity.sso_require_admin",
+          "identity.sso_required_state"
+        ]
+      },
+      "after": {
+        "identity": "function:identity.sso_required_detail(character,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_identity"
+        ],
+        "definitionSha256": "1048b3d7e95919d64810ece432912cf2da539375c006f18ddb3d003b7f102a54",
+        "staticWrites": [],
+        "staticCalls": [
+          "identity.sso_require_admin",
+          "identity.sso_required_state"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:identity.sso_required_view(character,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_identity"
+        ],
+        "definitionSha256": "3759172a6e56c0ad9062b697d4f93a63c2fa7c0f367c28751c0c6928e2759835",
+        "staticWrites": [],
+        "staticCalls": [
+          "identity.sso_require_admin",
+          "identity.sso_required_state"
+        ]
+      },
+      "after": {
+        "identity": "function:identity.sso_required_view(character,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_identity"
+        ],
+        "definitionSha256": "1b977a00ceba282608206ff62d04ffca0866e4f776e8562bac2e97b040721786",
+        "staticWrites": [],
+        "staticCalls": [
+          "identity.sso_require_admin",
+          "identity.sso_required_state"
+        ]
+      }
+    }
+  ],
+  "upgrade": [],
+  "tenancy": []
+}

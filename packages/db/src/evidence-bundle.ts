@@ -123,7 +123,7 @@ export function assembleEvidenceBundle(raw: unknown) {
       return { ...selected, kind: source.kind, scopeItemId: source.scopeItemId, links: sortedLinks(source.links), artifact: artifact(path, bytes) };
     }).sort((a, b) => compare(key(a), key(b)));
     const recipients = [...input.recipients].sort(compare);
-    const pdf = bundlePdf(['JobGuard synthetic evidence bundle', disclaimer,
+    const pdf = bundlePdf(['Complete Works synthetic evidence bundle', disclaimer,
       `Subject: ${owner.kind} ${owner.subjectId}`, 'Recipients (opaque references):', ...recipients,
       ...entries.flatMap(e => [e.kind + ' ' + e.disclosure, e.sourceId, e.artifact.path, e.artifact.sha256])]);
     const manifest = evidenceBundleManifestV1.parse({

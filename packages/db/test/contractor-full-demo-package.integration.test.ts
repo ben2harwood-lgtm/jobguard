@@ -84,7 +84,11 @@ it("A14 foreign tenant client job and revoked-session reads refuse", async () =>
   }
   // The existing query has no job filter: a caller cannot introduce a job authority override.
   await expect(read(w.f.session, c.runtime, { ...query, dashboard: { ...query.dashboard, filters: { jobId: other.jobId } } })).rejects.toMatchObject({ code: "DASHBOARD_INVALID" });
-  for (const target of [undefined, w.seed.clientApproverMembershipId, w.seed.journey.operativeMembershipId]) {
+  // DB-E14: the firm's own owner reads the same observations, and still nothing of another firm.
+  await w.act();
+  expect(JSON.stringify(await read())).toContain(w.extraId);
+  expect(JSON.stringify(await read())).not.toContain(other.extraId);
+  for (const target of [w.seed.clientApproverMembershipId, w.seed.journey.operativeMembershipId]) {
     await w.act(target);
     await expect(read()).rejects.toMatchObject({ code: "NOT_FOUND" });
   }

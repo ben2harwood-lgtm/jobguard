@@ -14,7 +14,7 @@ export function MappedReceipt({receipt:r}:{receipt:MappedValueReceipt}){
   {r.window&&<p>Movements recorded from {r.window.from} to {r.window.toExclusive} (exclusive).</p>}
   <section><h2>What we checked</h2><p>{r.checkedCount??"Unavailable"} sources</p></section>
   <section><h2>Tracked through to your bill</h2><p><span data-testid="tracked-captured-net">{mappedMoney(r.tracked)}</span> net · Fee <span data-testid="tracked-fee">{mappedMoney(r.trackedFee)}</span></p></section>
-  <section><h2>Found by JobGuard after your bill was complete</h2>
+  <section><h2>Found by Complete Works after your bill was complete</h2>
    <p>Recovered <span data-testid="found-recovered-net">{mappedMoney(r.found.recovered)}</span> · Fee <span data-testid="found-success-fee">{mappedMoney(r.found.fee)}</span> · Yours before VAT and tax <span data-testid="found-yours-before-tax">{mappedMoney(r.found.yoursBeforeVatAndTax)}</span></p>
    {r.found.state==="unavailable"&&<p>The sources need a current assessment before figures can be shown.</p>}
    <ul>{r.found.movements.map(m=><li key={m.assessmentId}>{m.kind} · {m.at} · {mappedMoney(m.recovered)} recovered · {mappedFeeShare(m.fee)} fee share (unrounded) · Assessment {m.assessmentId}</li>)}</ul>

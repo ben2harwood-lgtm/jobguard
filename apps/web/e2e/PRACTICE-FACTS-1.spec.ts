@@ -21,7 +21,7 @@ test("six extra facts persist, keep the merged panel separate, and show supplier
     await event.selectOption("settled");await advance.click();await expect(card.getByTestId("practice-fact-state")).toHaveText("Simulated settled movement");
   }
   await expect(panel.getByTestId("later-invoice-state")).toHaveText("Paid in full");await expect(panel.getByTestId("practice-fact")).toHaveCount(6);
-  await expect(page.getByText("Practice sandbox — synthetic data; nothing is sent or charged",{exact:true})).toHaveCount(1);
+  await expect(page.getByText("Practice: nothing is sent or charged",{exact:true})).toHaveCount(1);
   await expect(page.locator("#practice-receipts").getByTestId("practice-movement")).toHaveCount(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
   for(const control of await panel.locator("button:visible,select:visible").all()){const box=await control.boundingBox();expect(box!.width).toBeGreaterThanOrEqual(44);expect(box!.height).toBeGreaterThanOrEqual(44);}

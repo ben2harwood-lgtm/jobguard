@@ -82,7 +82,7 @@ test(`WALK-3 ${mode} completes the builder’s own job without a second job`, as
   await expect(page).toHaveURL(/#final-account-title$/);
   expect(revealed).toContain("fitted loft hatch");
   expect([...checkedJobs]).toEqual([ownHref!.split("/").at(-1)]);
-  await expect(page.getByTestId("value-found-after-lock")).toContainText("Found after your bill was complete: £300.00 — from JobGuard's final check");
+  await expect(page.getByTestId("value-found-after-lock")).toContainText("Found after your bill was complete: £300.00 — from Complete Works' final check");
   await expect(page.getByTestId("value-found-after-lock")).toContainText("awaiting approval");
   await expect(page.getByTestId("value-found-after-lock").getByRole("link", { name: "fitted loft hatch" })).toHaveAttribute("href", /#variation-/);
   await expect(page.getByTestId("value-found-after-lock").getByRole("link", { name: "Inspect the Final Check result" })).toHaveAttribute("href", /#final-check$/);

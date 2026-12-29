@@ -128,7 +128,7 @@ for (const recovery of [false, true]) test(recovery ? "Try again recovers the sa
     expect(completed.state).toBe("completed"); expect(completed.items).toHaveLength(1);
     expect(completed.items[0].description).toMatch(/hallway.*ceiling/iu);
     await expect(page.getByTestId("final-check-item")).toContainText(completed.items[0].description);
-    await expect(panel.getByTestId("final-check-state")).toHaveText("JobGuard's final check is complete.");
+    await expect(panel.getByTestId("final-check-state")).toHaveText("Complete Works' final check is complete.");
     expect((await (await page.request.get(`/api/jobs/${jobId}/final-account/lock`)).json()).lock).toEqual(lock);
     const issuing = page.waitForResponse(r => r.url().endsWith(`/api/jobs/${jobId}/final-account/lock`) && r.request().method() === "POST");
     await click("Issue final invoice"); const issued = await issuing; expect(issued.ok(), await issued.text()).toBe(true);

@@ -1,0 +1,140 @@
+{
+  "migration": "0811_operative_access_tenant_keys.sql",
+  "lp0": [
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:identity.operative_revoke_access(uuid,uuid,text,boolean)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": null,
+        "staticWrites": [
+          "identity.operative_access_code",
+          "identity.security_event",
+          "identity.session"
+        ],
+        "staticCalls": []
+      },
+      "after": {
+        "identity": "function:identity.operative_revoke_access(uuid,uuid,text,boolean)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": false,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": null,
+        "staticWrites": [
+          "identity.operative_access_code",
+          "identity.security_event",
+          "identity.session"
+        ],
+        "staticCalls": []
+      }
+    },
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:identity.operative_issue_code(character,uuid,uuid,uuid,text,text,integer)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_identity"
+        ],
+        "definitionSha256": "c4218d832fcab30a3272f9ee5408ed553146c897bb5e0f547fe0a1256d900755",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.mon8_require_feature",
+          "identity.operative_insert_code",
+          "identity.operative_owner",
+          "identity.operative_seal",
+          "identity.operative_target"
+        ]
+      },
+      "after": {
+        "identity": "function:identity.operative_issue_code(character,uuid,uuid,uuid,text,text,integer)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_identity"
+        ],
+        "definitionSha256": "e21e13105dabbaa8798f24eee153c679461506d534baa1af0207c37889e4cd27",
+        "staticWrites": [],
+        "staticCalls": [
+          "app.mon8_require_feature",
+          "identity.operative_insert_code",
+          "identity.operative_owner",
+          "identity.operative_seal",
+          "identity.operative_target"
+        ]
+      }
+    },
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:identity.operative_roster(character,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_identity"
+        ],
+        "definitionSha256": null,
+        "staticWrites": [],
+        "staticCalls": [
+          "identity.operative_codes_blocked",
+          "identity.operative_owner"
+        ]
+      },
+      "after": {
+        "identity": "function:identity.operative_roster(character,uuid)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": false,
+        "publicExecute": false,
+        "otherExecute": [
+          "jobguard_identity"
+        ],
+        "definitionSha256": null,
+        "staticWrites": [],
+        "staticCalls": [
+          "identity.operative_codes_blocked",
+          "identity.operative_owner"
+        ]
+      }
+    }
+  ],
+  "upgrade": [],
+  "tenancy": []
+}

@@ -3,7 +3,7 @@ import { openQuotingWatchdogJob } from "./helpers/capture-journey";
 import { openQuote as openV1Quote } from "./helpers/v1-sample-job";
 import { issueInvoice } from "./helpers/customer-invoice-journey";
 const forbidden=/£79|\bcap\b|plan credit/iu;
-const banner="Practice sandbox — synthetic data; nothing is sent or charged";
+const banner="Practice: nothing is sent or charged";
 async function click(page:Page,name:string){const b=page.getByRole("button",{name,exact:true});await expect(b).toBeEnabled();await b.click();}
 async function audit(page:Page){await expect(page.getByRole("heading",{name:"Extra work and omissions",exact:true})).toBeVisible();await expect(page.getByTestId("activation-policy")).toHaveText("reference_fee_policy_v3");expect(await page.locator("body").innerText()).not.toMatch(forbidden);await expect(page.getByText(banner,{exact:true})).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);}
 test("CH-1 new job persists v3 terms across reload, Jobs and a second context",async({page,browser})=>{
@@ -30,5 +30,5 @@ test("CH-1 copy audit covers issued customer documents and stored projections",a
  for(const suffix of["quotes/activation","quotes/acceptance","final-account","customer-invoices"]){const r=await page.request.get(`/api/jobs/${jobId}/${suffix}`);expect(r.ok()).toBe(true);expect(await r.text()).not.toMatch(forbidden);}
  const acceptance=await(await page.request.get(`/api/jobs/${jobId}/quotes/acceptance`)).json();
  for(const path of[`/api/jobs/${jobId}/quotes/artifacts/${acceptance.activeAcceptance.documentId}`,`/api/jobs/${jobId}/customer-invoices/${invoiceId}`]){const r=await page.request.get(path);expect(r.ok()).toBe(true);expect((await r.body()).toString("utf8")).not.toMatch(forbidden);}
- await page.goto(`/jobs/${jobId}/value`);await expect(page.getByRole("heading",{name:"How JobGuard helps protect your money",exact:true})).toBeVisible();expect(await page.locator("body").innerText()).not.toMatch(forbidden);
+ await page.goto(`/jobs/${jobId}/value`);await expect(page.getByRole("heading",{name:"How Complete Works helps protect your money",exact:true})).toBeVisible();expect(await page.locator("body").innerText()).not.toMatch(forbidden);
 });

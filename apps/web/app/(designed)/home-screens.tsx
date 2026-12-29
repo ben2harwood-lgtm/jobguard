@@ -40,7 +40,7 @@ export function Today({ workspace }: { workspace: Workspace }) {
   const featured = (jobs ?? []).find(job => job.status === "live") ?? jobs?.[0];
   const featuredValue = featured ? facts?.[featured.id]?.value : null;
   const stage = featured ? STAGES.findIndex(([, statuses]) => statuses.includes(featured.status)) : -1;
-  return <Shell workspace={{ ...workspace, pending: attention.items.length }} today title="Your jobs, under control." subtitle="JobGuard watches your jobs, flags problems early and helps you get paid for everything you’re entitled to." active="today">
+  return <Shell workspace={{ ...workspace, pending: attention.items.length }} today title="Your jobs, under control." subtitle="Complete Works watches your jobs, flags problems early and helps you get paid for everything you’re entitled to." active="today">
     <section className="rr-dashboard" aria-label="Today dashboard" data-testid="designed-today">
       <div className="rr-metrics">
         <button type="button" className="rr-metric rr-glass" onClick={() => router.push("/jobs")}><span className="rr-medallion mint"><RailIcon name="helmet"/></span><span><strong>{jobs ? active.length : "…"}</strong><small>jobs in progress</small></span><RailIcon name="chevron"/></button>
@@ -88,7 +88,7 @@ function Check({ workspace }: { workspace: Workspace }) {
   const [counts, setCounts] = useState(workspace.decisions?.counts ?? null);
   const attention = useAttention(workspace, jobs, facts, counts?.pending, failed);
   return <Shell workspace={{ ...workspace, pending: attention.items.length }} title="The things that need you." subtitle={INNER_SUBTITLE} active="check">
-    <Head kicker="THE JOBGUARD WATCHDOG" title="Only what needs attention." text="Every item says what we noticed, why it matters and what to do. No AI makes approvals, sends claims or spends money in this practice." action={<Tag tone={attention.items.length || !attention.complete ? "amber" : "green"}>{attention.items.length} jobs need attention</Tag>}/>
+    <Head kicker="THE COMPLETE WORKS WATCHDOG" title="Only what needs attention." text="Every item says what we noticed, why it matters and what to do. No AI makes approvals, sends claims or spends money in this practice." action={<Tag tone={attention.items.length || !attention.complete ? "amber" : "green"}>{attention.items.length} jobs need attention</Tag>}/>
     <div data-testid="designed-check">{attention.failed && <p role="status">Some job checks could not be loaded</p>}{attention.loading && <p role="status">Loading job checks…</p>}{attention.items.map(item => <Card key={item.id} title={item.title}><div className="card-body">{item.links.map((link, i) => <p key={i}><a href={link.href}>{link.label}</a></p>)}<a className="btn small" href={item.href}>Open Work / Final Check →</a></div></Card>)}<Legacy label="Decision inbox" cards><DecisionInbox tenantId={workspace.tenantId} close={() => router.push("/today")} onCounts={setCounts}/></Legacy></div>
   </Shell>;
 }
@@ -106,7 +106,7 @@ function MoneyHome({ workspace }: { workspace: Workspace }) {
   const paid = total(values, value => value.recordedGross.pence), approved = total(values, value => value.approvedExtras.pence);
   const show = (pence: number | null | undefined) => pence === undefined ? "…" : money(pence);
   return <Shell workspace={workspace} title="Know where every pound stands." subtitle={INNER_SUBTITLE} active="money">
-    <Head kicker="YOUR MONEY" title="Know where the money stands." text="Approved work, invoices and recorded payments have different meanings. JobGuard keeps them distinct."/>
+    <Head kicker="YOUR MONEY" title="Know where the money stands." text="Approved work, invoices and recorded payments have different meanings. Complete Works keeps them distinct."/>
     <div className="metric-grid" data-testid="designed-money">
       <div className="metric"><span>Approved extras</span><strong>{show(approved)}</strong><small>Not automatically invoiced</small></div>
       <div className="metric"><span>Invoiced, still outstanding</span><strong>{show(outstanding)}</strong><small>No bank verification</small></div>
@@ -156,7 +156,7 @@ function More({ workspace }: { workspace: Workspace }) {
   const [tool, setTool] = useState<keyof typeof TOOLS | null>(null);
   const close = () => setTool(null);
   return <Shell workspace={workspace} title="Built to protect your profit." subtitle={INNER_SUBTITLE} active="more">
-    <Head kicker="WHY JOBGUARD EXISTS" title="One job. Seven ways profit escapes." text="JobGuard is the profit watchdog — not seven separate apps. It follows the same job and tells you what matters."/>
+    <Head kicker="WHY COMPLETE WORKS EXISTS" title="One job. Seven ways profit escapes." text="Complete Works is the profit watchdog — not seven separate apps. It follows the same job and tells you what matters."/>
     <div className="benefit-layout" data-testid="designed-more">{BENEFITS.map(([n, title, text]) => <article className="benefit" key={n}><span>{n} / PROFIT PROTECTION</span><h3>{title}</h3><p>{text}</p><button type="button" className="btn small" onClick={() => router.push("/jobs")}>Find this in a job →</button></article>)}</div>
     <div style={{ marginTop: 20 }}><Card title="Practice tools" sub="Quick ways in for a job already under way. Everything here is practice only.">
       <div className="card-body"><div className="head-buttons">{(Object.keys(TOOLS) as (keyof typeof TOOLS)[]).map(key => <button key={key} type="button" className={`btn small ${tool === key ? "primary" : ""}`} aria-pressed={tool === key} onClick={() => setTool(key)}>{TOOLS[key]}</button>)}</div></div>
@@ -164,7 +164,7 @@ function More({ workspace }: { workspace: Workspace }) {
     </Card></div>
     {tool && <div style={{ marginTop: 18 }}><Legacy label={TOOLS[tool]} cards>{tool === "proof" ? <ProofCapture close={close}/> : tool === "extra" ? <VariationFlow close={close}/> : tool === "final" ? <FinalAccount close={close}/> : <FeeStatement jobId={jobs?.[0]?.id ?? ""}/>}</Legacy></div>}
     <div style={{ marginTop: 20 }}><Card title="Other practice views"><div className="work-list">{LINKS.map(([href, label]) => <div className="work-item" key={href}><div className="work-text"><strong>{label}</strong></div><a className="btn small" href={href}>Open →</a></div>)}</div>
-      <div className="card-body"><Note>This is a practice workspace with made-up records. Nothing here sends a real message, takes a payment or creates a JobGuard fee.</Note></div>
+      <div className="card-body"><Note>This is a practice workspace with made-up records. Nothing here sends a real message, takes a payment or creates a Complete Works fee.</Note></div>
     </Card></div>
   </Shell>;
 }

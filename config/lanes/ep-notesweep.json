@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-notesweep": {
+      "branches": [
+        "claude/ep-notesweep-ywaace"
+      ],
+      "note": "Enterprise #1305 LATER: exhaustive parity test between the 0804 database rejection-note rule (app.xa_rejection_note_valid) and core rejectionNoteV1 for every BMP character alone, inside a note and doubled, plus astral samples. Test only.",
+      "allow": [
+        "packages/db/test/extra-evidence-rejection.integration.test.ts"
+      ]
+    }
+  }
+}

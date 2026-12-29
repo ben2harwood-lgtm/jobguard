@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "lanes": {
+    "db-enterprise-office": {
+      "branches": ["claude/project-thread-x5sk4c"],
+      "allow": [
+        "apps/web/app/office/**",
+        "apps/web/e2e/DB-E1-office-shell.spec.ts"
+      ],
+      "note": "New Enterprise dashboard screens (DB-E pieces, one pull request at a time). DB-E1: the office shell."
+    }
+  }
+}

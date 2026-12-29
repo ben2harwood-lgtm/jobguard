@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "db-e17b-office-work-order": {
+      "branches": [
+        "claude/project-thread-x5sk4c-dbe17b"
+      ],
+      "allow": [
+        "apps/web/app/ui/work-order-revisions.tsx",
+        "apps/web/app/office/work-orders/[workOrderId]/page.tsx",
+        "apps/web/app/office/work-orders/[workOrderId]/screen.tsx",
+        "apps/web/app/office/work-orders/[workOrderId]/screen.module.css",
+        "apps/web/app/office/work-orders/[workOrderId]/screen.test.tsx",
+        "apps/web/e2e/ENT-2.spec.ts"
+      ],
+      "note": "DB-E17b (design brief 17): one work order in the office at /office/work-orders/[workOrderId], from the same reads as today's screen, which gains one link to it. No command, permission or sum changes."
+    }
+  }
+}

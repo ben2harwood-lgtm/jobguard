@@ -79,7 +79,21 @@ beforeAll(async () => {
         // 0804 replaces the 0788 note check, so it is deferred with 0788.
         "_extra_rejection_note_floor.sql",
         // 0806 (C4b lock order) replaces a 0797 routine and reads the 0798 link table, so it is deferred with them.
-        "_operative_site_lock_order.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
+        "_operative_site_lock_order.sql",
+        // 0808 (D6b per-reason caps) replaces a 0795 routine, so it is deferred with 0795.
+        "_connector_refusal_reason_cap.sql",
+        // 0810 (C4 P2-2) adds LP-11 credential-lookup policies on two 0797 tables, so it is deferred with 0797.
+        "_operative_credential_lookup_rls.sql",
+        // 0811 (C4 tenant keys) replaces 0797/0802/0806 operative routines, so it is deferred with them.
+        "_operative_access_tenant_keys.sql",
+        // 0813 (SSO-required leaves out code-only operatives) reads the 0797 marker table, so it is deferred with 0797.
+        "_sso_required_code_only_operatives.sql",
+        // 0814 (C4 phone sign-out lock order) reads the 0798 link table, so it is deferred with 0798.
+        "_operative_phone_signout_lock_order.sql",
+        // 0817 (D6/D6b tenant setting guard) replaces 0793/0795 routines, so it is deferred with them.
+        "_connector_exception_tenant_guard.sql",
+        // 0818 (DB-E14 owner work list) replaces a 0786 routine, so it is deferred with it.
+        "_extra_work_list_owner_read.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     return admin.query(sql, values);
   } } as Pick<Pool, "query">);
   await admin.query("INSERT INTO control_plane.tenant(id) VALUES($1)", [DEMO_TENANT_ID]);

@@ -50,6 +50,18 @@ describe("E-b resumable evidence re-checks contractor job cover on every action"
     expect((await c.admin.query("SELECT count(*)::int n FROM app.evidence_object WHERE tenant_id=$1 AND job_id=$2", [f.p.tenantId, f.jobId])).rows[0]!.n).toBe(0);
   });
 
+  it("H3-7.1: another member's finance grant revoked mid-upload leaves the operative's queued upload valid, and it finalizes", async () => {
+    const f = await siteFixture(c), s = await start(f, f.members.operative.member), finance = f.members.finance;
+    await s.service.begin(s.ctx, s.actor, s.begin);
+    await s.service.append(s.ctx, s.actor, { ...s.access, offset: 0, bytes: new Uint8Array(bytes.subarray(0, 10)) });
+    await command(c, f, { kind: "grant.revoke", grantId: finance.grant });
+    expect((await c.admin.query("SELECT count(*)::int n FROM app.role_grant_revocation WHERE tenant_id=$1 AND grant_id=$2", [f.p.tenantId, finance.grant])).rows[0]!.n).toBe(1);
+    expect((await s.service.status(s.ctx, s.actor, s.access)).nextOffset).toBe(10);
+    await s.service.append(s.ctx, s.actor, { ...s.access, offset: 10, bytes: new Uint8Array(bytes.subarray(10)) });
+    const row = await s.service.finalize(s.ctx, s.actor, { ...s.access, commandId: randomUUID(), evidenceType: "site_voice" });
+    expect({ scope: row.scope_item_id, sha: String(row.sha256).trim() }).toEqual({ scope: s.scopeItemId, sha });
+  });
+
   it("a member without cover (another team's supervisor, a role that cannot log extras) cannot begin", async () => {
     const f = await siteFixture(c), s = await start(f, f.members.operative.member);
     for (const member of [f.otherSupervisor.member, f.members.finance.member]) {

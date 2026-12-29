@@ -13,17 +13,17 @@ test("first visit explains the journey and the help button reopens it", async ({
   await expect(page.getByRole("button", { name: "Start the demo" })).toBeVisible();
   await expect(page.getByText("A safe demo, nothing is really sent, charged, or saved to a real customer.")).toBeVisible();
   await page.getByRole("button", { name: "Start the demo" }).click();
-  await expect(page.getByRole("heading", { name: "Welcome to JobGuard" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Welcome to Complete Works" })).toBeVisible();
   await page.getByRole("button", { name: "Next", exact: true }).click();
   await expect(page.getByRole("heading", { name: "1. These are your jobs" })).toBeVisible();
   await expect(page.locator('[data-tour="jobs-list"]')).toHaveClass(/tour-target/);
   await page.getByRole("button", { name: "Back" }).click();
-  await expect(page.getByRole("heading", { name: "Welcome to JobGuard" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Welcome to Complete Works" })).toBeVisible();
   await page.getByRole("button", { name: "Skip tour" }).click();
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Welcome to JobGuard" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Welcome to Complete Works" })).toHaveCount(0);
   await page.getByRole("button", { name: "How it works" }).click();
-  await expect(page.getByRole("heading", { name: "Welcome to JobGuard" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Welcome to Complete Works" })).toBeVisible();
 });
 
 test("sign-in opens the accessible shell without horizontal overflow", async ({ page }) => {
@@ -47,7 +47,7 @@ test("live job has exact document, payment and pilot provenance", async ({ page 
   await expect(live).toContainText("Work under way");
   await expect(live).toContainText("Q-1007 · Sent");
   await expect(live).toContainText("No payment due yet");
-  await expect(live).toContainText("No-charge pilot · no JobGuard fee paid");
+  await expect(live).toContainText("No-charge pilot · no Complete Works fee paid");
   await expect(page.getByRole("article").filter({ hasText: "Loft conversion" })).toContainText("Waiting to send — not sent yet");
 });
 

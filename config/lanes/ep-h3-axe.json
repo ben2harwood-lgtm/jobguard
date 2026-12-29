@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-h3-axe": {
+      "branches": [
+        "claude/ep-h3-axe-4lzypu"
+      ],
+      "note": "H3-12.2 (Enterprise R1 acceptance family 12): Sam's phone log-an-extra screen and the C4 sign-in pages (phone code page, owner operatives page) added to the F8 axe spec under the F8 focus-ring rule. Test only.",
+      "allow": [
+        "apps/web/e2e/ENT-F8-accessibility.spec.ts"
+      ]
+    }
+  }
+}

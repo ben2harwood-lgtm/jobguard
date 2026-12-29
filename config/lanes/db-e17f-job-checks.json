@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "db-e17f-job-checks": {
+      "branches": [
+        "claude/project-thread-x5sk4c-dbe17f"
+      ],
+      "allow": [
+        "apps/web/app/office/**",
+        "apps/web/e2e/DB-E17f-job-checks.spec.ts"
+      ],
+      "note": "DB-E17f: office matches and the records check, in the Enterprise office."
+    }
+  }
+}

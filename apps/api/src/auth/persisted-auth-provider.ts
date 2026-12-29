@@ -119,7 +119,11 @@ export class PersistedAuthProvider implements AuthProvider {
     return result;
   }
   private async revokeSessionInTransaction(client: PoolClient, sessionToken: string): Promise<void> {
-    const revoked = await client.query<{id:string}>("UPDATE identity.session SET revoked_at=clock_timestamp() WHERE token_digest=$1 AND environment=$2 AND revoked_at IS NULL RETURNING id", [this.digest(`session:${sessionToken}`),this.environment]);
+    const digest = this.digest(`session:${sessionToken}`);
+    // Lock order (0814): a linked operative practice session is locked before the identity session row, as
+    // sign-out-everywhere does (0806), so the two cannot deadlock. A session with no link locks nothing.
+    await client.query("SELECT identity.operative_lock_linked_practice($1)", [digest]);
+    const revoked = await client.query<{id:string}>("UPDATE identity.session SET revoked_at=clock_timestamp() WHERE token_digest=$1 AND environment=$2 AND revoked_at IS NULL RETURNING id", [digest,this.environment]);
     for (const row of revoked.rows) {
       await client.query("INSERT INTO identity.security_event(id,event_type,subject_id) VALUES($1,'session.revoked',$2)", [randomUUID(),row.id]);
     }

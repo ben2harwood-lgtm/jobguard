@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-h3-offline": {
+      "branches": [
+        "claude/ep-h3-offline-4lzypu"
+      ],
+      "note": "H3-8.1 (Enterprise R1 acceptance family 8): real-PostgreSQL test of the merged phone path's server side: a repeated offline note, resolve by command, three resumable uploads interrupted and resumed, each finalized upload bound to the extra's scope item. Test only.",
+      "allow": [
+        "packages/db/test/h3-offline-capture-binding.integration.test.ts"
+      ]
+    }
+  }
+}

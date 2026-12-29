@@ -1,7 +1,7 @@
 import{expect,test,type Page}from"@playwright/test";
 import type{RecoveryCaseCommandResponse,RecoveryCaseResponse}from"@jobguard/api/recovery-case-contracts";
 import{openReview}from"./helpers/capture-journey";test.setTimeout(180_000);const V=async(page:any,id:string,value:string)=>expect.poll(async()=>page.getByTestId(id).textContent(),{timeout:45_000}).toBe(value);
-const BANNER="Practice sandbox — synthetic data; nothing is sent or charged";
+const BANNER="Practice: nothing is sent or charged";
 // C7 asks to "open the job from Jobs". Captured practice jobs are by design NOT listed on the Jobs home (DB test "reads a captured job
 // directly without broadening the filtered home list"), so there is no card to click. This is the closest available path: go to Jobs,
 // then open the saved job on a fresh navigation (session cookie only) and read the persisted workspace.

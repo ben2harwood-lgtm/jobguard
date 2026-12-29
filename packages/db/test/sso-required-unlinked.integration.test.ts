@@ -154,6 +154,21 @@ describe("ENT-10e not-yet-linked database projection",()=>{
    const c=await identity.connect();try{await c.query("BEGIN");await c.query("SELECT set_config('app.tenant_id',$1,true)",[setting]);await expect(c.query("SELECT identity.sso_required_detail($1,$2)",[a.provider.digest(`session:${a.bound!.sessionToken}`),a.principal.tenantId])).rejects.toMatchObject({code:expect.any(String)});}finally{await c.query("ROLLBACK");c.release();}
   }
  });
+ it("[L6] code-only operatives (no email, can never link) are outside the unlinked population; switching SSO on blocks their codes",async()=>{
+  const f=await fixture(),member=await person(f,"member");
+  // An operative added the way the owner adds one (0797 identity.operative_add): no email, so it can never link.
+  const alphabet="0123456789ABCDEFGHJKMNPQRSTVWXYZ",selector=Array.from(randomUUID().replace(/-/g,"").slice(0,8),ch=>alphabet[parseInt(ch,16)]).join("");
+  const added=(await identity.query("SELECT identity.operative_add($1,$2,'Kofi',$3,$4,$5,1) r",[f.provider.digest(`session:${f.ordinary.sessionToken}`),f.principal.tenantId,randomUUID(),selector,createHash("sha256").update(randomUUID()).digest("hex")])).rows[0].r;
+  const operativeMembership=added.membershipId as string;
+  const d=await projected(f);
+  expect(d.unlinked).toEqual({total:1,truncated:false,members:[{membershipId:member.membership,email:member.email,role:"finance",kind:"never_linked"}]});
+  expect((await f.service.view(viewInput(f),f.bound!)).unlinkedMembers).toBe(1);
+  const failure=await f.enable().catch(e=>e);expect(failure.code).toBe("SSO_REQUIRED_UNLINKED_MEMBERS");expect(failure.unlinked).toEqual(d.unlinked);
+  // Once every member who can link has linked, the switch turns on although the operative still exists.
+  await member.link();expect((await projected(f)).unlinked.total).toBe(0);expect((await f.enable()).required).toBe(true);
+  expect((await admin.query("SELECT reason FROM identity.operative_code_block WHERE tenant_id=$1",[f.principal.tenantId])).rows).toEqual([{reason:"sso"}]);
+  expect((await admin.query("SELECT revoked_at IS NULL live FROM app.membership WHERE tenant_id=$1 AND id=$2",[f.principal.tenantId,operativeMembership])).rows[0].live).toBe(true);
+ });
  it("[L5] more than 200 unlinked members returns the first 200 in email and membership order with the true total",async()=>{
   const f=await fixture();for(let i=0;i<203;i++)await person(f,`member-${String(i).padStart(3,"0")}`);
   const d=await projected(f);expect(d.unlinked.total).toBe(203);expect(d.unlinked.truncated).toBe(true);expect(d.unlinked.members).toHaveLength(200);

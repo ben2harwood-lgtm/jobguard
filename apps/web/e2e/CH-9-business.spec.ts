@@ -12,7 +12,7 @@ test("CH9-B10 held business view survives reload, preserves job access and expos
  await page.goto("/value");
  await expect(page.getByRole("heading", { name: "Business value", exact: true })).toBeVisible();
  await expect(page.getByTestId("business-value-status")).toContainText("Business value is unavailable");
- await expect(page.getByText("Practice sandbox — synthetic data; nothing is sent or charged", { exact: true })).toBeVisible();
+ await expect(page.getByText("Practice: nothing is sent or charged", { exact: true })).toBeVisible();
  await expect(page.getByRole("heading", { name: "Subscription by billing period" })).toBeVisible();
  await expect(page.getByText("Existing job receipts and exports remain available from each job.", { exact: true })).toBeVisible();
  expect(await page.locator("main").innerText()).not.toMatch(/£|saved you|would have forgotten/u);

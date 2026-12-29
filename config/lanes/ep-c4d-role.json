@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-c4d-role": {
+      "branches": [
+        "claude/ep-c4d-role-4lzypu"
+      ],
+      "note": "C4d LATER (#1501 Codex P2): site-my-extras.v1 carries canRecordProceed (the member's role is operative, as app.xa_proceed decides), so the /site/extra fallback list keeps proceed history and the record action.",
+      "allow": [
+        "apps/api/src/contractor/site-extra.application.ts",
+        "apps/api/src/contractor/site-visit.application.test.ts",
+        "apps/web/app/api/contractor/site/extras/route.test.ts",
+        "apps/web/app/site/extra/site-extra.test.tsx",
+        "apps/web/app/site/extra/site-extra.tsx",
+        "docs/contracts/site-visit-v1.md",
+        "packages/core/src/site-visit.ts",
+        "packages/db/src/site-visit-repository.ts",
+        "packages/db/test/site-my-extras.integration.test.ts"
+      ]
+    }
+  }
+}

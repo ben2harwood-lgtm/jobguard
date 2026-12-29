@@ -19,7 +19,7 @@ Since migration `0795` (EP-D6b, plan `docs/planning/enterprise-r1-d6b-refused-in
 
 | List | Who sees it | Rows |
 |---|---|---|
-| `refusedIntake` | owner, admin | `{ count, more, overflow, rows }` for the last 7 UTC days: refused intake attempts (binding, transport, closed reason, event id when the signature was verified, received time; no body or body hash on screen), and `overflow` entries `{ bindingId, day, reason, count }` (≤ 20, per binding) for attempts above the 200-per-binding-per-day cap |
+| `refusedIntake` | owner, admin | `{ count, more, overflow, rows }` for the last 7 UTC days: refused intake attempts (binding, transport, closed reason, event id when the signature was verified, received time; no body or body hash on screen), and `overflow` entries `{ bindingId, day, reason, count }` (≤ 20, per binding) for attempts above the cap (30 rows per reason per binding per UTC day since 0808; 200 per binding per day before) |
 | `inboundRejected` | finance | inbound `export_delivery` events with `outcome = 'rejected'` that are not acknowledged: binding, namespace, event id, subject (the export batch reference), revision, received time |
 | `cleared` | finance | now also `inbound_rejection` acks: `target` is null and `namespace` / `eventId` name the input event |
 

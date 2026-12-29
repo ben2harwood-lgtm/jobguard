@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-d6b-caps": {
+      "branches": [
+        "claude/ep-d6b-caps-4lzypu"
+      ],
+      "note": "D6b per-reason caps (#1252 pre-review P2-3): migration 0808 replaces connector.record_refusal so the refused intake log keeps at most 30 rows per reason per binding per UTC day, instead of 200 for all reasons.",
+      "allow": [
+        "docs/contracts/connector-exceptions-v1.md",
+        "packages/db/MIGRATIONS.md",
+        "packages/db/migrations/0808_connector_refusal_reason_cap.sql",
+        "packages/db/test/connector-refusal-log.integration.test.ts",
+        "packages/db/test/migration-proofs/0808_connector_refusal_reason_cap.proof.json",
+        "packages/db/test/purchase-order-audit.integration.test.ts"
+      ]
+    }
+  }
+}

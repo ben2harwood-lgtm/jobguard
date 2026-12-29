@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-pm14-m24s": {
+      "branches": ["codex/sandbox/cdx-pm14-m24s"],
+      "allow": ["apps/web/e2e/M2-4-S.spec.ts"]
+    }
+  }
+}

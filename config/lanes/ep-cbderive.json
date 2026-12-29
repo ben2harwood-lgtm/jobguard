@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-cbderive": {
+      "branches": [
+        "claude/ep-cbderive-ywaace"
+      ],
+      "note": "Enterprise LATER queue row 28 (money): app.cb_derive keeps each receipt line allocation on its predecessor run's export line, else the earliest non-held matching observation, instead of an unordered LIMIT 1. RED money, one migration, its proof, a billing regression test and the two upgrade-test source mappings.",
+      "allow": [
+        "packages/db/migrations/0815_billing_allocation_export_line_identity.sql",
+        "packages/db/test/migration-proofs/0815_billing_allocation_export_line_identity.proof.json",
+        "packages/db/MIGRATIONS.md",
+        "packages/db/test/contractor-billing-import-failure.integration.test.ts",
+        "packages/db/test/migfix-7-upgrade.integration.test.ts",
+        "packages/db/test/plan-entitlement-lifecycle-upgrade.integration.test.ts"
+      ]
+    }
+  }
+}

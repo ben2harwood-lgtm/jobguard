@@ -49,10 +49,12 @@ describe("acceptance families 1-3 on stored rows", () => {
 
   it("family 3: £500 rejected as price_too_high, revised to £300 and approved, reads both figures and the rejection reason", async () => {
     const s = await submitted(c, w, 50000);
-    expect((await itemOf(sup, s.extraId))).toMatchObject({ state: "waiting_for_contractor_approval", ownerRoles: ["supervisor"], nextAction: "approve_or_reject" });
+    expect((await itemOf(sup, s.extraId))).toMatchObject({ state: "waiting_for_contractor_approval", ownerRoles: ["supervisor"], nextAction: "approve_or_reject", approvedNetPence: null, onClientOrder: false });
     await approvals().rejectExtra(await act(w, w.members.supervisor.member), w.members.supervisor.member, { ...approveInput(s, 0), version: "reject-extra.v1", reasonCode: "price_too_high" });
-    expect((await itemOf(sur, s.extraId))).toMatchObject({ state: "rejected", ownerRoles: ["surveyor"], nextAction: "revise" });
+    expect((await itemOf(sur, s.extraId))).toMatchObject({ state: "rejected", ownerRoles: ["surveyor"], nextAction: "revise", approvedNetPence: null });
     const revised = await fixtureRevise(c, approvals(), await act(w, w.members.surveyor.member), w.members.surveyor.member, { commandId: randomUUID(), jobId: s.jobId, extraId: s.extraId, netPence: 30000 });
+    // DB-B1: a price still waiting is never shown as an approved amount.
+    expect((await itemOf(fin, s.extraId))?.approvedNetPence).toBeNull();
     const pending = await all(sur, s.jobId, s.extraId).asked();
     expect(pending).toMatchObject({ firstRequestedNetPence: 50000, pendingNetPence: 30000, approvedNetPence: null, differencePence: null });
     await approvals().approveExtraStep(await act(w, w.members.supervisor.member), w.members.supervisor.member,
@@ -64,7 +66,9 @@ describe("acceptance families 1-3 on stored rows", () => {
     for (const r of asked.revisions) expect([r.revisionReason, r.answersRequest]).toEqual([{ status: "not_recorded", source: "CC-S1" }, { status: "not_recorded", source: "CC-S1" }]);
     expect(asked.revisions[0]!.steps).toEqual([]);
     expect(asked.revisions[1]!.steps).toMatchObject([{ stepIndex: 0, role: "supervisor", actorKind: "member", approvedNetPence: 30000 }]);
-    expect((await itemOf(fin, s.extraId))).toMatchObject({ state: "approved_not_exported", ownerRoles: ["finance"], nextAction: "export" });
+    // DB-B1: every work-list role reads the approved £300, not the £500 first asked.
+    for (const reader of [sup, sur, cm, fin])
+      expect((await itemOf(reader, s.extraId))).toMatchObject({ state: "approved_not_exported", ownerRoles: ["finance"], nextAction: "export", approvedNetPence: 30000, onClientOrder: false });
     const claim = await all(cm, s.jobId, s.extraId).claim();
     const kinds = claim.history.map(h => h.kind);
     expect(kinds.indexOf("raised")).toBeLessThan(kinds.indexOf("request_opened"));
@@ -221,6 +225,70 @@ describe("claim search (F5): every extra, open or closed, newest first", () => {
     // Finance reads claim records, so it can search them too; the result is the same scope.
     expect((await all(fin, "", "").search()).items.map(i => i.extraId)).toEqual(found.items.map(i => i.extraId));
   });
+
+  it("row 30: one extra with an impossible snapshot is named as unreadable; every other extra still lists and searches", async () => {
+    const w = await chainWorld(c), sur = await session(w.members.surveyor.member);
+    const good = await submitted(c, w, 40000), bad = await submitted(c, w, 41000);
+    // Test-only corruption, triggers off in one admin transaction: the bad extra loses its events, so no lifecycle can be derived.
+    const admin = await c.admin.connect();
+    try {
+      await admin.query("BEGIN");
+      await admin.query("SET LOCAL session_replication_role=replica");
+      expect((await admin.query("DELETE FROM app.extra_event WHERE variation_id=$1", [bad.extraId])).rowCount).toBeGreaterThan(0);
+      await admin.query("COMMIT");
+    } finally { admin.release(); }
+    const r = all(sur, "", "");
+    const list = await r.list();
+    expect(list.items.some(i => i.extraId === good.extraId)).toBe(true);
+    expect(list.items.some(i => i.extraId === bad.extraId)).toBe(false);
+    expect(list.unreadable).toEqual([{ jobId: bad.jobId, extraId: bad.extraId, error: "INCONSISTENT_WORK_INPUT" }]);
+    const found = await r.search();
+    expect(found.items.some(i => i.extraId === good.extraId)).toBe(true);
+    expect(found.unreadable).toEqual([{ jobId: bad.jobId, extraId: bad.extraId, error: "INCONSISTENT_WORK_INPUT" }]);
+    // The search limit bounds unreadable too, and an overflowing unreadable list reports truncated.
+    const bad2 = await submitted(c, w, 42000);
+    const admin2 = await c.admin.connect();
+    try {
+      await admin2.query("BEGIN");
+      await admin2.query("SET LOCAL session_replication_role=replica");
+      await admin2.query("DELETE FROM app.extra_event WHERE variation_id=$1", [bad2.extraId]);
+      await admin2.query("COMMIT");
+    } finally { admin2.release(); }
+    const one = await r.search({ limit: 1 });
+    expect(one.items).toHaveLength(1);
+    expect(one.unreadable).toHaveLength(1);
+    expect(one.truncated).toBe(true);
+    expect((await r.search()).unreadable.map(u => u.extraId).sort()).toEqual([bad.extraId, bad2.extraId].sort());
+    // A filter that leaves the bad extra out leaves it out of unreadable too.
+    expect((await r.search({ orderReference: (found.items.find(i => i.extraId === good.extraId)!).orderReference })).unreadable).toEqual([]);
+  });
+});
+
+describe("DB-B1: the approved amount on work-list items", () => {
+  it("is what the billing file would take, to the penny, and work the client put on an order is marked so totals leave it out", async () => {
+    const billed = await billingWorld(c, 12345), biller = { id: billed.session, ctx: billed.ctx };
+    expect(await itemOf(biller, billed.s.extraId)).toMatchObject({ state: "approved_not_exported", approvedNetPence: 12345, onClientOrder: false });
+    const batch = await billed.exported();
+    const file = (await billed.repo.read(billed.ctx, billed.session, billed.s.jobId)).exports.find(e => e.id === batch.batchId)!.artifact;
+    expect(file.lines.map(l => [l.extraId, l.approvedNet.pence])).toEqual([[billed.s.extraId, 12345]]);
+    expect(await itemOf(biller, billed.s.extraId)).toMatchObject({ state: "exported_not_billed", approvedNetPence: 12345, onClientOrder: false });
+    const b = await billingWorld(c, 12345), fin = { id: b.session, ctx: b.ctx };
+    // Test-only row, triggers off in one admin transaction: the client later put this work on an order line.
+    const admin = await c.admin.connect();
+    try {
+      await admin.query("BEGIN");
+      await admin.query("SET LOCAL session_replication_role=replica");
+      expect((await admin.query(`INSERT INTO app.extra_order_line_link(tenant_id,id,job_id,variation_id,work_order_id,revision_id,scope_item_id,command_id,actor_membership_id,server_recorded_at)
+        SELECT l.tenant_id,$2,w.job_id,$1,w.id,l.revision_id,l.scope_item_id,$3,$4,clock_timestamp() FROM app.work_order w
+        JOIN app.work_order_current cur ON(cur.tenant_id,cur.work_order_id)=(w.tenant_id,w.id)
+        JOIN app.work_order_line l ON(l.tenant_id,l.revision_id)=(cur.tenant_id,cur.revision_id)
+        WHERE w.job_id=$5 LIMIT 1`, [b.s.extraId, randomUUID(), randomUUID(), b.w.members.supervisor.member.membershipId, b.s.jobId])).rowCount).toBe(1);
+      await admin.query("COMMIT");
+    } finally { admin.release(); }
+    expect(await itemOf(fin, b.s.extraId)).toMatchObject({ approvedNetPence: 12345, onClientOrder: true });
+    // The billing file agrees: there is nothing to bill for it.
+    expect(await b.exported()).toMatchObject({ batchId: null, lineCount: 0 });
+  });
 });
 
 describe("credits, reversals and part payments", () => {
@@ -228,11 +296,11 @@ describe("credits, reversals and part payments", () => {
     const b = await billingWorld(c, 24000);
     const [sup, cm] = await Promise.all([session(b.w.members.supervisor.member), session(b.w.members.commercial_manager.member)]);
     const fin = { id: b.session, ctx: b.ctx };
-    expect(await itemOf(fin, b.s.extraId)).toMatchObject({ state: "approved_not_exported", nextAction: "export" });
+    expect(await itemOf(fin, b.s.extraId)).toMatchObject({ state: "approved_not_exported", nextAction: "export", approvedNetPence: 24000 });
     const invoice = { ...await b.invoice(), sourceEventId: "invoice" };
-    expect(await itemOf(fin, b.s.extraId)).toMatchObject({ state: "exported_not_billed", nextAction: "chase_billing" });
+    expect(await itemOf(fin, b.s.extraId)).toMatchObject({ state: "exported_not_billed", nextAction: "chase_billing", approvedNetPence: 24000, balance: null });
     await b.repo.import(b.ctx, b.session, b.s.jobId, b.importInput([invoice]));
-    expect(await itemOf(fin, b.s.extraId)).toMatchObject({ state: "billed_not_paid", balance: { numerator: "24000", denominator: "1" } });
+    expect(await itemOf(fin, b.s.extraId)).toMatchObject({ state: "billed_not_paid", approvedNetPence: 24000, balance: { numerator: "24000", denominator: "1" } });
     const payment = b.event("paid", { sourceEventId: "payment", effectiveAt: "2026-10-03T12:00:00Z", reconciliationId: "receipt", amount: { netPence: 41667, vatPence: 8333, grossPence: 50000 } });
     const credit = b.event("credited", { sourceEventId: "credit", originalEventId: "invoice", effectiveAt: "2026-10-04T12:00:00Z", amount: { netPence: 4000, vatPence: 800, grossPence: 4800 },
       lineAdjustments: [{ externalInvoiceLineId: "extra", netPence: 4000, vatPence: 800, grossPence: 4800 }] });
@@ -253,6 +321,8 @@ describe("credits, reversals and part payments", () => {
     expect(toNumber(line.balance)).toBeCloseTo(24000 - 4000 - toNumber(line.paidNet), 6);
     const after = await itemOf(fin, b.s.extraId);
     expect(after?.balance).toEqual(line.balance);
+    // DB-B1: a credit or payment changes the balance, never what was approved.
+    expect(after?.approvedNetPence).toBe(24000);
     expect(claim.billing.allocations.length).toBeGreaterThan(0);
     expect(claim.history.filter(h => h.kind === "billing_fact").map(h => h.detail.factType)).toEqual(expect.arrayContaining(["invoiced", "paid", "credited", "payment_reversed"]));
     expect(claim.history.filter(h => h.kind === "billing_fact" && h.detail.factType === "credited")).toHaveLength(1);
@@ -378,6 +448,34 @@ describe("credits, reversals and part payments", () => {
     expect((await all(fin, jobId, owner).claim()).billing.invoiceLines, "the earlier observation's extra keeps the amounts").toHaveLength(1);
     expect((await all(fin, jobId, other).claim()).billing.invoiceLines, "the later observation's extra has none").toEqual([]);
   }, 240_000);
+
+  it("row 29: a held reversal reusing a payment's observation id as its reconciliation id hides no payment, and a held credit is not shown as applied", async () => {
+    const b = await billingWorld(c, 24000), fin = { id: b.session, ctx: b.ctx }, jobId = b.s.jobId;
+    const invoice = { ...await b.invoice(), sourceEventId: "invoice" };
+    const payment = b.event("paid", { sourceEventId: "payment", effectiveAt: "2026-10-03T12:00:00Z", reconciliationId: "receipt", amount: { netPence: 41667, vatPence: 8333, grossPence: 50000 } });
+    // A reversal of an unknown payment is held (ORIGINAL_MOVEMENT_REQUIRED); the deriver names it by its reconciliation id, here
+    // equal to the accepted payment's observation id. Both arrive in one import, so one run accepts the payment and holds the reversal.
+    const orphan = b.event("payment_reversed", { sourceEventId: "orphan-reversal", originalEventId: "no-such-payment", reconciliationId: "payment",
+      effectiveAt: "2026-10-04T12:00:00Z", amount: { netPence: 1000, vatPence: 200, grossPence: 1200 } });
+    await b.repo.import(b.ctx, b.session, jobId, b.importInput([invoice, payment, orphan]));
+    const held = (await b.repo.read(b.ctx, b.session, jobId)).invoices[0]!.projection.held;
+    expect(held).toEqual([{ sourceEventId: "payment", reason: "ORIGINAL_MOVEMENT_REQUIRED" }]);
+    const ids = async () => Object.fromEntries((await c.admin.query<{ id: string; source_event_id: string }>(`SELECT id,source_event_id FROM app.billing_fact WHERE job_id=$1`, [jobId])).rows.map(r => [r.source_event_id, r.id]));
+    const refs = async () => (await all(fin, jobId, b.s.extraId).claim()).history.filter(h => h.kind === "billing_fact").map(h => h.ref);
+    let id = await ids();
+    expect(await refs()).toContain(id["payment"]);
+    expect(await refs()).not.toContain(id["orphan-reversal"]);
+    // A credit at the same instant as the payment is a policy hold: the run holds every observation and carries the amounts forward.
+    const credit = b.event("credited", { sourceEventId: "same-instant-credit", originalEventId: "invoice", effectiveAt: "2026-10-03T12:00:00Z",
+      amount: { netPence: 4000, vatPence: 800, grossPence: 4800 }, lineAdjustments: [{ externalInvoiceLineId: "extra", netPence: 4000, vatPence: 800, grossPence: 4800 }] });
+    await b.repo.import(b.ctx, b.session, jobId, b.importInput([invoice, payment, orphan, credit]));
+    id = await ids();
+    expect((await b.repo.read(b.ctx, b.session, jobId)).invoices[0]!.projection.held).toContainEqual({ sourceEventId: "same-instant-credit", reason: "COMPOSITION_REQUIRED" });
+    const claim = await all(fin, jobId, b.s.extraId).claim();
+    expect(claim.billing.invoiceLines[0]).toMatchObject({ creditedNet: { numerator: "0", denominator: "1" } });
+    expect(claim.history.map(h => h.ref)).not.toContain(id["same-instant-credit"]);
+    expect(claim.history.map(h => h.ref)).toContain(id["payment"]);
+  }, 240_000);
 });
 
 describe("wrong company, contract or team is refused on every read", () => {
@@ -412,8 +510,50 @@ describe("wrong company, contract or team is refused on every read", () => {
     for (const read of [wrong.entitlement, wrong.asked, wrong.claim, wrong.export]) expect(await code(read())).toBe("NOT_FOUND");
   });
 
-  it("refuses the operative, read-only, owner and the client approver on every read, and a revoked grant", async () => {
-    for (const m of [w.members.operative.member, w.members.read_only.member, w.members.client_approver.member, w.members.owner.member]) {
+  it("[DB-E14] the owner reads their own firm's work list, whole, and nothing else", async () => {
+    const own = await session(w.members.owner.member), r = all(own, s.jobId, s.extraId), other = await chainWorld(c), foreign = await submitted(c, other, 42000);
+    const list = await r.list();
+    // The same rows finance reads; only the clock fields can differ between the two calls.
+    const rows = (l: typeof list) => l.items.map(({ ageSeconds: _age, ...item }) => item);
+    expect(rows(list)).toEqual(rows(await all(await session(w.members.finance.member), s.jobId, s.extraId).list()));
+    expect(list.items.some(i => i.extraId === s.extraId)).toBe(true);
+    // Another firm: absent from the list, and the owner's session cannot be used under that firm's context.
+    expect(JSON.stringify(list)).not.toContain(foreign.extraId);
+    const theirs = await session(other.members.owner.member), theirList = await all(theirs, "", "").list();
+    expect(theirList.items.some(i => i.extraId === foreign.extraId)).toBe(true);
+    expect(JSON.stringify(theirList)).not.toContain(s.extraId);
+    expect(await code(reads().workList(theirs.ctx, own.id, { version: "extra-work-list-query.v1" }))).toBe("PERMISSION_DENIED");
+    // Every other caller of app.cr_read_scope refuses the owner; the claim export is the only one that writes (its audit row).
+    for (const read of [r.entitlement, r.asked, r.claim, r.export, () => r.search()]) expect(await code(read())).toBe("PERMISSION_DENIED");
+    // No new write: the owner still cannot price or approve.
+    await expect(approvals().approveExtraStep(await act(w, w.members.owner.member), w.members.owner.member, approveInput(s, 0))).rejects.toMatchObject({ code: expect.stringMatching(/DENIED|FORBIDDEN|NOT_FOUND/u) });
+  });
+
+  it("[DB-E14] an owner without a current firm-wide owner grant is refused", async () => {
+    const x = await chainWorld(c), own = await session(x.members.owner.member), list = () => all(own, "", "").list();
+    expect(await code(list())).toBe("ok");
+    await command(c, x, { kind: "grant.revoke", grantId: x.members.owner.grant });
+    expect(await code(list())).toBe("PERMISSION_DENIED");
+    // No command creates a team-wide owner grant, so the row is copied in by the test administrator.
+    await c.admin.query("INSERT INTO app.role_grant(tenant_id,id,membership_id,role,scope_kind,scope_id) VALUES($1,$2,$3,'owner','team',$4)", [x.p.tenantId, randomUUID(), x.members.owner.member.membershipId, x.demo.teamId]);
+    expect(await code(list())).toBe("PERMISSION_DENIED");
+  });
+
+  it("[DB-E14] an owner or finance member removed from the firm, or past their end date, reads nothing on the next request", async () => {
+    const x = await chainWorld(c);
+    for (const role of ["finance", "owner"] as const) {
+      const { member } = x.members[role], opened = await session(member), list = () => all(opened, "", "").list();
+      await list();
+      await c.admin.query("UPDATE app.membership SET expires_at=clock_timestamp() WHERE tenant_id=$1 AND id=$2", [x.p.tenantId, member.membershipId]);
+      expect(await code(list()), `${role} past their end date`).toBe("PERMISSION_DENIED");
+      await c.admin.query("UPDATE app.membership SET expires_at=NULL WHERE tenant_id=$1 AND id=$2", [x.p.tenantId, member.membershipId]);
+      await list();
+      await command(c, x, { kind: "membership.revoke", membershipId: member.membershipId });
+      expect(await code(list()), `${role} removed`).toBe("PERMISSION_DENIED");
+    }
+  });
+  it("refuses the operative, read-only, admin and the client approver on every read, and a revoked grant", async () => {
+    for (const m of [w.members.operative.member, w.members.read_only.member, w.members.client_approver.member, w.members.admin.member]) {
       const r = all(await session(m), s.jobId, s.extraId);
       for (const read of [r.entitlement, r.asked, r.claim, r.export, () => r.list(), () => r.search()]) expect(await code(read()), m.membershipId).toBe("PERMISSION_DENIED");
     }

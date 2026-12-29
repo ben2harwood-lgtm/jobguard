@@ -130,7 +130,7 @@ export function PracticeJourney({ jobId, status, onSavedLabel, onNavigate }: { j
   confirm_scope: ["Review and confirm the captured work", "#scope"], prepare_quote: ["Prepare and send this quote", "#quote"],
   record_acceptance: ["Record customer acceptance", "#quote"], activate_job: ["Start this practice job", "#quote"], review_quote: ["Review saved quote history", "#scope"],
   complete_proof: ["Finish the work and required proof", "#work-proof"], resolve_extras: ["Resolve the pending extra", "#variations-title"],
-  review_account: ["Build and complete the final account", "#final-account-title"], final_check: ["Finish JobGuard’s final check", "#final-check"],
+  review_account: ["Build and complete the final account", "#final-account-title"], final_check: ["Finish Complete Works’ final check", "#final-check"],
   issue_invoice: ["Issue the customer invoice", "#final-account-title"], record_payment: ["Record the next customer payment", `#invoice-${invoice?.id}`],
   complete: ["Complete", "#scope"], unavailable: ["Saved progress unavailable", "#scope"],
  } as const;
@@ -197,7 +197,7 @@ export function PracticeJourney({ jobId, status, onSavedLabel, onNavigate }: { j
  const money = (pence: bigint) => `GBP ${(pence / 100n).toLocaleString("en-GB")}.${(pence % 100n).toString().padStart(2, "0")}`;
  return <section className="journey-progress" aria-label="Practice journey progress" data-testid="uiwire15-journey">
   <p className="eyebrow">One persisted practice job</p>
-  {completed ? <><h2>You finished this practice job</h2><p>{result.completion === "paid" ? "Customer paid. The saved receipts settle every invoice." : result.completion === "credit_assisted" ? "Customer payments and credits settle every invoice." : result.completion === "credit_only" ? "Settled by credit; no customer cash payment recorded." : "Zero-value job complete; no customer payment due."}</p><a className="primary" href={`/jobs/${jobId}/value`}>How JobGuard helps protect your money</a></> : <><h2>Continue this job</h2><a className="primary" data-testid="uiwire15-continue" href={target} onClick={navigate}>{label}</a></>}
+  {completed ? <><h2>You finished this practice job</h2><p>{result.completion === "paid" ? "Customer paid. The saved receipts settle every invoice." : result.completion === "credit_assisted" ? "Customer payments and credits settle every invoice." : result.completion === "credit_only" ? "Settled by credit; no customer cash payment recorded." : "Zero-value job complete; no customer payment due."}</p><a className="primary" href={`/jobs/${jobId}/value`}>How Complete Works helps protect your money</a></> : <><h2>Continue this job</h2><a className="primary" data-testid="uiwire15-continue" href={target} onClick={navigate}>{label}</a></>}
   <dl><div><dt>Customer balance</dt><dd data-testid="journey-customer-balance">{money(balancePence)}</dd></div><div><dt>Recorded customer payments</dt><dd data-testid="journey-customer-paid">{money(paidPence)}</dd></div><div><dt>Real external actions</dt><dd data-testid="journey-real-external-actions">{snapshot.realExternalActions}</dd></div></dl>{retry}
  </section>;
 }

@@ -91,6 +91,8 @@ export const decideExtraEntitlementV1 = z.object({ version: z.literal("decide-ex
   outcome: z.enum(entitlementOutcomes), reasonCode: z.enum(entitlementReasons), rationale: basisNote }).strict();
 export type DecideExtraEntitlementV1 = z.infer<typeof decideExtraEntitlementV1>;
 export const markDuplicateV1 = z.object({ version: z.literal("mark-duplicate.v1"), ...common, duplicateId: uuid, canonicalId: uuid }).strict();
+// v2 (0807): the candidate group on screen (its id and fingerprint); a group changed since (a correction, revision or new price) is STALE_REVISION.
+export const markDuplicateV2 = z.object({ version: z.literal("mark-duplicate.v2"), ...common, duplicateId: uuid, canonicalId: uuid, groupId: uuid, fingerprint: hash }).strict();
 /** A granted surveyor/commercial manager approves THIS request, recipient, amount and expiry. Practice recipients end in .invalid and nothing is delivered. */
 export const issueClientApprovalV1 = z.object({ version: z.literal("issue-client-approval.v1"), ...common, requestId: uuid, approverMembershipId: uuid, recipient: z.email({ error: "Invalid email" }).refine(s => s.toLowerCase().endsWith(".invalid")),
   linkToken: z.string().regex(/^[A-Za-z0-9_-]{32,128}$/u), signinDigest: hash.optional(), expiresAt: z.coerce.date() }).strict();
@@ -389,10 +391,12 @@ export class ExtraApprovalRepository {
     }, true);
   }
   async markDuplicate(context: VerifiedTenantContext, actor: AuthenticatedMembership, raw: unknown): Promise<Result> {
-    const i = this.parse(markDuplicateV1, raw), linkId = derivedUuid(`extra-duplicate-link:${lc(context.tenantId)}:${i.commandId}`);
+    const i = (raw as { version?: unknown } | null)?.version === "mark-duplicate.v2" ? this.parse(markDuplicateV2, raw) : this.parse(markDuplicateV1, raw);
+    const linkId = derivedUuid(`extra-duplicate-link:${lc(context.tenantId)}:${i.commandId}`), group = "groupId" in i ? { groupId: i.groupId, fingerprint: i.fingerprint } : null;
     // The semantic key shape is the merged duplicate-link trigger's; the audit event id is the link id (its deferred audit check).
-    return this.run(context, actor, "MarkDuplicate", i.commandId, `extra-duplicate:${i.jobId}:${i.duplicateId}:${i.canonicalId}:${i.commandId}`, { jobId: i.jobId, duplicateId: i.duplicateId, canonicalId: i.canonicalId }, async (db, _t, m) => {
-      const r = await this.call(db, "SELECT app.xa_mark_duplicate($1,$2,$3,$4,$5,$6) r", [i.jobId, i.duplicateId, i.canonicalId, i.commandId, m, linkId]);
+    return this.run(context, actor, "MarkDuplicate", i.commandId, `extra-duplicate:${i.jobId}:${i.duplicateId}:${i.canonicalId}:${i.commandId}`, { jobId: i.jobId, duplicateId: i.duplicateId, canonicalId: i.canonicalId, ...(group ?? {}) }, async (db, _t, m) => {
+      const r = group ? await this.call(db, "SELECT app.xa_mark_duplicate_group($1,$2,$3,$4,$5,$6,$7,$8) r", [i.jobId, i.duplicateId, i.canonicalId, i.commandId, m, linkId, group.groupId, group.fingerprint])
+        : await this.call(db, "SELECT app.xa_mark_duplicate($1,$2,$3,$4,$5,$6) r", [i.jobId, i.duplicateId, i.canonicalId, i.commandId, m, linkId]);
       return { result: r, audits: [audit(m, "contractor.extra.duplicate_linked", i.duplicateId, { command: i.commandId, job: i.jobId, duplicate: i.duplicateId, canonical: i.canonicalId, link: linkId }, undefined, linkId)] };
     });
   }

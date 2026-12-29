@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-h3upload": {
+      "branches": [
+        "claude/ep-h3upload-ywaace"
+      ],
+      "note": "Enterprise R1 H3-7.1 (#1473 Codex P2): a db test showing that revoking another member's finance grant mid-upload leaves an operative's queued resumable upload valid and it finalizes; the H3 fixture and doc cite it. Test, fixture and doc only.",
+      "allow": [
+        "packages/db/test/native-capture-cover.integration.test.ts",
+        "docs/planning/enterprise-r1-h3-acceptance-v1.md",
+        "docs/fixtures/enterprise-r1-acceptance-v1.json"
+      ]
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-c5-titled": {
+      "branches": [
+        "claude/ep-c5-titled-4lzypu"
+      ],
+      "note": "C5 LATER (#1196 Codex P2-7): the separation registry counts a cited proof only when it is a test that would run, found with the TypeScript parser (no comments, strings, it.skip/todo or describe.skip/todo).",
+      "allow": [
+        "apps/api/src/contractor/separation-registry.test.ts"
+      ]
+    }
+  }
+}

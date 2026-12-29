@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-heldhist": {
+      "branches": [
+        "claude/ep-heldhist-ywaace"
+      ],
+      "note": "Enterprise LATER queue row 29 (1150 P2s, money read): the extra claim history reads each run's held entry by its identifier type (a reversal held for want of its original payment is named by its reconciliation id), and shows a credit or rejection only once a run of its invoice accepted it. Reader only, no migration.",
+      "allow": [
+        "packages/db/src/extra-commercial-reads-repository.ts",
+        "packages/db/test/extra-commercial-reads.integration.test.ts"
+      ]
+    }
+  }
+}

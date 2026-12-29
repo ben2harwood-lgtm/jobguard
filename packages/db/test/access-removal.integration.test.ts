@@ -5,6 +5,9 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { cluster, world } from "./contractor-billing-fixtures.js";
+import { command } from "./site-extra-fixtures.js";
+import { digestOf } from "./contractor-practice-session-fixtures.js";
+import { ContractorRepository, contractorSessionContext, readExtraDuplicateCandidates } from "../src/index.js";
 
 let c: Awaited<ReturnType<typeof cluster>>;
 beforeAll(async () => { c = await cluster(); }, 240_000);
@@ -42,5 +45,32 @@ describe("EP-C2 removal takes effect on the next request of an open practice ses
     await removals.membership_revoked(a.w.p.tenantId, finance);
     await inFlight.catch(() => undefined);
     expect(await refused(a.repo.read(a.ctx, a.session, a.s.jobId))).not.toBe("ok");
+  });
+});
+
+// H3-7.2 (docs/planning/enterprise-r1-h3-acceptance-v1.md): Priya, a team-scoped supervisor, moves branch while her browser session is open.
+// The move is the owner's grant.revoke of her team grant plus grant.create on the other branch's team. Enforcement point: grant revocation
+// (contract table "Ways access is removed"), checked on every request by xa_covers; the session itself stays valid.
+describe("H3-7.2 a supervisor's branch move takes effect on her open browser session's next read", () => {
+  it("reads the old branch's job before the move, gets the absent-job answer after it, and reads the new branch's job", async () => {
+    const a = await world(c), priya = a.w.members.supervisor, session = randomUUID();
+    await c.admin.query("INSERT INTO control_plane.contractor_practice_session(session_id,tenant_id,membership_id,identity_user_id,session_digest,created_at,expires_at) SELECT $1,$2,$3,$4,$5,r.t,r.t+interval '7 days' FROM (SELECT clock_timestamp() t) r",
+      [session, a.w.p.tenantId, priya.member.membershipId, priya.member.identityUserId, digestOf(session)]);
+    // The browser path: the route resolves the session cookie into the member and the bound context on every request (duplicate-candidates transport).
+    const browserRead = async (jobId: string) => {
+      const actor = await new ContractorRepository(c.runtime).resolveSession(session);
+      return readExtraDuplicateCandidates(c.runtime, await contractorSessionContext(c.runtime, session), actor, jobId);
+    };
+    expect(await refused(browserRead(a.s.jobId))).toBe("ok");
+    expect(await refused(browserRead(a.w.otherJob))).toBe("NOT_FOUND");
+    const absent = await refused(browserRead(randomUUID()));
+    expect(absent).toBe("NOT_FOUND");
+    await command(c, a.w, { kind: "grant.revoke", grantId: priya.grant });
+    await command(c, a.w, { kind: "grant.create", membershipId: priya.member.membershipId, role: "supervisor", scope: { kind: "team", id: a.w.otherDemo.teamId }, contractId: null });
+    const live = (await c.admin.query("SELECT expires_at>clock_timestamp() live, revoked_at FROM control_plane.contractor_practice_session WHERE session_id=$1", [session])).rows[0];
+    expect(live).toEqual({ live: true, revoked_at: null });
+    // Same answer as for a job that does not exist, so the old branch's job ids give nothing away.
+    expect(await refused(browserRead(a.s.jobId))).toBe(absent);
+    expect(await refused(browserRead(a.w.otherJob))).toBe("ok");
   });
 });

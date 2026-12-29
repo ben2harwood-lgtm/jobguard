@@ -43,7 +43,7 @@ export default function OperativeSignInPage() {
 
   return <main style={{ maxWidth: 480, margin: "auto", padding: 16, overflowWrap: "anywhere" }}>
     <h1>Sign in with a code</h1>
-    <p>Practice sandbox — synthetic data; nothing is sent or charged</p>
+    <p>Practice: nothing is sent or charged</p>
     {done ? <section aria-live="polite">
       <p role="status">You're signed in on this phone.</p>
       <p><a href="/site/extra" style={{ display: "inline-block", minHeight: 44, padding: "12px 0" }}>Go to your jobs</a></p>

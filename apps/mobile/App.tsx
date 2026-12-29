@@ -20,7 +20,7 @@ export default function App({ client, native }: { client?: MobileClient; native?
   const store = await openNativeStore();
   try { await store.read(); } finally { await store.close(); }
  }
- return <SafeAreaView><Text>JobGuard — synthetic native risk slice</Text>
+ return <SafeAreaView><Text>Complete Works — synthetic native risk slice</Text>
   <Text>HELD: device proof is not done. D08 is closed.</Text>
   <Text>Sign-in and offline commands are RED. No real data or production use.</Text>
   <Button title="Check native SQLCipher" disabled={busy} onPress={() => void action(checkEncryption, "SQLCipher catalog opened. Extracted-file and restart proof still required.")} />

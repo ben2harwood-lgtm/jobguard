@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "db-e8-reports": {
+      "branches": [
+        "claude/project-thread-x5sk4c-dbe8"
+      ],
+      "allow": [
+        "apps/web/app/office/**",
+        "apps/web/e2e/DB-E8-reports.spec.ts"
+      ],
+      "note": "DB-E8: the Enterprise Reports page."
+    }
+  }
+}

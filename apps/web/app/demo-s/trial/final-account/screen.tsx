@@ -74,7 +74,7 @@ export function TrialFinalAccount() {
     </fieldset>
    </>}
   </section>}
-  {check && <section aria-label="Saved final check"><h2>JobGuard's final check</h2><p data-testid="final-check-status">{revealStatus(check)}</p>
+  {check && <section aria-label="Saved final check"><h2>Complete Works' final check</h2><p data-testid="final-check-status">{revealStatus(check)}</p>
    {check.state === "pending" && <button style={target} disabled={busy || retry} onClick={() => void command("requestRun", {})}>Run the final check (practice)</button>}
    {check.items.map(item => <article key={item.signalId}><h3>{item.description}</h3>{item.evidence?.map(evidence => <p key={evidence.id}>{evidence.source} · received {evidence.receivedAt}</p>)}</article>)}
   </section>}

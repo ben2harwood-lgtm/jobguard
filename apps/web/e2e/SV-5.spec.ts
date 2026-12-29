@@ -12,7 +12,7 @@ test("before lock nothing is revealed; after lock the check shows as running and
   const jobId = (await page.locator(".quote-editor").getAttribute("data-job-id"))!;
   await page.goto(`/jobs/${jobId}#final-check`);
   const panel = page.getByTestId("final-check-reveal");
-  await expect(panel.getByTestId("final-check-status")).toHaveText("JobGuard's final check runs after you complete the final account.");
+  await expect(panel.getByTestId("final-check-status")).toHaveText("Complete Works' final check runs after you complete the final account.");
   await expect(panel.getByTestId("final-check-item")).toHaveCount(0);
   const before = await page.request.get(`/api/jobs/${jobId}/final-check`);
   expect(await before.json()).toMatchObject({ state: "unlocked", items: [] });
@@ -26,7 +26,7 @@ test("after lock the check is running, shows no items and keeps that state after
   for (let pass = 0; pass < 2; pass++) {
     await page.goto(`/jobs/${jobId}#final-check`);
     const panel = page.getByTestId("final-check-reveal");
-    await expect(panel.getByTestId("final-check-status")).toHaveText("Running JobGuard's final check");
+    await expect(panel.getByTestId("final-check-status")).toHaveText("Running Complete Works' final check");
     await expect(panel.getByTestId("final-check-item")).toHaveCount(0);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
@@ -77,7 +77,7 @@ async function revealedJob(page: Page) {
 test("E (existing proposal, real run): a revealed item answered Not done keeps that answer after reload", async ({ page }) => {
   const { jobId, tenantId } = await revealedJob(page);
   const panel = page.getByTestId("final-check-reveal"), item = panel.getByTestId("final-check-item");
-  await expect(panel.getByTestId("final-check-status")).toHaveText("JobGuard's final check found 1 thing that may be missing from your bill.");
+  await expect(panel.getByTestId("final-check-status")).toHaveText("Complete Works' final check found 1 thing that may be missing from your bill.");
   await expect(item).toContainText("Fitted an outside tap");
   // Q2 enabled confirmation; E answers Not done instead.
   await expect(item.getByRole("button", { name: "Yes — this was extra work", exact: true })).toBeEnabled();
@@ -161,7 +161,7 @@ test("D (practice run): a photo of work in the original quote is reconciled, nev
   // The worker discovers requests once a minute, then freezes, examines, reconciles and publishes.
   await expect.poll(async () => (await (await page.request.get(`/api/jobs/${jobId}/final-check`)).json()).state, { timeout: 180_000, intervals: [5_000] }).toBe("completed");
   await page.reload();
-  await expect(page.getByTestId("final-check-status")).toHaveText("JobGuard's final check didn't spot anything missing from your bill. It looks for prices and agreed extras in your notes and messages and can miss other wording, so read them through before you send the bill.");
+  await expect(page.getByTestId("final-check-status")).toHaveText("Complete Works' final check didn't spot anything missing from your bill. It looks for prices and agreed extras in your notes and messages and can miss other wording, so read them through before you send the bill.");
   await expect(page.getByTestId("final-check-item")).toHaveCount(0);
   await withSyntheticShadow(tenantId, async (_shadow, admin) => {
     const outcomes = (await admin.query("SELECT c.outcome FROM app.shadow_signal_classification c JOIN app.shadow_commercial_signal s ON (s.tenant_id,s.job_id,s.id)=(c.tenant_id,c.job_id,c.signal_id) WHERE c.tenant_id=$1 AND c.job_id=$2", [tenantId, jobId])).rows.map(r => r.outcome);
@@ -176,7 +176,7 @@ test("B (real run): a held extra captured for £800 at final review is never rev
     { timeout: 180_000, intervals: [5_000] }).toBe("completed");
   for (let pass = 0; pass < 2; pass++) {
     await page.goto(`/jobs/${jobId}#final-check`);
-    await expect(page.getByTestId("final-check-status")).toHaveText("JobGuard's final check didn't spot anything missing from your bill. It looks for prices and agreed extras in your notes and messages and can miss other wording, so read them through before you send the bill.");
+    await expect(page.getByTestId("final-check-status")).toHaveText("Complete Works' final check didn't spot anything missing from your bill. It looks for prices and agreed extras in your notes and messages and can miss other wording, so read them through before you send the bill.");
     await expect(page.getByTestId("final-check-item")).toHaveCount(0);
     await page.reload();
   }
@@ -207,7 +207,7 @@ test("O (real run): zero-result wording survives reload and replay creates no du
   const main = page.getByRole("main");
   const panel = main.getByTestId("final-check-reveal");
   const assertZeroResult = async () => {
-    await expect(panel.getByTestId("final-check-status")).toHaveText("JobGuard's final check didn't spot anything missing from your bill. It looks for prices and agreed extras in your notes and messages and can miss other wording, so read them through before you send the bill.");
+    await expect(panel.getByTestId("final-check-status")).toHaveText("Complete Works' final check didn't spot anything missing from your bill. It looks for prices and agreed extras in your notes and messages and can miss other wording, so read them through before you send the bill.");
     await expect(panel.getByTestId("final-check-item")).toHaveCount(0);
     await expect(panel.getByTestId("final-check-post-lock")).toHaveCount(0);
     await expect(panel).toHaveAttribute("aria-busy", "false");
@@ -333,7 +333,7 @@ test("L source leg: an old message received after lock is shown at once and neve
    const panel=page.getByTestId("final-check-reveal");
    await expect(panel.getByTestId("final-check-post-lock")).toHaveCount(1);
    await expect(panel.getByTestId("final-check-post-lock")).toContainText("Old fictional outside tap message");
-   await expect(panel).toContainText("it never earns JobGuard a fee");
+   await expect(panel).toContainText("it never earns Complete Works a fee");
    await expect(panel.getByTestId("final-check-item")).toHaveCount(0);
    await page.reload();
   }
@@ -363,7 +363,7 @@ test("L: import old evidence through the locked-job control; worker replay prese
   await expect(page.getByTestId("final-check-post-lock")).toContainText("outside tap");
   await page.getByTestId("imported-historical-message").getByText("Old message from Fictional Alex",{exact:true}).click();
   await expect(page.getByTestId("imported-historical-message")).toContainText("Fitted outside tap.");
-  await expect(page.getByTestId("final-check-reveal")).toContainText("it never earns JobGuard a fee");
+  await expect(page.getByTestId("final-check-reveal")).toContainText("it never earns Complete Works a fee");
  }
  await withSyntheticShadow(tenantId,async(shadow,admin)=>{
   const query = shadowJobQuery(shadow, tenantId, jobId);

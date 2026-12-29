@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "stall-alarm": {
+      "branches": [
+        "claude/project-thread-wjxnov"
+      ],
+      "note": "Faster build plan, fix 1 (Ben approved the plan 21 Dec 2026): hourly GitHub check that raises an issue when finished work waits but nothing lands on v2/main for 6 hours. T2, new workflow with issues: write.",
+      "allow": [
+        ".github/workflows/stall-alarm.yml",
+        "tools/stall-alarm.mjs",
+        "tools/stall-alarm.test.mjs"
+      ]
+    }
+  }
+}

@@ -77,28 +77,39 @@ export function ExtraApprovals() {
   const [uncertain, setUncertain] = useState<Record<string, { requestId: string; body: Record<string, unknown> }>>({});
   const load = useCallback(async () => {
     const seq = ++loads.seq, current = () => seq === loads.seq;
-    const r = await fetch("/api/northside/extras", { cache: "no-store" });
-    if (!current()) return;
-    if (r.status === 401) { setError("Sign in to the practice first (open the practice hub)."); setExtras([]); setQueue([]); return; }
-    const body = await r.json();
-    if (!current()) return;
-    if (!r.ok) throw new Error(`Extras unavailable (${body.code}).`);
-    // The list and queue show at once; a failed rate lookup only holds back the controls that need that job's rates.
-    setRole(body.role); setExtras(body.extras); setRates(body.rates ?? {}); setQueue(body.queue ?? []); setLinks(Object.fromEntries((body.localLinks ?? []).map((link: { extraId: string; path: string; recipient: string }) => [link.extraId, link])));
-    if (body.role !== "surveyor") return;
-    const found: Record<string, Rate[]> = { ...(body.rates ?? {}) }, failed: string[] = [];
-    for (const extra of body.extras as Extra[]) {
-      if (!(["approved", "rejected"].includes(extra.outcome ?? extra.state) || extra.needsReprice === true) || found[extra.jobId]) continue;
-      // Each job's lookup stands alone: a dropped one is reported and the others still load.
-      try {
-        const response = await fetch(`/api/northside/extras/${extra.extraId}/revise`, { cache: "no-store" });
-        const revision = await response.json().catch(() => ({}));
-        if (response.ok) found[extra.jobId] = revision.rates; else failed.push(`${extra.orderReference} (${revision.code ?? "UNAVAILABLE"})`);
-      } catch { failed.push(`${extra.orderReference} (NETWORK)`); }
+    // #1186 round 6 P3-7: an older load that fails after a newer one started publishes nothing, not even its error.
+    try { await loadOnce(); } catch (e) { if (current()) throw e; }
+    async function loadOnce() {
+      const r = await fetch("/api/northside/extras", { cache: "no-store" });
       if (!current()) return;
+      if (r.status === 401) { setError("Sign in to the practice first (open the practice hub)."); setExtras([]); setQueue([]); return; }
+      const body = await r.json();
+      if (!current()) return;
+      if (!r.ok) throw new Error(`Extras unavailable (${body.code}).`);
+      // The list and queue show at once; a failed rate lookup only holds back the controls that need that job's rates.
+      setRole(body.role); setExtras(body.extras); setRates(body.rates ?? {}); setQueue(body.queue ?? []); setLinks(Object.fromEntries((body.localLinks ?? []).map((link: { extraId: string; path: string; recipient: string }) => [link.extraId, link])));
+      if (body.role !== "surveyor") return;
+      const found: Record<string, Rate[]> = { ...(body.rates ?? {}) }, failed = new Map<string, string>();
+      // P2-5: jobs whose logged-extra rate card the server could not load.
+      for (const jobId of (body.rateErrors ?? []) as string[]) {
+        const extra = (body.extras as Extra[]).find(x => x.jobId === jobId);
+        if (extra) failed.set(jobId, `${extra.orderReference} (UNAVAILABLE)`);
+      }
+      for (const extra of body.extras as Extra[]) {
+        if (!(["approved", "rejected"].includes(extra.outcome ?? extra.state) || extra.needsReprice === true) || found[extra.jobId]) continue;
+        // Each job's lookup stands alone: a dropped one is reported and the others still load.
+        try {
+          const response = await fetch(`/api/northside/extras/${extra.extraId}/revise`, { cache: "no-store" });
+          const revision = await response.json().catch(() => ({}));
+          if (response.ok) found[extra.jobId] = revision.rates; else failed.set(extra.jobId, `${extra.orderReference} (${revision.code ?? "UNAVAILABLE"})`);
+        } catch { failed.set(extra.jobId, `${extra.orderReference} (NETWORK)`); }
+        if (!current()) return;
+      }
+      setRates(found);
+      // P3-6: warn only for jobs still without rates; a later extra on the same job that loaded them clears the earlier failure.
+      const missing = [...failed].filter(([jobId]) => !found[jobId]).map(([, label]) => label);
+      if (missing.length) throw new Error(`Rates could not be loaded for ${missing.join(", ")}, so those extras cannot be priced, corrected or revised yet. Refresh to try again.`);
     }
-    setRates(found);
-    if (failed.length) throw new Error(`Rates could not be loaded for ${failed.join(", ")}, so those extras cannot be corrected or revised yet. Refresh to try again.`);
   }, []);
   useEffect(() => { void load().catch(e => setError((e as Error).message)); }, [load]);
   async function run(extra: Extra, action: string, body: Record<string, unknown> = {}) {

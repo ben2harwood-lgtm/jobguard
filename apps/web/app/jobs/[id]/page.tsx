@@ -38,7 +38,7 @@ export default async function JobPage({ params, searchParams }: {
     const proposal = jobRecordProposalV1.parse(capture.proposal);
     return <main className="workspace-page" id="captured-job-workspace" data-testid="workspace-job-id" data-job-id={id}>
       <h1>{proposal.title.value}</h1>
-      <p role="note">Practice sandbox — synthetic data; nothing is sent or charged</p>
+      <p role="note">Practice: nothing is sent or charged</p>
       <section aria-label="Captured scope"><h2>Captured scope</h2><ul>{proposal.lines.map((line, index) => <li key={index}>{line.description.value}</li>)}</ul></section>
       <JobWorkState jobId={id} company={{ tenantId: company, csrfToken: session.csrfToken }}/>
     </main>;

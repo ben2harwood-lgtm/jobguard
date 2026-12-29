@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { z } from "zod";
 import {
-  ExtraCommercialReadError, askedAgainstApprovedSummary, claimExportCanonicalJson, extraClaimExportV1, askedAgainstApprovedV1, classifyExtraWork, extraClaimRecordV1, extraCommercialReadAllowed,
+  ExtraCommercialReadError, extraUnreadableItemV1, askedAgainstApprovedSummary, claimExportCanonicalJson, extraClaimExportV1, askedAgainstApprovedV1, classifyExtraWork, extraClaimRecordV1, extraCommercialReadAllowed,
   extraEntitlementContextV1, extraWorkListQueryV1, extraWorkListV1, extraClaimSearchQueryV1, extraClaimSearchV1, notDisclosed, notRecorded, addExactPence, compareExactPence, exactPence, parseExactPence,
   serializeExactPence, type ExactPence, type ExtraCommercialRead, type ExtraWorkInput,
 } from "@jobguard/core";
@@ -92,6 +92,8 @@ const FACT_SETS: readonly (readonly [name: string, sql: string, order: string])[
   ["links", `SELECT k.variation_id,k.id,k.request_id,k.server_recorded_at,c.kind closed_kind,c.server_recorded_at closed_at FROM app.extra_client_link k
     LEFT JOIN app.extra_client_link_closure c ON(c.tenant_id,c.link_id)=(k.tenant_id,k.id) WHERE k.tenant_id=$1 AND k.job_id=ANY($2::uuid[]) AND ($3::uuid IS NULL OR k.variation_id=$3)`,
     "t.server_recorded_at,t.id"],
+  ["order_line_links", `SELECT id,variation_id FROM app.extra_order_line_link
+    WHERE tenant_id=$1 AND job_id=ANY($2::uuid[]) AND ($3::uuid IS NULL OR variation_id=$3)`, "t.id"],
   ["duplicate_links", `SELECT id,kind,duplicate_id,canonical_id,server_recorded_at FROM app.extra_duplicate_link
     WHERE tenant_id=$1 AND job_id=ANY($2::uuid[]) AND ($3::uuid IS NULL OR duplicate_id=$3 OR canonical_id=$3)`, "t.server_recorded_at,t.id"],
   ["order_revisions", `SELECT id,work_order_id,revision,status,created_at FROM app.work_order_revision
@@ -130,6 +132,9 @@ const FACT_SETS: readonly (readonly [name: string, sql: string, order: string])[
   ["runs", `SELECT r.id,r.job_id,r.source,r.invoice_number,r.projection,r.server_recorded_at FROM app.billing_allocation_run r
     WHERE r.tenant_id=$1 AND r.job_id IN(SELECT job_id FROM matches)
     AND NOT EXISTS(SELECT 1 FROM app.billing_allocation_run n WHERE n.tenant_id=r.tenant_id AND n.predecessor_id=r.id)`, "t.id"],
+  // Every run of each matched invoice, with what it held: a credit or rejection leaves no allocation, so its acceptance is read here.
+  ["invoice_runs", `SELECT r.id,r.job_id,r.source,r.invoice_number,to_char(r.server_recorded_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS') run_us,coalesce(r.projection->'held','[]'::jsonb) held
+    FROM app.billing_allocation_run r WHERE r.tenant_id=$1 AND (r.job_id,r.source,r.invoice_number) IN(SELECT job_id,source,invoice_number FROM matches)`, "t.id"],
   ["allocations", `SELECT a.id,a.run_id,a.export_line_id,a.source_ref,a.rule,a.matched_extra_numerator::text n,a.matched_extra_denominator::text d,
      NOT EXISTS(SELECT 1 FROM app.billing_allocation_run x WHERE x.tenant_id=a.tenant_id AND x.predecessor_id=a.run_id) current,
      r.server_recorded_at run_at,to_char(r.server_recorded_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS') run_us,coalesce(r.projection->'held','[]'::jsonb) run_held,r.job_id run_job_id,r.source run_source,r.invoice_number run_invoice_number,a.external_invoice_line_id
@@ -147,22 +152,37 @@ SELECT jsonb_build_object(${FACT_SETS.map(([name, , order]) => `'${name}',(SELEC
 /** Top-level timestamp columns (every `*_at`, and the order revision's `created_at`) come back as Date, as node-postgres returns them. */
 const revive = (rows: Row[]): Row[] => rows.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, k.endsWith("_at") && typeof v === "string" ? new Date(v) : v])));
 
+type Hold = { sourceEventId: string; reason: string };
+/**
+ * Whether a run held this observation. A held entry names the observation's source event id, except a reversal held for want of its
+ * original payment: the deriver names that movement by its reconciliation id. Matching every entry on the source event id alone let a
+ * held reversal whose reconciliation id equals an accepted payment's observation id hide that payment.
+ */
+function heldBy(held: Hold[], f: Row) {
+  return held.some(h => h.reason === "ORIGINAL_MOVEMENT_REQUIRED"
+    ? f.fact_type === "payment_reversed" && h.sourceEventId === f.reconciliation_id
+    : h.sourceEventId === f.source_event_id);
+}
+
 /**
  * One invoice can carry lines from several jobs (and the original order), and an import can hold competing observations of one
  * invoice. Only facts about this extra's own matched line belong in its history: the exact invoice fact the line was matched on,
- * a credit or rejection of that invoice fact that adjusts that line, and a payment or reversal allocated to that line.
+ * a credit or rejection of that invoice fact that adjusts that line and that a run accepted, and a payment or reversal allocated to
+ * that line. Times compare at the database's microsecond precision (recorded_us, run_us): a JavaScript Date keeps only milliseconds.
  */
-function concernsLine(f: Row, lineMatches: Row[], lineAllocations: Row[]) {
+function concernsLine(f: Row, lineMatches: Row[], lineAllocations: Row[], invoiceRuns: Row[]) {
   if (f.fact_type === "invoiced") return lineMatches.some(m => m.fact_id === f.id);
+  // A credit or rejection is applied only once a run of its invoice, recorded after it, did not hold it (a policy hold, for example
+  // one at the same instant as a payment, leaves it out of every amount).
   if (f.fact_type === "credited" || f.fact_type === "rejected")
-    return lineMatches.some(m => m.source_event_id === f.original_event_id && (f.adjusted_lines as string[]).includes(m.external_invoice_line_id as string));
+    return lineMatches.some(m => m.source_event_id === f.original_event_id && (f.adjusted_lines as string[]).includes(m.external_invoice_line_id as string))
+      && invoiceRuns.some(r => r.job_id === f.job_id && r.source === f.source && r.invoice_number === f.invoice_number
+        && (f.recorded_us as string) <= (r.run_us as string) && !heldBy(r.held as Hold[], f));
   // The allocator records a movement under its reconciliation id (a movement without one is held and never allocated). The
   // observation must also have been accepted by that allocation run: recorded before it and not among the facts it held (a
-  // later observation reusing the id with different money is a conflict the importer holds). Times compare at the database's microsecond
-  // precision (recorded_us, run_us): a JavaScript Date keeps only milliseconds.
+  // later observation reusing the id with different money is a conflict the importer holds).
   return f.reconciliation_id !== null && lineAllocations.some(a => a.source_ref === f.reconciliation_id
-    && (f.recorded_us as string) <= (a.run_us as string)
-    && !(a.run_held as { sourceEventId: string }[]).some(h => h.sourceEventId === f.source_event_id));
+    && (f.recorded_us as string) <= (a.run_us as string) && !heldBy(a.run_held as Hold[], f));
 }
 
 /**
@@ -197,9 +217,9 @@ async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], 
   const raw = (await db.$client.query<{ facts: Record<string, Row[]> }>(FACTS_STATEMENT, [tenant, jobs, extra])).rows[0]!.facts;
   const set = (name: string) => revive(raw[name] ?? []);
   const extras = set("extras"), events = set("events"), sor = set("sor"), bindings = set("bindings"), requests = set("requests"), steps = set("steps"),
-    escalations = set("escalations"), links = set("links"), duplicateLinks = set("duplicate_links"), orderRevisions = set("order_revisions"), orderLines = set("order_lines"),
+    escalations = set("escalations"), links = set("links"), duplicateLinks = set("duplicate_links"), orderLineLinks = set("order_line_links"), orderRevisions = set("order_revisions"), orderLines = set("order_lines"),
     contractVersions = set("contract_versions"), rateItems = set("rate_items"), rateIncludes = set("rate_includes"), exportLines = set("export_lines"), matches = set("matches"), runs = set("runs"),
-    allocations = set("allocations"), billingFacts = set("billing_facts"), entitlement = set("entitlement"), decisions = set("decisions"), requestEvidence = set("request_evidence");
+    allocations = set("allocations"), invoiceRuns = set("invoice_runs"), billingFacts = set("billing_facts"), entitlement = set("entitlement"), decisions = set("decisions"), requestEvidence = set("request_evidence");
   const by = <T extends Row>(rows: T[], key: string) => { const m = new Map<string, T[]>(); for (const r of rows) { const k = r[key] as string; const bucket = m.get(k); if (bucket) bucket.push(r); else m.set(k, [r]); } return m; };
   const ev = by(events, "variation_id"), bi = by(bindings, "variation_id"), rq = by(requests, "variation_id"), st = by(steps, "request_id"), es = by(escalations, "request_id"),
     lk = by(links, "variation_id"), ex = by(exportLines, "extra_id"), sr = by(sor, "variation_id"), en = by(entitlement, "variation_id"), de = by(decisions, "variation_id"),
@@ -224,6 +244,7 @@ async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], 
         requests: (rq.get(id) ?? []).map(r => ({ ...r, steps: st.get(r.id as string) ?? [], escalations: es.get(r.id as string) ?? [], evidence: re.get(r.id as string) ?? null }) as Row & { steps: Row[]; escalations: Row[]; evidence: Row | null }), links: lk.get(id) ?? [],
         entitlement: en.get(id)?.[0] ?? null, decisions: de.get(id) ?? [],
         duplicateLinks: duplicateLinks.filter(l => l.duplicate_id === id || l.canonical_id === id),
+        onClientOrder: orderLineLinks.some(l => l.variation_id === id),
         originRevision: revisions.get(e.origin_revision_id as string) ?? null, currentRevision: revisions.get(e.current_revision_id as string) ?? null,
         contract: contractVersions.find(c => c.id === e.contract_version_id) ?? null,
         rateItem: rate ? rateItems.find(i => i.version_id === rate.version && i.code === rate.code) ?? null : null,
@@ -231,7 +252,7 @@ async function loadFacts(db: TenantTransaction, tenant: string, jobs: string[], 
         exportLine, invoiceLines: lineMatches.map(m => ({ match: m, run: derivationInvoice(billingFacts, m) !== m.fact_id ? null
           : runs.find(r => r.source === m.source && r.invoice_number === m.invoice_number && r.job_id === m.job_id) ?? null })),
         allocations: lineAllocations, billingFacts: billingFacts.filter(f => lineMatches.some(m => m.job_id === f.job_id && m.source === f.source && m.invoice_number === f.invoice_number)
-          && concernsLine(f, lineMatches, lineAllocations)) };
+          && concernsLine(f, lineMatches, lineAllocations, invoiceRuns)) };
     }),
   };
 }
@@ -351,12 +372,32 @@ function workInput(e: Extra, scope: Scope): ExtraWorkInput {
   };
 }
 
+/** DB-B1: the approved net amount of an approved or exported extra. An exported extra uses the amount frozen in its billing file; an approved one
+ * its latest request's, which is the request the billing file would take (app.cb_candidates). Any other lifecycle has none, so an older approval
+ * never shows beside a newer price that is still waiting. */
+function approvedNetPence(e: Extra): number | null {
+  const life = lifecycle(e), latest = e.requests.at(-1);
+  if (life === "exported") return num(e.exportLine?.approved_net_pence);
+  return life === "approved" && latest?.outcome_kind === "approved" ? num(latest.net_pence) : null;
+}
+
 /** Members who reported or priced any member of the duplicate group; they may not resolve it (§3). */
 function duplicateExcluded(facts: Facts, scope: Scope, e: Extra): string[] {
   const group = scope.jobs.find(j => j.jobId === e.jobId)?.duplicateGroups.find(g => g.extras.some(x => x.extraId === e.id));
   if (!group) return [];
   const members = facts.extras.filter(x => group.extras.some(g => g.extraId === x.id));
   return [...new Set(members.flatMap(x => [x.row.raising_membership_id as string | null, ...x.bindings.map(b => b.actor_membership_id as string)]).filter((m): m is string => !!m))].sort();
+}
+/** The list classification of one extra, or null when its stored facts form an impossible snapshot. Only that refusal is isolated. */
+function classifyOrNull(facts: Facts, scope: Scope, e: Extra) {
+  try {
+    const input = workInput(e, scope);
+    input.duplicate.excludedMembershipIds = duplicateExcluded(facts, scope, e);
+    return classifyExtraWork(input);
+  } catch (error) {
+    if (error instanceof ExtraCommercialReadError && error.code === "INCONSISTENT_WORK_INPUT") return null;
+    throw error;
+  }
 }
 function revisionsOf(e: Extra) {
   const latest = e.requests.at(-1)?.id;
@@ -447,14 +488,13 @@ export class ExtraCommercialReadRepository {
     const f = parsed.data;
     return this.read(context, session, "work_list", null, null, async (db, scope, facts) => {
       const now = (await db.$client.query<{ now: Date }>("SELECT clock_timestamp() now")).rows[0]!.now;
-      const items = [];
+      const items = [], unreadable: z.infer<typeof extraUnreadableItemV1>[] = [];
       for (const e of facts.extras) {
         const team = scope.jobs.find(j => j.jobId === e.jobId)?.teamId ?? null;
         const raised = e.row.raised_at as Date;
         if (!listFilterMatches(f, e, team)) continue;
-        const input = workInput(e, scope);
-        input.duplicate.excludedMembershipIds = duplicateExcluded(facts, scope, e);
-        const c = classifyExtraWork(input);
+        const c = classifyOrNull(facts, scope, e);
+        if (c === null) { unreadable.push({ jobId: e.jobId, extraId: e.id, error: "INCONSISTENT_WORK_INPUT" as const }); continue; }
         if (!c.open || (f.states !== undefined && !f.states.includes(c.state))) continue;
         const since = maxDate([raised, ...e.events.map(x => x.server_recorded_at as Date), ...e.bindings.map(b => b.server_recorded_at as Date),
           ...e.requests.flatMap(r => [r.server_recorded_at as Date, r.outcome_at as Date | null, ...r.steps.map(s => s.server_recorded_at as Date), ...r.escalations.map(x => x.fired_at as Date)]),
@@ -462,11 +502,12 @@ export class ExtraCommercialReadRepository {
           // #1273 LATER: this extra's own duplicate link or unlink (not one naming it canonical), and a client link's issue or closure, also change the effective state.
           ...e.duplicateLinks.filter(l => l.duplicate_id === e.id).map(l => l.server_recorded_at as Date), ...e.links.flatMap(k => [k.server_recorded_at as Date, k.closed_at as Date | null])]);
         items.push({ ...listItemBase(e, team), state: c.state, precedence: c.precedence, ownerRoles: [...c.ownerRoles], nextAction: c.nextAction,
-          excludedMembershipIds: [...c.excludedMembershipIds], balance: c.balance, stateSince: since.toISOString(), ageSeconds: Math.max(0, Math.floor((now.getTime() - since.getTime()) / 1000)) });
+          excludedMembershipIds: [...c.excludedMembershipIds], balance: c.balance, approvedNetPence: approvedNetPence(e), onClientOrder: e.onClientOrder,
+          stateSince: since.toISOString(), ageSeconds: Math.max(0, Math.floor((now.getTime() - since.getTime()) / 1000)) });
       }
       // Same whole-second age: the earlier stateSince (millisecond ISO, so string order is time order) lists first; id only on an exact tie.
       items.sort((x, y) => x.precedence - y.precedence || y.ageSeconds - x.ageSeconds || (x.stateSince < y.stateSince ? -1 : x.stateSince > y.stateSince ? 1 : 0) || (x.extraId < y.extraId ? -1 : 1));
-      return extraWorkListV1.parse({ version: "extra-work-list.v1", environment: "synthetic_demo", generatedAt: now.toISOString(), items });
+      return extraWorkListV1.parse({ version: "extra-work-list.v1", environment: "synthetic_demo", generatedAt: now.toISOString(), items, unreadable });
     });
   }
 
@@ -478,20 +519,20 @@ export class ExtraCommercialReadRepository {
     const f = parsed.data, status = f.status ?? "all", limit = f.limit ?? 50;
     return this.read(context, session, "claim_record", null, null, async (db, scope, facts) => {
       const now = (await db.$client.query<{ now: Date }>("SELECT clock_timestamp() now")).rows[0]!.now;
-      const items = [];
+      const items = [], unreadable: z.infer<typeof extraUnreadableItemV1>[] = [];
       for (const e of facts.extras) {
         const team = scope.jobs.find(j => j.jobId === e.jobId)?.teamId ?? null;
         if (!listFilterMatches(f, e, team)) continue;
-        const input = workInput(e, scope);
-        input.duplicate.excludedMembershipIds = duplicateExcluded(facts, scope, e);
-        const c = classifyExtraWork(input);
+        const c = classifyOrNull(facts, scope, e);
+        if (c === null) { unreadable.push({ jobId: e.jobId, extraId: e.id, error: "INCONSISTENT_WORK_INPUT" as const }); continue; }
         if ((status === "open" && !c.open) || (status === "closed" && c.open)) continue;
         const base = listItemBase(e, team);
         items.push(c.open ? { ...base, open: true as const, state: c.state, nextAction: c.nextAction } : { ...base, open: false as const, closedReason: c.closedReason });
       }
       items.sort((x, y) => (x.raisedAt < y.raisedAt ? 1 : x.raisedAt > y.raisedAt ? -1 : x.extraId < y.extraId ? -1 : 1));
       return extraClaimSearchV1.parse({ version: "extra-claim-search.v1", environment: "synthetic_demo", generatedAt: now.toISOString(),
-        truncated: items.length > limit, items: items.slice(0, limit) });
+        // The limit bounds each array, so a mass of unreadable extras can't make an unbounded response; either overflowing truncates.
+        truncated: items.length > limit || unreadable.length > limit, items: items.slice(0, limit), unreadable: unreadable.slice(0, limit) });
     });
   }
 

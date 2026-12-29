@@ -214,7 +214,7 @@ test("locked close can reopen for invoicing while new site work still requires a
   await panel(page).getByLabel("Note (required)").fill("Fictional post-lock administration");
   await click(page, "Close job");
   await expect(panel(page).getByTestId("work-state")).toHaveText("Closed");
-  await expect(panel(page).getByTestId("work-state-event").last()).toContainText("Completed outside JobGuard: Fictional post-lock administration");
+  await expect(panel(page).getByTestId("work-state-event").last()).toContainText("Completed outside Complete Works: Fictional post-lock administration");
   const issue = () => page.request.post(`/api/jobs/${jobId}/customer-invoices`, { data: {
     version: "practice-customer-invoice.issue.v1", commandId: randomUUID(), finalAccountRevisionId: account.id,
     expectedSourceHash: account.sourceHash, recipient: "practice-customer@example.invalid", issuedOn: "2026-11-01",

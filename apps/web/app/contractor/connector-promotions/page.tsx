@@ -21,7 +21,7 @@ export default function Page() {
   }
   return <main style={{maxWidth:760,margin:"auto",padding:16,overflowWrap:"anywhere"}}>
     <h1>Staged connector events</h1>
-    <p>Practice sandbox — synthetic data; nothing is sent or charged</p>
+    <p>Practice: nothing is sent or charged</p>
     <p>Promote a fixture using your current import permission. Work orders use the existing generated demo setup.</p>
     <p role="status">{message}</p>
     {events.map(event => <article key={`${event.namespace}/${event.eventId}`} style={{border:"1px solid",padding:12,marginBottom:16}}>

@@ -20,8 +20,8 @@ const INVOICE_ISSUE_UNCERTAIN_EVENT="jobguard:invoice-issue-uncertain";
 const pounds=(p:number)=>`GBP ${(p/100).toLocaleString("en-GB",{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 export const invoiceGuardMessages = {
  FINAL_ACCOUNT_LOCK_REQUIRED: "Complete the final account first",
- FINAL_CHECK_NOT_COMPLETE: "JobGuard's final check is still running",
- FINAL_CHECK_FAILED: "JobGuard's final check could not finish, so this bill stays locked",
+ FINAL_CHECK_NOT_COMPLETE: "Complete Works' final check is still running",
+ FINAL_CHECK_FAILED: "Complete Works' final check could not finish, so this bill stays locked",
 } as const;
 function invoiceFailureMessage(code: string, unchangedLockedRevision = false): string {
  if (Object.hasOwn(invoiceGuardMessages, code)) return invoiceGuardMessages[code as keyof typeof invoiceGuardMessages];

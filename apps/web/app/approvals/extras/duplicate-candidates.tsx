@@ -42,7 +42,7 @@ export function DuplicateCandidates({ jobId, onChange }: { jobId: string; onChan
      <select id={`canonical-${group.id}`} style={target} value={keep} onChange={e => setCanonical({ ...canonical, [group.id]: e.target.value })}>{roots.map(x => <option key={x.extraId} value={x.extraId}>{x.description} ({x.extraId})</option>)}</select>
      <label htmlFor={`duplicate-${group.id}`}>Extra to link to canonical</label>
      <select id={`duplicate-${group.id}`} style={target} value={link} onChange={e => setDuplicate({ ...duplicate, [group.id]: e.target.value })}>{choices.map(x => <option key={x.extraId} value={x.extraId}>{x.description} ({x.extraId})</option>)}</select>
-     <button style={target} disabled={busy || !keep || !link} onClick={() => void act("duplicate-candidates", { version: "mark-duplicate.v1", duplicateId: link, canonicalId: keep })}>Link duplicate</button>
+     <button style={target} disabled={busy || !keep || !link} onClick={() => void act("duplicate-candidates", { version: "mark-duplicate.v2", duplicateId: link, canonicalId: keep, groupId: group.id, fingerprint: group.fingerprint })}>Link duplicate</button>
      <label htmlFor={`dismiss-${group.id}`}>Reason these are not duplicates (required)</label>
      <select id={`dismiss-${group.id}`} style={target} required value={dismissReason[group.id] ?? ""} onChange={e => setDismissReason({ ...dismissReason, [group.id]: e.target.value })}>
       <option value="">Choose a reason</option><option value="different_work">Different work</option><option value="different_location">Different location</option>

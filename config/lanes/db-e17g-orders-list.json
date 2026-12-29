@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "lanes": {
+    "db-e17g-orders-list": {
+      "branches": [
+        "claude/project-thread-x5sk4c-dbe17g"
+      ],
+      "allow": [
+        "apps/web/app/office/work-orders/page.tsx",
+        "apps/web/app/office/work-orders/screen.tsx",
+        "apps/web/app/office/work-orders/screen.module.css",
+        "apps/web/app/office/work-orders/screen.test.tsx",
+        "apps/web/app/office/office-frame.tsx",
+        "apps/web/app/office/setup/groups.ts",
+        "apps/web/app/office/work-orders/[workOrderId]/screen.tsx",
+        "apps/web/app/office/work-orders/bring-in/screen.tsx",
+        "apps/web/e2e/DB-E17g-orders.spec.ts"
+      ],
+      "note": "DB-E17g work orders list in the office frame"
+    }
+  }
+}

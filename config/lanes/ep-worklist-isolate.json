@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "ep-worklist-isolate": {
+      "branches": [
+        "claude/ep-worklist-isolate-ywaace"
+      ],
+      "note": "Enterprise LATER queue row 30 (1166 P2-1, stall): the work list and claim search name an extra with an impossible snapshot in a new `unreadable` array instead of refusing the whole list with INCONSISTENT_WORK_INPUT. Reader + core schema + contract doc, no migration.",
+      "allow": [
+        "packages/core/src/extra-commercial-reads.ts",
+        "packages/db/src/extra-commercial-reads-repository.ts",
+        "packages/db/test/extra-commercial-reads.integration.test.ts",
+        "docs/contracts/extra-commercial-reads-v1.md"
+      ]
+    }
+  }
+}

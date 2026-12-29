@@ -91,7 +91,7 @@ test("opens and manages evidence-linked recovery cases without inventing recover
  await V(secondPage,"case-landed-net","£1,000.00");await V(secondPage,"case-outstanding-net","£0.00");await expect(secondPage.getByText("£1,500.00 written off",{exact:true})).toBeVisible();
  await expect(secondPage.getByRole("link",{name:"Generated customer invoice INV-18800",exact:true})).toBeVisible();
  await second.close();
- await expect(page.getByText("Practice sandbox — synthetic data; nothing is sent or charged",{exact:true})).toHaveCount(1);
+ await expect(page.getByText("Practice: nothing is sent or charged",{exact:true})).toHaveCount(1);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
  await page.screenshot({path:`test-results/M4-1-S-${testInfo.project.name}.png`,fullPage:true})
 });
@@ -367,7 +367,7 @@ test("approved £2,500 plus overlapping manual £1,000 remains received in full 
  const second = await signedInSecondPage(browser,jobId,page);
  try {await V(second.secondPage,"case-state","Received in full");expect(await (await second.secondPage.request.get(`/api/jobs/${jobId}/recovery-cases`)).json()).toEqual(persisted)} finally {await second.context.close()}
  await button(page,"Close as recovered").click(); await V(page,"case-state","Closed — recovered");
- await expect(page.getByText("Practice sandbox — synthetic data; nothing is sent or charged",{exact:true})).toHaveCount(1);
+ await expect(page.getByText("Practice: nothing is sent or charged",{exact:true})).toHaveCount(1);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
 });
 
@@ -456,7 +456,7 @@ test("repair 17: a below-settled retry keeps a delayed £900 amendment held acro
   await page.reload(); await V(page,"case-claimed-net","£900.00");
   const second=await signedInSecondPage(browser,jobId,page);
   try {await V(second.secondPage,"case-claimed-net","£900.00");expect(await (await second.secondPage.request.get(path)).json()).toEqual(persisted)} finally {await second.context.close()}
-  await expect(page.getByText("Practice sandbox — synthetic data; nothing is sent or charged",{exact:true})).toHaveCount(1);
+  await expect(page.getByText("Practice: nothing is sent or charged",{exact:true})).toHaveCount(1);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth)).toBe(true);
  } finally {release();if(original)await original;await admin.end()}
 });

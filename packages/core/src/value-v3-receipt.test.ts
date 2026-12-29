@@ -130,6 +130,6 @@ it.each([
   tracked.recorded.basis = basis;
   const lines = renderValueReceipt(v).text.split("\n");
   expect(lines.filter(line => line.includes("Builder capture —"))).toEqual([
-    `category=tracked; Builder capture — JobGuard fee is £0.00; currency=GBP; basis=Net principal (excluding VAT); sources=["capture"]; recorded amount basis=${label}; policy/derivation=see referenced supplied source ledger (unverified)`,
+    `category=tracked; Builder capture — Complete Works fee is £0.00; currency=GBP; basis=Net principal (excluding VAT); sources=["capture"]; recorded amount basis=${label}; policy/derivation=see referenced supplied source ledger (unverified)`,
   ]);
 });

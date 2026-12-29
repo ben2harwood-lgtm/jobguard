@@ -4,7 +4,7 @@ import { openLiveWatchdogJob } from "./helpers/capture-journey";
 import { button, click, jsonResult } from "./helpers/customer-invoice-journey";
 
 test.setTimeout(240_000);
-const notice = "Practice sandbox — synthetic data; nothing is sent or charged";
+const notice = "Practice: nothing is sent or charged";
 const failure = "Your job value could not load";
 const loading = "Loading your persisted money position…";
 const valuePath = (jobId: string) => `/api/jobs/${jobId}/value`;
@@ -84,7 +84,7 @@ async function failed(page: Page) {
 }
 
 async function ready(page: Page, snapshot: JobValueResponse) {
-  await expect(page.getByRole("heading", { name: "How JobGuard helps protect your money", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "How Complete Works helps protect your money", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "← Back to job", exact: true })).toHaveAttribute("href", `/jobs/${snapshot.jobId}`);
   await expect(page.getByTestId("value-approved-extras")).toHaveText(snapshot.approvedExtras.pence === null ? "No recorded outcome yet" : "£125.00");
   for (const source of snapshot.approvedExtras.sources) {

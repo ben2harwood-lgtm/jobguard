@@ -35,13 +35,14 @@ export const notDisclosed = Object.freeze({ status: "not_disclosed_to_role" as c
 // finance grant) reach any of these reads; the database scope function decides coverage. This matrix only narrows.
 export const extraCommercialReadsV1 = ["entitlement_context", "asked_against_approved", "work_list", "claim_record"] as const;
 export type ExtraCommercialRead = typeof extraCommercialReadsV1[number];
-export const extraCommercialReaderRolesV1 = ["supervisor", "surveyor", "commercial_manager", "finance"] as const;
+export const extraCommercialReaderRolesV1 = ["supervisor", "surveyor", "commercial_manager", "finance", "owner"] as const;
 export type ExtraCommercialReaderRole = typeof extraCommercialReaderRolesV1[number];
 const readMatrix: Readonly<Record<ExtraCommercialRead, readonly ExtraCommercialReaderRole[]>> = Object.freeze({
   // Shown wherever an extra is priced or approved: the pricing and contractor approval roles.
   entitlement_context: ["supervisor", "surveyor", "commercial_manager"],
   asked_against_approved: ["supervisor", "surveyor", "commercial_manager", "finance"],
-  work_list: ["supervisor", "surveyor", "commercial_manager", "finance"],
+  // DB-E14: the owner reads the work list and nothing else here.
+  work_list: ["supervisor", "surveyor", "commercial_manager", "finance", "owner"],
   claim_record: ["supervisor", "surveyor", "commercial_manager", "finance"],
 });
 export function extraCommercialReadAllowed(role: string, read: ExtraCommercialRead): boolean {
@@ -256,11 +257,22 @@ export const extraWorkListItemV1 = z.object({
   clientContractId: uuid, teamId: uuid.nullable(), raisedAt: instant,
   state: z.enum(extraWorkStatesV1), precedence: z.number().int().min(0), ownerRoles: z.array(role), nextAction: z.enum(extraWorkActionsV1),
   excludedMembershipIds: z.array(uuid), balance: exactPenceV1.nullable(),
+  /** DB-B1: the net amount approved for this extra, once it is approved or in a billing file (the file's own frozen amount). null before
+   * approval, and never a zero stand-in: null on an approved or exported item means the amount could not be read, so show it as unknown. */
+  approvedNetPence: pence.nullable(),
+  /** The client later put this work on an order line, so it is never billed as an extra (app.cb_candidates leaves it out).
+   * Leave these out of any "approved, not billed" total. */
+  onClientOrder: z.boolean(),
   /** Latest stored fact on the extra's chain; age is server now minus this. */
   stateSince: instant, ageSeconds: z.number().int().min(0),
 }).strict();
+/**
+ * An extra whose stored facts form an impossible snapshot (INCONSISTENT_WORK_INPUT). It is named here instead of failing the whole
+ * list, so one bad extra never hides every other extra's work; its own reads still refuse.
+ */
+export const extraUnreadableItemV1 = z.object({ jobId: uuid, extraId: uuid, error: z.literal("INCONSISTENT_WORK_INPUT") }).strict();
 export const extraWorkListV1 = z.object({ version: z.literal("extra-work-list.v1"), environment: z.literal("synthetic_demo"), generatedAt: instant,
-  items: z.array(extraWorkListItemV1) }).strict();
+  items: z.array(extraWorkListItemV1), unreadable: z.array(extraUnreadableItemV1) }).strict();
 
 // ---------------------------------------------------------------------------------------------------------------
 // Claim search (F5 "searchable"): every extra on the caller's covered jobs, open or closed, so a disputed or paid extra can be
@@ -291,7 +303,7 @@ export const extraClaimSearchItemV1 = z.discriminatedUnion("open", [
   z.object({ ...claimSearchBase, open: z.literal(false), closedReason: z.enum(extraClosedReasonsV1) }).strict(),
 ]);
 export const extraClaimSearchV1 = z.object({ version: z.literal("extra-claim-search.v1"), environment: z.literal("synthetic_demo"), generatedAt: instant,
-  truncated: z.boolean(), items: z.array(extraClaimSearchItemV1) }).strict();
+  truncated: z.boolean(), items: z.array(extraClaimSearchItemV1), unreadable: z.array(extraUnreadableItemV1) }).strict();
 
 // ---------------------------------------------------------------------------------------------------------------
 // Asked against approved (F2).

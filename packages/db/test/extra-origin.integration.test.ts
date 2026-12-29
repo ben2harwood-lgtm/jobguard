@@ -294,7 +294,8 @@ describe("ENT-4b origin persistence", () => {
    // Renewed caller review 5 Nov 2026: Ben approved batch-41 ("Yes, all three") in the router chat.
    // ~/.local/share/full-steam/coordinator/prechecks/batch-41.md: importCsvInTransaction makes no new context;
    // ConnectorPromotionRepository.promote uses context and principal from the same persisted session.
-   "packages/db/src/work-order-repository.ts": "406ec23ac5d01d7cdcb5e0649047357f729fc6fdf1aeb919f0e491deac0ab87b",
+   // DB-E15 re-pin (overview() gains an optional search and page; context building unchanged) approved by Ben, 22 Dec 2026, project chat: "allow the locked file change for #1665"
+   "packages/db/src/work-order-repository.ts": "85d098be3e2afa9d30483c4904d5324e45101929ddefe66da7dcb742bfa8b6e8",
    "packages/db/src/sor-repository.ts": "d3ac04e13826761e6c0fc0c8dc45fbb2cdf4813e5d01fd5f073b9c4bb9f930fe",
    "packages/db/src/job-scheduling-repository.ts": "dcc7884fc3ff5bb3c878834a81824e4270e0775de666c61f9ccb031c9430c4de",
    "packages/db/src/work-order-fixtures.ts": "7a819ffa0a3fc465dfb44133d887b86500672afb82fcc203f6b66a4bb6dc18d4",

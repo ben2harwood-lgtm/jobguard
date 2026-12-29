@@ -6,7 +6,7 @@ import type { StatementView } from "../app/lib/enterprise-statement-types";
 import { recordAdditional } from "./entitlement-step.js";
 test.setTimeout(600_000);
 const baseURL = "http://127.0.0.1:3000";
-const banner = "Practice sandbox — synthetic data; nothing is sent or charged";
+const banner = "Practice: nothing is sent or charged";
 const admin = () => new Pool({ host: "127.0.0.1", port: 55432, user: "postgres", password: "sbox-e2e-owner", database: "jobguard_synthetic_demo" });
 const pounds = (pence: number) => `£${Math.floor(pence / 100).toLocaleString("en-GB")}.${String(pence % 100).padStart(2, "0")}`;
 const exactPounds = (value: { numerator: string; denominator: string }) => BigInt(value.numerator) % BigInt(value.denominator) === 0n
@@ -66,13 +66,13 @@ for (const width of [360, 1280]) test(`ENT-11b full Northside through billing, s
   await expect(op.page.locator("main[data-site-extra-state]")).toHaveAttribute("data-site-extra-state", "ready", { timeout: 60_000 });
   await expect(op.page.getByText(banner, { exact: true })).toHaveCount(1);
   await expect(op.page.getByLabel("Job")).toContainText("NS-1-0001");
-  await op.page.getByLabel("What is the extra work?").fill(description);
+  await op.page.getByLabel("What extra did they ask for?").fill(description);
   await op.page.getByLabel("Note for the office").fill("Six more voids than the order listed; resident shown the photo.");
   await op.page.getByRole("button", { name: "Finished", exact: true }).click();
-  await op.page.getByRole("button", { name: "Attach practice photo" }).click();
+  await op.page.getByRole("button", { name: "Add a photo" }).click();
   await expect(op.page.getByTestId("photo-attached")).toBeVisible();
   await op.page.getByLabel(/The resident has seen this/).check();
-  await op.page.getByRole("button", { name: "Log extra" }).click();
+  await op.page.getByRole("button", { name: "Log this extra" }).click();
   await expect(op.page.getByTestId("extra-logged")).toBeVisible();
   expect(await noSideScroll(op.page)).toBe(true);
   await op.page.reload();
@@ -372,7 +372,7 @@ for (const width of [360, 1280]) test(`ENT-11b full Northside through billing, s
     await summary.click(); await expect(summary.locator("..")).toContainText(line.extraId);
   }
   // ENT-9: a matched billed extra is not a missing-extra advisory. All reads use real HTTP.
-  const advisory = page.getByRole("listitem").filter({ hasText: "Possible billed variation without a JobGuard extra" });
+  const advisory = page.getByRole("listitem").filter({ hasText: "Possible billed variation without a Complete Works extra" });
   await expect(page.getByRole("heading", { name: "Advisory signals", exact: true })).toBeVisible();
   await expect(advisory).toHaveCount(0);
   // Include amounts in every summary, group and source drill-down, even closed details.
