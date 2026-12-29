@@ -2,9 +2,11 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { Pool } from "pg";
 import { FinalAccountLockError } from "@jobguard/core";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { GuardedPracticeInvoiceRepository } from "./guarded-practice-invoice-repository.js";
 import { verifiedTenantContextForQueuedJob } from "./tenant-context.js";
+
+afterEach(() => { vi.unstubAllEnvs(); });
 
 it.each(["JOB_WORK_CLOSED", "FINAL_ACCOUNT_LOCK_REQUIRED", "private SQL diagnostic"])("maps only known invoice refusals: %s", async message => {
  const error = new Error(message);
@@ -42,6 +44,9 @@ it("replaces only the latest invoice routine, guarding new commands after replay
 });
 
 it("outside review B2.1/B2.2: the guarded issue reply uses the same balance and recipient as every invoice read", async () => {
+ // Codex BA18: the frozen copy's recipient is read only in the pilot, so this runs as the pilot.
+ vi.stubEnv("JOBGUARD_LOCAL_V2", "1");
+ vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
  const invoiceId = randomUUID(), revisionId = randomUUID(), hash = "a".repeat(64);
  const selects: string[] = [];
  const query = vi.fn(async (sql: string) => {
