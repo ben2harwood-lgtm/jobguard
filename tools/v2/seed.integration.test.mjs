@@ -18037,11 +18037,12 @@ test("DF-15 (2241): suppliers are forced to their own firm in the shared practic
     has_table_privilege('jobguard_runtime',oid,'UPDATE,DELETE,TRUNCATE') AS can_mutate,
     has_table_privilege('jobguard_identity',oid,'SELECT,INSERT,UPDATE,DELETE') AS identity_access,
     has_table_privilege('jobguard_worker',oid,'SELECT,INSERT,UPDATE,DELETE') AS worker_access,
+    has_table_privilege('jobguard_shadow',oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AS shadow_access,
     has_table_privilege('jobguard_infrastructure',oid,'SELECT,INSERT,UPDATE,DELETE') AS infra_access
     FROM pg_class WHERE oid=$1::regclass`, [supplierTable]);
   assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: true, can_mutate: false,
-    identity_access: false, worker_access: false, infra_access: false });
-  // One policy, firm and tenant both, for reads and writes.
+    identity_access: false, worker_access: false, shadow_access: false, infra_access: false });
+  // Runtime and resolver policies both require firm and tenant.
   const { rows: policies } = await admin.query(`SELECT polname, polcmd, polroles::regrole[]::text[] AS roles,
     pg_get_expr(polqual, polrelid) AS qual, pg_get_expr(polwithcheck, polrelid) AS checked FROM pg_policy
     WHERE polrelid = $1::regclass ORDER BY polname`, [supplierTable]);
@@ -18196,6 +18197,40 @@ test("audit-chain: packages/db/src/v2-supplier-repository.ts#SupplierRepository.
   await verifyTenantChain(DEMO_TENANT_ID);
 });
 
+test("DF-15 (2241): concurrent creates reusing one command for different suppliers conflict once", async () => {
+  const { sessionId } = await signIn("builder");
+  const suppliers = supplierApp(sessionId);
+  const commandId = randomUUID();
+  const commands = [supplierCommand({ commandId }), supplierCommand({ commandId })];
+  // Allow both replay reads, then hold both INSERTs until they contend on command uniqueness.
+  const holder = await admin.connect();
+  let pending;
+  try {
+    await holder.query("BEGIN");
+    await holder.query("LOCK TABLE app.v2_supplier IN SHARE MODE");
+    pending = Promise.allSettled(commands.map(command => suppliers.record(command)));
+    const deadline = Date.now() + 10_000;
+    while ((await holder.query(`SELECT pid FROM pg_locks WHERE relation = 'app.v2_supplier'::regclass
+      AND mode = 'RowExclusiveLock' AND NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`)).rowCount < 2) {
+      assert.ok(Date.now() < deadline, "both supplier inserts reached the lock");
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+  } finally {
+    await holder.query("ROLLBACK");
+    holder.release();
+  }
+  const results = await pending;
+  const winner = results.findIndex(result => result.status === "fulfilled");
+  assert.ok(winner >= 0);
+  assert.equal(results[1 - winner].reason?.code, "SUPPLIER_COMMAND_CONFLICT");
+  const saved = results[winner].value;
+  assert.deepEqual(await suppliers.record(commands[winner]), saved);
+  assert.deepEqual((await admin.query(`SELECT supplier_id FROM ${supplierTable} WHERE command_id = $1`,
+    [commandId])).rows, [{ supplier_id: saved.supplierId }]);
+  const events = (await Promise.all(commands.map(command => supplierEvents(command.supplierId)))).flat();
+  assert.deepEqual(events.map(event => event.payload.references.supplierId), [saved.supplierId]);
+});
+
 test("DF-15 (2241): the suppliers route lists and records the signed-in firm's suppliers, and refuses other firms", async () => {
   const { cookies } = await signIn("builder");
   const outsider = await signIn("second-builder");
@@ -18211,10 +18246,12 @@ test("DF-15 (2241): the suppliers route lists and records the signed-in firm's s
   assert.equal((await json(await request(path, { cookies, body: { ...command, branch: "York" } }), 409)).code,
     "SUPPLIER_COMMAND_CONFLICT");
   assert.ok((await json(await request(path, { cookies }))).suppliers.some(s => s.supplierId === command.supplierId));
-  for (const bad of [{ orderEmail: "orders@gmail.com" }, { trades: "carpentry" }, { surname: "x" }]) {
+  for (const bad of [{ orderEmail: "orders@gmail.com" }, { trades: "carpentry" }, { surname: "x" },
+    { displayName: "Timber\0Yard" }, { branch: "Yo\0rk" }, { trades: ["wo\0od"] }]) {
     const refused = supplierCommand(bad);
     assert.equal((await json(await request(path, { cookies, body: refused }), 400)).code, "SUPPLIER_INVALID");
     assert.equal((await admin.query(`SELECT FROM ${supplierTable} WHERE supplier_id = $1`, [refused.supplierId])).rowCount, 0);
+    assert.deepEqual(await supplierEvents(refused.supplierId), []);
   }
   // The other firm never sees this firm's suppliers, and cannot take one over.
   assert.ok(!(await json(await request(path, { cookies: outsider.cookies }))).suppliers

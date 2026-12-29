@@ -5,7 +5,8 @@ import { appendAuditBatch } from "./audit.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 
 const uuid = z.uuid().transform(value => value.toLowerCase());
-const optional = (max: number) => z.string().trim().max(max).transform(value => value || null).nullable().optional();
+const supplierText = z.string().trim().refine(value => !value.includes("\0"));
+const optional = (max: number) => supplierText.max(max).transform(value => value || null).nullable().optional();
 
 /** Q146 DF-15: one supplier the firm saves once. A correction or removal is the next revision of the same supplierId. */
 export const supplierV1 = z.strictObject({
@@ -13,14 +14,14 @@ export const supplierV1 = z.strictObject({
   commandId: uuid,
   supplierId: uuid,
   expectedRevision: z.number().int().min(0).max(2_147_483_646),
-  displayName: z.string().trim().min(1).max(100),
+  displayName: supplierText.min(1).max(100),
   branch: optional(100),
   // Practice data only: a reserved .invalid address, as on crew contacts.
   orderEmail: z.string().trim().toLowerCase().max(200).transform(value => value || null)
     .pipe(z.string().regex(/^[a-z0-9._+-]{1,64}@([a-z0-9-]{1,63}\.)*invalid$/u).nullable()).nullable().optional(),
   accountNumber: z.string().trim().max(40).transform(value => value || null)
     .pipe(z.string().regex(/^[A-Za-z0-9]([A-Za-z0-9 /-]{0,38}[A-Za-z0-9])?$/u).nullable()).nullable().optional(),
-  trades: z.array(z.string().trim().min(1).max(60)).max(12)
+  trades: z.array(supplierText.min(1).max(60)).max(12)
     .refine(list => new Set(list.map(trade => trade.toLowerCase())).size === list.length, "repeated trade"),
   removed: z.boolean().optional(),
 }).refine(command => !command.removed || command.expectedRevision > 0, "a new supplier cannot be a removal");
@@ -77,6 +78,7 @@ export class SupplierRepository {
         INSERT INTO app.v2_supplier (tenant_id, firm_key, supplier_id, revision, previous_revision, command_id,
           display_name, branch, order_email, account_number, trades, removed, actor_membership_id)
         VALUES ($1, app.current_firm_profile_key(), $2, $3::int + 1, nullif($3::int, 0), $4, $5, $6, $7, $8, $9, $10, $11)
+        ON CONFLICT (tenant_id, firm_key, command_id) DO NOTHING
         RETURNING ${columns}`, [context.tenantId, command.supplierId, command.expectedRevision, command.commandId,
         command.displayName, command.branch ?? null, command.orderEmail ?? null, command.accountNumber ?? null,
         command.trades, command.removed ?? false, editor.id])
@@ -85,7 +87,9 @@ export class SupplierRepository {
           if (error.code === "23505") throw new SupplierError("SUPPLIER_VERSION_CONFLICT");
           throw error;
         });
-      const supplier = saved.rows[0]!;
+      const supplier = saved.rows[0];
+      // A different supplier can claim this command after our replay check.
+      if (!supplier) throw new SupplierError("SUPPLIER_COMMAND_CONFLICT");
       // A replay returned above, so each recorded supplier appends exactly one event in this transaction.
       await this.audit(database, editor.id, command, supplier.revision);
       return supplier;

@@ -32,6 +32,7 @@
         "packages/db/src/v2-crew-brief-repository.ts",
         "packages/db/src/v2-plan-clashes.test.ts",
         "packages/db/src/v2-plan-clashes.ts",
+        "packages/db/src/v2-supplier-repository.test.ts",
         "packages/db/src/v2-supplier-repository.ts",
         "packages/db/src/v2-swap-tell-repository.ts",
         "packages/db/src/v2-work-plan-repository.ts",

@@ -25,7 +25,16 @@ branch, an order email, an account number or trades. Linking a saved supplier
 to a merchant row is left to the screens that need it (the materials enquiry
 picker, forwarded-bill routing and merchant open facts).
 
-Expand-only: one new table and one new function; nothing existing changes.
+2241 also replaces the shared security-definer function
+`app.v2_audit_event_firm(uuid, text, text)`. It preserves the cases from 2303
+and adds the supplier lookup so the owning firm can see jobless supplier audit
+events. The new `v2_audit_firm_resolver` SELECT policy lets the table owner
+(`jobguard_migration`) read only the bound tenant and firm under forced RLS.
+
+Bootstrap runs 2303 before late migration 2241. Restoring 2303 alone would
+hide supplier events, as would removing the owner policy. Keep the policy
+and all resolver cases together in any repair, including cases introduced
+later. Verify own-firm visibility and other-firm isolation after recovery.
 
 For a forward fix, add a subsequent V2 migration and keep the supplier rows. To
 rehearse the preceding branch, keep the existing V2 state for reference and use
