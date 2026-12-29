@@ -43,6 +43,28 @@ const tarException = ([advisory, severity, patched]) => Object.freeze({
   expires: "2026-12-31",
 });
 
+// Every node-forge advisory below was published on 28 Dec 2026. Their fixes, 1.4.6 and 1.5.0, were both published on
+// 27 Dec 2026, so they are inside the 14-day minimumReleaseAge until 10 Jan; 1.5.0 fixes all seven. The one copy is
+// under Expo's @expo/cli (local dev-server certificates, mobile dev tooling only).
+const FORGE_ADVISORIES = [
+  ["GHSA-4f24-j528-49r3", "low", ">=1.5.0"],
+  ["GHSA-8vcw-c7rf-mfwq", "low", ">=1.5.0"],
+  ["GHSA-v27q-xm59-5w47", "moderate", ">=1.4.6"],
+  ["GHSA-j9p8-jr9h-jf4f", "moderate", ">=1.5.0"],
+  ["GHSA-9qhm-wq3j-j774", "high", ">=1.5.0"],
+  ["GHSA-q5xr-2c22-5qfr", "high", ">=1.4.6"],
+  ["GHSA-cr65-7wx4-q5vw", "low", ">=1.4.6"]
+];
+const forgeException = ([advisory, severity, patched]) => Object.freeze({
+  advisory,
+  module: "node-forge",
+  severity,
+  patched,
+  pathPrefix: "apps__mobile>expo>@expo/cli>",
+  reason: "fixes 1.4.6 and 1.5.0 (both published 27 Dec 2026) are inside the 14-day release-age rule until 10 Jan; Expo CLI mobile dev tooling only (the one reviewed copy under @expo/cli, used for local dev-server certificates, never shipped at runtime); any other path reported fails the scan; bump to 1.5.0 due 11 Jan 2027; coordinator 28-29 Dec 2026",
+  expires: "2027-01-11",
+});
+
 export const AUDIT_EXCEPTIONS = Object.freeze([Object.freeze({
   advisory: "GHSA-fc5q-39xc-vjpf",
   module: "picomatch",
@@ -70,16 +92,7 @@ export const AUDIT_EXCEPTIONS = Object.freeze([Object.freeze({
   pathPrefix: "apps__api>@nestjs/cli>",
   reason: "fix 11.0.10 is inside the 14-day release-age rule until 14 Dec; build/dev tooling only: the audit reports the apps/api @nestjs/cli path, and the same minimatch 11.0.9 copy is also reached through glob under react-native and OpenNext, which are dev/build tooling too and never shipped at runtime; any other path reported fails the scan; bump due 14 Dec 2026; Ben full-autonomy 30 Nov 2026",
   expires: "2026-12-16",
-}), Object.freeze({
-  advisory: "GHSA-4f24-j528-49r3",
-  module: "node-forge",
-  severity: "low",
-  // The fix (1.5.0, published 27 Dec 2026) is still inside the 14-day minimumReleaseAge until 10 Jan.
-  patched: ">=1.5.0",
-  pathPrefix: "apps__mobile>expo>@expo/cli>",
-  reason: "fix 1.5.0 (published 27 Dec 2026) is inside the 14-day release-age rule until 10 Jan; low severity; Expo CLI mobile dev tooling only (the one reviewed copy under @expo/cli, used for local dev-server certificates, never shipped at runtime); any other path reported fails the scan; bump due 11 Jan 2027; coordinator 28 Dec 2026",
-  expires: "2027-01-11",
-}), ...TAR_ADVISORIES.map(tarException)]);
+}), ...FORGE_ADVISORIES.map(forgeException), ...TAR_ADVISORIES.map(tarException)]);
 
 function applicableExceptions(report, counts, now) {
   if (!Number.isFinite(now.getTime())) return;
