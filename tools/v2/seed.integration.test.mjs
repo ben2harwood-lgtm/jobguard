@@ -19867,6 +19867,51 @@ const prcCommand = (owner, sessionId, job, body) => {
 // Anything queued to go out (mail, payment links) lands in the outbox; the seed runs its tests one at a time.
 const prcSent = async () => (await admin.query("SELECT count(*)::int AS outbox FROM app.action_outbox")).rows[0];
 
+// PILOT-SCHEDULE-CARD: the Money page's payment schedule opens in the pilot, so the builder can set a deposit, draft it
+// when it falls due and issue it from its card. Practice sessions are authorized outside pinvAsPilot (this database
+// carries no pilot marker); every schedule and issue call runs in pilot mode.
+test("PILOT-SCHEDULE-CARD done when: in pilot the builder sets a deposit on the payment schedule, drafts it when due and issues it as a plain deposit invoice that agrees to the penny; other environments are still refused", async () => {
+  const { PaymentScheduleRepository } = await import("../../packages/db/dist/index.js");
+  const fixture = await k5AcceptedJob();
+  await fixture.app.quote.activate(fixture.draftJob, switchLive());
+  await q133Register(fixture.app);
+  const { draftJob, sessionId } = fixture;
+  const { context } = await authorizePracticeJob(runtime, sessionId, draftJob);
+  const schedules = new PaymentScheduleRepository(runtime);
+  const view = await pinvAsPilot(() => schedules.read(context, draftJob));
+  assert.equal(view.schedule, null, "no schedule yet");
+  await pinvAsPilot(() => schedules.set(context, draftJob, sessionId,
+    k5Command(view, [{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }])));
+  const set = await pinvAsPilot(() => schedules.read(context, draftJob));
+  assert.equal(set.schedule.stages.length, 3);
+  const [frozen] = await k5bFrozen(draftJob, 0);
+  assert.ok(frozen, "the deposit is due at acceptance");
+  const draft = await pinvAsPilot(async () => schedules.draftStage(context, draftJob, sessionId, await k5bDraft(draftJob, 0)));
+  assert.equal(k5Pence(draft.amount), BigInt(frozen.amount));
+  const [live] = await q149Live(draftJob);
+  assert.deepEqual([live.stageIndex, live.draftNo, live.amount], [0, 1, frozen.amount]);
+  await pinvWithAddress(sessionId, async () => {
+    const { invoice } = await pinvStage(sessionId, draftJob, q149Issue(live, pinvSite));
+    assert.equal(String(invoice.netPence), frozen.amount, "the deposit invoice is the frozen deposit, to the penny");
+    const { document, pdf } = await pinvRead(sessionId, draftJob, invoice.id);
+    assert.equal(document.kind, "deposit");
+    assert.equal(document.number, invoice.number);
+    assert.deepEqual([document.netPence, document.taxPence, document.totalPence].map(String),
+      [invoice.netPence, invoice.taxPence, invoice.totalPence].map(String));
+    assert.ok(pdf.includes("(For: Deposit) Tj"));
+    pinvPlain(pdf, [draftJob, invoice.id]);
+  });
+  const after = await pinvAsPilot(() => schedules.read(context, draftJob));
+  assert.equal(after.schedule.stages[0].drafts.length, 1, "the schedule still shows the issued deposit's draft");
+  // Only the rehearsal and the pilot: any other environment is refused before the database is read.
+  const saved = process.env.JOBGUARD_ENV;
+  for (const env of ["production_billing", "pilot_live"]) {
+    process.env.JOBGUARD_ENV = env;
+    try { await assert.rejects(schedules.read(context, draftJob), { code: "SYNTHETIC_MODE_REQUIRED" }); }
+    finally { process.env.JOBGUARD_ENV = saved; }
+  }
+});
+
 test("PILOT-RECEIPTS done when: part payments, a double tap, a mistake put right and the final invoice's payments give the right balance on the Money card and in the accounts export, to the penny; another firm can't touch them", async () => {
   const { app, draftJob, account, drafts, sessionId } = await q152Checked();
   await pinvWithAddress(sessionId, async () => {

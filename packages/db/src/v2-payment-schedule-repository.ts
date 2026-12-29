@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
+import { v2FeatureMode } from "@jobguard/core";
 import { appendAuditBatch } from "./audit.js";
 import { PracticeAccessError } from "./practice-session.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
@@ -24,9 +25,9 @@ export class PaymentScheduleRepository {
   constructor(private readonly pool: Pool) { this.plans = new WorkPlanRepository(pool); }
 
   private fence() {
-    if (process.env.JOBGUARD_LOCAL_V2 !== "1" || process.env.JOBGUARD_ENV !== "synthetic_demo") {
-      throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
-    }
+    // PILOT-SCHEDULE-CARD: rehearsal or the pilot (callers authorize through the practice session, which checks the
+    // pilot database marker). Any other environment is refused.
+    if (v2FeatureMode(process.env) === null) throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
   }
 
   async read(context: VerifiedTenantContext, jobId: string) {

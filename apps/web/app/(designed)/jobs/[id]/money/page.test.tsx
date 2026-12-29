@@ -10,6 +10,7 @@ vi.mock("../../../designed-ui", () => ({ Legacy: ({ children }: { children: Reac
 vi.mock("../../../../ui/job-value", () => ({ ValuePage: () => <p>money position</p> }));
 vi.mock("../../../../ui/v2-payment-schedule", () => ({ V2PaymentSchedule: () => <p>payment schedule</p> }));
 vi.mock("../../../../ui/mapped-value-receipt", () => ({ JobMappedValue: () => <p>value receipt</p> }));
+vi.mock("../../../job-profit-card", () => ({ JobProfitCard: () => <p>profit so far</p> }));
 import JobMoneyPage from "./page";
 import JobValuePage from "../../../../jobs/[id]/value/page";
 
@@ -37,4 +38,26 @@ it.each([["the rehearsal", "1", "synthetic_demo"], ["Enterprise practice", "", "
       expect(renderToStaticMarkup(await JobMoneyPage(job))).toContain("value receipt");
       expect(renderToStaticMarkup(await JobValuePage(job))).toContain("value receipt");
     }
+  });
+
+// PILOT-SCHEDULE-CARD: the payment plan (deposit and stage drafts, each issued from its card) is the pilot's only way to
+// make a deposit invoice, so it shows in the pilot as in the rehearsal. The profit card's read stays rehearsal-only.
+it.each([["the pilot", "pilot_no_charge", false], ["the rehearsal", "synthetic_demo", true]] as const)(
+  "shows the payment schedule to a practice session in %s", async (_name, env, profit) => {
+    mode("1", env);
+    for (const names of [["jg_session"], ["jobguard_session", "jg_session"]]) {
+      jar.names = names;
+      const html = renderToStaticMarkup(await JobMoneyPage(job));
+      expect(html).toContain("payment schedule");
+      expect(html.includes("profit so far")).toBe(profit);
+    }
+    jar.names = ["jobguard_session"];
+    expect(renderToStaticMarkup(await JobMoneyPage(job))).not.toContain("payment schedule");
+  });
+it.each([["without the Commercial switch", "", "pilot_no_charge"], ["outside the V2 modes", "1", "production_billing"]] as const)(
+  "never shows the payment schedule %s", async (_name, local, env) => {
+    mode(local, env); jar.names = ["jg_session"];
+    const html = renderToStaticMarkup(await JobMoneyPage(job));
+    expect(html).not.toContain("payment schedule");
+    expect(html).not.toContain("profit so far");
   });
