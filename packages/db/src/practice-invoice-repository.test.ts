@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { describe, expect, it, vi } from "vitest";
+import { pilotInvoiceDocumentV1, renderPilotInvoicePdf } from "@jobguard/core";
 import { PracticeInvoiceRepository, creditFigures } from "./practice-invoice-repository.js";
 import { verifiedTenantContextFromMembership, type AuthenticatedMembership } from "./tenant-context.js";
 
@@ -167,6 +168,19 @@ describe("CREDIT-NOTE A: credit VAT on what a final invoice charged after its de
  });
  it("the other rounding direction leaves no VAT penny behind (£100.04 + £20.01 less £50.02 + £10.00: £50.02 + £10.01)", () => {
   expect(creditFigures(final(10004, 2001, 5002, 1000), 5002)).toEqual({ tax: 1001, gross: 6003, available: 6003 });
+ });
+ // Codex BA24: £400.08 + £80.02 less three stages of £100.02 + £20.00: the full £100.02 left takes the £20.02 VAT left,
+ // two pence over a fresh 20%, and its paper is a valid credit note that prints.
+ it("a full credit after three rounded stage deductions takes all the VAT left, and its credit note parses and renders", () => {
+  const { tax, gross } = creditFigures(final(40008, 8002, 30006, 6000), 10002);
+  expect([tax, gross]).toEqual([2002, 12004]);
+  const supplier = { name: "Harbour Joinery Ltd", addressLines: ["4 Quay Street", "Bristol"] };
+  const billTo = { name: "Sam Patel", email: "sam@example.test", address: { addressLines: ["7 Elm Road"], postcode: "BS6 2BB" } };
+  const document = { version: "pilot-invoice.v1", kind: "credit", number: "INV-5", issuedOn: "2027-03-05", supplyDate: "2027-03-05",
+   supplier, vatNumber: "GB123456789", billTo, site: { addressLines: ["7 Elm Road"], postcode: "BS6 2BB" },
+   lines: [{ description: "Credit for INV-4", netPence: 10002 }], netPence: 10002, taxPence: tax, totalPence: gross, billed: [],
+   due: { netPence: 10002, taxPence: tax, totalPence: gross }, corrects: { number: "INV-4", issuedOn: "2027-03-01", reason: "Work not done" } };
+  expect(() => renderPilotInvoicePdf(pilotInvoiceDocumentV1.parse(document))).not.toThrow();
  });
  it("credits in parts add up to exactly what was charged, never more", () => {
   let row = final(10006, 2001, 5003, 1001);

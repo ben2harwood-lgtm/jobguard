@@ -221,7 +221,8 @@ export function V2PaymentSchedule({ jobId, pilot = false }: { jobId: string; pil
             deposit: index === 0 && stage.trigger.kind === "acceptance" }}
           onStageIssued={issued => setIssuedDrafts(current => {
             const key = `${view.quoteRevisionId}/${index}/${draft.draftNo}`;
-            return current[key] === issued ? current : { ...current, [key]: issued };
+            // Once issued, always issued (an invoice can't be un-issued): a later read that says otherwise is stale.
+            return current[key] === issued || current[key] === true ? current : { ...current, [key]: issued };
           })}/>)}
         {stage.status === "due" && stage.drafts.every(draft => draft.withdrawnAt) && <button type="button" disabled={busy}
           onClick={() => void draftCommand({ version: "v2-stage-draft-command.v1", quoteRevisionId: view.quoteRevisionId, stageIndex: index },

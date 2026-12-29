@@ -162,12 +162,18 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, error, designe
   React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const edit = (set: (value: string) => void) => (event: { target: { value: string } }) => { setOver(null); set(event.target.value); };
   // After a payment is saved or undone, the amount box offers what is still owed, and an open "more than is owed" question
-  // is dropped (A8.4): it was asked against a balance that has changed.
+  // is dropped (A8.4): it was asked against a balance that has changed. Codex BA20: only while the box still holds the
+  // amount offered before. An amount the builder typed (a part payment) is kept as typed, never swapped for the balance.
   const settled = `${receipts.length}:${receipts.filter(r => r.reversed).length}`;
   const recorded = React.useRef(settled);
+  const offered = React.useRef(amountText(balancePence));
+  const typed = React.useRef(false);
+  const editAmount = (value: string) => { typed.current = value !== offered.current; setAmount(value); };
   React.useEffect(() => {
     if (settled === recorded.current) return;
-    recorded.current = settled; setAmount(amountText(balancePence)); setOver(null);
+    recorded.current = settled; offered.current = amountText(balancePence);
+    if (!typed.current) setAmount(offered.current);
+    setOver(null);
   }, [settled, balancePence]);
   // An undo with no answer is settled by the server's list only when it shows that payment undone (a payment can be undone
   // once, so that is certain). A list that doesn't show it undone proves nothing: the undo may still be on its way.
@@ -207,7 +213,8 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, error, designe
       if (outcome === "saved") store.clear(entry.commandId);
       else if (outcome === "refused" && !wasPending) store.clear(entry.commandId, attempt);
       if (!mounted.current) return;
-      if (outcome === "saved") { setPending(null); closed.current = true; setDone({ amountPence: entry.amountPence, version }); setWriteVersion(version); }
+      // Saved: the typed amount is spent, so the next form offers what is still owed.
+      if (outcome === "saved") { setPending(null); closed.current = true; typed.current = false; setAmount(offered.current); setDone({ amountPence: entry.amountPence, version }); setWriteVersion(version); }
       // A refusal of a resend (a lapsed sign-in, say) doesn't prove the first send saved nothing, so it stays kept.
       else if (outcome === "unknown") { setPending(entry); setWriteVersion(version); }
     } finally { sending.current = false; }
@@ -285,7 +292,7 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, error, designe
       {stale && checkButton}
     </div> : <fieldset disabled={disabled} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       <legend>Payment received</legend>
-      <label>Amount (£)<input data-testid="pilot-receipt-amount" inputMode="decimal" maxLength={14} value={amount} onChange={edit(setAmount)} /></label>
+      <label>Amount (£)<input data-testid="pilot-receipt-amount" inputMode="decimal" maxLength={14} value={amount} onChange={edit(editAmount)} /></label>
       <label>Date the money arrived<input data-testid="pilot-receipt-date" type="date" min="0001-01-01" max="9999-12-31" value={paidOn} onChange={edit(setPaidOn)} /></label>
       <label>How they paid<select data-testid="pilot-receipt-method" value={method} onChange={edit(setMethod)}>
         {Object.entries(METHODS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>

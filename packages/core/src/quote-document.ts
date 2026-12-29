@@ -29,6 +29,8 @@ export const quoteDocumentV1=z.object({cancellationKit:cancellationKitV1.optiona
  if (kit && document.jobParties && document.jobParties.customer.type !== "person")
   context.addIssue({ code: "custom", path: ["cancellationKit"], message: "CANCELLATION_KIT_CUSTOMER_MISMATCH" });
  if (document.noVat && document.taxPence !== 0) context.addIssue({ code: "custom", path: ["noVat"], message: "NO_VAT_QUOTE_HAS_TAX" });
+ // Codex BA17: and its total is its net, so the paper and the customer page can't show a total with VAT in it.
+ if (document.noVat && document.totalPence !== document.netPence) context.addIssue({ code: "custom", path: ["totalPence"], message: "NO_VAT_QUOTE_TOTAL_NOT_NET" });
  const problem = document.sections && quoteSectionsProblem(document.sections, document.lines.map(line => line.scopeItemId));
  if (problem) context.addIssue({ code: "custom", path: ["sections"], message: problem });
 });
