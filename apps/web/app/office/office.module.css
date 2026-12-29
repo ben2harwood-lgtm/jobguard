@@ -22,7 +22,19 @@
 .line {display:block;color:#5a6878;font-size:14px}
 .chevron {color:#0b6b66;font-size:22px}
 .button {display:inline-flex;align-items:center;min-height:46px;padding:0 22px;border-radius:12px;background:#0b7d78;color:#fff;font-size:16px;font-weight:600;text-decoration:none}
-.quiet {display:inline-flex;align-items:center;min-height:46px;padding:0 22px;border:1px solid #cfd6df;border-radius:12px;background:#fff;color:#0b6b66;font-weight:600;text-decoration:none}
+.quiet {display:inline-flex;align-items:center;min-height:46px;padding:0 22px;border:1px solid #cfd6df;border-radius:12px;background:#fff;color:#0a1420;font:inherit;font-size:16px;font-weight:600;text-decoration:none}
+.frame button {cursor:pointer}
+.frame button.button {border:0;font-family:inherit}
+.frame button:focus-visible {outline:3px solid #0e9a93;outline-offset:2px}
+.textButton {min-height:44px;padding:0;border:0;background:none;color:inherit;font:inherit;font-weight:600;text-decoration:underline}
+.note {max-width:860px;margin:0 0 20px;padding:8px 22px;border-radius:12px;background:#fdf3e2;color:#6d4204}
+.todo {display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;padding:20px 24px}
+.todoWords {flex:1 1 280px;min-width:0}
+.todoWords strong {display:block;color:#0a1420;font-size:17px;font-weight:600}
+.ring {flex:none;width:26px;height:26px;border:2px solid #9fb0c3;border-radius:50%}
+.jobs {border-top:1px solid #edf0f4;background:#f3f5f8;font-variant-numeric:tabular-nums}
+.bars {display:grid;gap:18px;margin-top:24px;padding:24px}
+.bars span {height:20px;border-radius:6px;background:#edf0f4}
 @media(max-width:759px){
   .frame {display:block}
   .side {width:auto;padding:16px 16px 0}

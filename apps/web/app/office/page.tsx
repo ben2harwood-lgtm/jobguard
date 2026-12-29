@@ -1,6 +1,7 @@
 import React from "react";
 import { redirect } from "next/navigation";
 import { currentHome } from "./current-home";
+import { FinanceHome } from "./finance-home";
 import { LinkCard } from "./place-screen";
 import { homeLinks } from "./role-home";
 import styles from "./office.module.css";
@@ -26,6 +27,7 @@ export default async function Page() {
     <h1 className={styles.heading}>You don&apos;t have access to this.</h1>
     <p className={styles.under}>Your office admin can change that.</p>
   </>;
+  if (answer.home === "finance") return <FinanceHome/>;
   return <>
     <h1 className={styles.heading}>Home</h1>
     <p className={styles.under}>Coming: a home that shows what is waiting on you. For now, use these.</p>

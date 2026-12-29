@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "db-enterprise-finance-home": {
+      "branches": [
+        "claude/finance-home-local",
+        "claude/project-thread-fwjnnb-e5"
+      ],
+      "allow": [
+        "apps/web/app/office/**",
+        "apps/web/e2e/DB-E2-role-homes.spec.ts",
+        "apps/web/e2e/ENT-11b.spec.ts"
+      ],
+      "note": "DB-E5 (RED, money shown): the finance home. Reads the work list and the exceptions list that finance may already read; no new read, command or sum on the server."
+    }
+  }
+}
