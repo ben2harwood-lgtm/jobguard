@@ -47,10 +47,13 @@ it("certificate proof failures and idempotency conflicts propagate instead of ac
 });
 // CW-46 close area: the V2 pilot's worker runs the Final Check (LOCAL_V2=1 + pilot_no_charge); main's pilot still refuses.
 it("runs in the V2 pilot only on the local V2 stack",async()=>{
- const {ports,context}=setup();
- vi.stubEnv("JOBGUARD_LOCAL_V2","1");
+ const {ports,context}=setup(),marker=(pilot:unknown)=>({query:vi.fn(async()=>({rows:[{pilot}]}))});
+ vi.stubEnv("JOBGUARD_LOCAL_V2","1");vi.stubEnv("JOBGUARD_ENV","pilot_no_charge");
  try{
-  await executeFinalCheckTask(context,task,ports,"pilot_no_charge");
+  // Codex outside review BA10 P2: both flags on but no database pilot marker: refused, nothing read or published.
+  for(const pool of [undefined,marker(false)])await expect(executeFinalCheckTask(context,task,ports,"pilot_no_charge",pool)).rejects.toThrow("FINAL_CHECK_FORBIDDEN");
+  expect(ports.read).not.toHaveBeenCalled();expect(ports.publish).not.toHaveBeenCalled();
+  await executeFinalCheckTask(context,task,ports,"pilot_no_charge",marker(true));
   expect(ports.publish).toHaveBeenCalledTimes(1);
   for(const environment of ["production_billing","disabled"]) await expect(executeFinalCheckTask(context,task,ports,environment)).rejects.toThrow("FINAL_CHECK_FORBIDDEN");
  }finally{vi.unstubAllEnvs();}
