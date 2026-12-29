@@ -84,6 +84,7 @@ export async function phoneCapture(page, origin, jobId, shot) {
     await shot(page, "cw29-queued-360.png");
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(page.getByRole("main")).toContainText("No signal.");
+    await expect(page.getByRole("main")).not.toContainText(/will send/i);
     await expect(page.getByRole("main")).not.toContainText(words);
   } finally { await browser.setOffline(false); }
 

@@ -5,11 +5,11 @@ import { BRAND_NAME } from "../brand";
 type Prompt = Event & { prompt(): Promise<unknown> };
 const Install = createContext<(() => Promise<boolean>) | null>(null);
 
-export function PhoneInstall({ children }: { children: ReactNode }) {
+export function PhoneInstall({ capture, children }: { capture: boolean; children: ReactNode }) {
   const [prompt, setPrompt] = useState<Prompt | null>(null);
   const [installed, setInstalled] = useState(false);
   useEffect(() => {
-    if ("serviceWorker" in navigator) void navigator.serviceWorker.register("/cw-worker.js").catch(() => undefined);
+    if (capture && "serviceWorker" in navigator) void navigator.serviceWorker.register("/cw-worker.js").catch(() => undefined);
     const offer = (event: Event) => { event.preventDefault(); setPrompt(event as Prompt); };
     const done = () => setInstalled(true);
     window.addEventListener("beforeinstallprompt", offer);
@@ -20,7 +20,7 @@ export function PhoneInstall({ children }: { children: ReactNode }) {
       window.removeEventListener("beforeinstallprompt", offer);
       window.removeEventListener("appinstalled", done);
     };
-  }, []);
+  }, [capture]);
   async function install() {
     if (!prompt) return false;
     setPrompt(null);

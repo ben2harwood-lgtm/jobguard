@@ -7,10 +7,13 @@ import { PhoneInstall } from "../ui/phone-install";
 import { PhoneCaptureRoute } from "../ui/phone-capture";
 import { phoneCaptureOpen } from "../lib/phone-capture-open";
 
-export const metadata = process.env.JOBGUARD_LOCAL_V2 === "1" ? {
-  manifest: "/complete-works.webmanifest", icons: { apple: "/cw-192.png" },
-  appleWebApp: { capable: true, title: "Complete Works" },
-} : {};
+export function generateMetadata() {
+  if (process.env.JOBGUARD_LOCAL_V2 !== "1") return {};
+  return {
+    manifest: "/complete-works.webmanifest", icons: { apple: "/cw-192.png" },
+    appleWebApp: { capable: true, title: "Complete Works" },
+  };
+}
 
 // Screens rebuilt from the approved clickable design. The stylesheet is scoped under
 // .jgd, so it only styles pages in this route group.
@@ -22,5 +25,12 @@ export const metadata = process.env.JOBGUARD_LOCAL_V2 === "1" ? {
 // loaded" showed on healthy jobs.
 export const dynamic = "force-dynamic";
 export default function DesignedLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <div className="jgd">{process.env.JOBGUARD_LOCAL_V2 === "1" ? <V2CloseOutRoute><PhoneInstall>{phoneCaptureOpen(process.env) ? <PhoneCaptureRoute>{children}</PhoneCaptureRoute> : children}</PhoneInstall></V2CloseOutRoute> : children}</div>;
+  const capture = phoneCaptureOpen(process.env);
+  return <div className="jgd">{process.env.JOBGUARD_LOCAL_V2 === "1" ? (
+    <V2CloseOutRoute>
+      <PhoneInstall capture={capture}>
+        {capture ? <PhoneCaptureRoute>{children}</PhoneCaptureRoute> : children}
+      </PhoneInstall>
+    </V2CloseOutRoute>
+  ) : children}</div>;
 }

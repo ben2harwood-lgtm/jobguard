@@ -1,7 +1,7 @@
 "use client";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { z } from "zod";
-import { failed, phoneStore, shrinkPhoto, type HeldCapture, type PhoneStore } from "./phone-store";
+import { failed, heldMessage, phoneStore, shrinkPhoto, type HeldCapture, type PhoneStore } from "./phone-store";
 
 const Phone = createContext<PhoneStore | null>(null);
 export const usePhone = () => useContext(Phone);
@@ -75,7 +75,7 @@ export function PhoneProvider({ session, tenant, children }: { session: string; 
     };
   }, [session, tenant]);
   return <Phone.Provider value={store}>
-    {message && <p className="note" role="status" data-testid="phone-status"
+    {message && (message !== heldMessage || held.length > 0) && <p className="note" role="status" data-testid="phone-status"
       style={{ position: "sticky", top: 0, zIndex: 5, background: "#f2f7fa", padding: 12 }}>{message}
       {message.startsWith("Still") && <button className="btn" style={{ minHeight: 48 }} onClick={store?.send}>Try again</button>}
     </p>}

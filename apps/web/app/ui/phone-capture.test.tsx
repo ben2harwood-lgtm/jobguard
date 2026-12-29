@@ -23,7 +23,8 @@ const hooks = vi.hoisted(() => ({
   },
 }));
 vi.mock("react", async original => ({ ...await original<typeof React>(), ...hooks }));
-import { usePhoneDraft } from "./phone-capture";
+import * as phone from "./phone-store";
+import { PhoneProvider, usePhoneDraft } from "./phone-capture";
 import type { PhoneStore } from "./phone-store";
 
 beforeEach(() => { hooks.cursor = 0; hooks.cells = []; hooks.effects = []; });
@@ -58,6 +59,29 @@ it("still holds the form while the draft is being read, then opens it", async ()
   finish(null); await flush();
   const opened = run(store, null);
   expect(opened.loading).toBe(false); expect(opened.name).toBe("note");
+});
+
+it("keeps the refusal notice until the last refused capture disappears", async () => {
+  vi.stubGlobal("React", React);
+  vi.stubGlobal("window", { addEventListener: vi.fn(), setInterval: vi.fn() });
+  const items = ["first", "last"].map(name => ({ name, kind: "note", code: "NOT_FOUND" }));
+  let refresh = () => {};
+  vi.spyOn(phone, "phoneStore").mockImplementation((_session, _tenant, report, changed) => {
+    refresh = changed!;
+    return { send: () => report(phone.heldMessage), refused: async () => [...items] } as unknown as PhoneStore;
+  });
+  function render() {
+    hooks.cursor = 0;
+    return renderToStaticMarkup(<PhoneProvider session="page" tenant="firm">Job</PhoneProvider>);
+  }
+  render();
+  for (const effect of hooks.effects.splice(0)) effect();
+  await flush();
+  expect(render()).toContain("It is listed below.");
+  items.pop(); refresh(); await flush();
+  expect(render()).toContain("It is listed below.");
+  items.pop(); refresh(); await flush();
+  expect(render()).not.toContain("It is listed below.");
 });
 
 // Outside review (Neon, 35ed304b): the V2 pilot's routes refuse phone captures, so only a page whose server takes them

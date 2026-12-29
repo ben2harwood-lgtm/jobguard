@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-phone-worker-pilot": {
+      "branches": [
+        "codex/sandbox/cdx-l11-phone-worker-pilot"
+      ],
+      "receipt": "/tmp/night-cdx-l11-phone-worker-pilot-build-20261229T190437Z-msg.txt",
+      "note": "T1 CW-29 phone worker pilot follow-ups stacked on #1628.",
+      "test": "Phone install, capture, store, variations route and quote-to-paid browser journey",
+      "allow": [
+        "apps/web/app/(designed)/layout.tsx",
+        "apps/web/app/api/jobs/[id]/variations/route.test.ts",
+        "apps/web/app/ui/phone-capture.test.tsx",
+        "apps/web/app/ui/phone-capture.tsx",
+        "apps/web/app/ui/phone-install.test.tsx",
+        "apps/web/app/ui/phone-install.tsx",
+        "apps/web/public/cw-worker.js",
+        "tools/v2/test/phone-capture.mjs"
+      ]
+    }
+  }
+}
