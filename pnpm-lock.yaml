@@ -13,7 +13,7 @@ overrides:
   lodash@>=4.0.0 <4.18.0: 4.18.1
   glob@<14.0.6: 14.0.6
   cross-spawn@>=7.0.0 <7.1.1: 7.1.1
-  node-forge@<1.4.4: 1.4.4
+  node-forge@<1.4.5: 1.4.5
   terser@>=5.0.0 <5.51.3: 5.51.3
   minimatch@<11.0.10: 11.0.10
   ws@>=8.0.0 <8.23.0: 8.23.0
@@ -4704,8 +4704,8 @@ packages:
       encoding:
         optional: true
 
-  node-forge@1.4.4:
-    resolution: {integrity: sha512-T6VRRpF3+czIGcXW/LOeoD7Ej28d8CF1UMEAbJyJRUtYMvyXAgxUPW2kbUibumvV9LiUQAznJOFyeYclzSJMMg==}
+  node-forge@1.4.5:
+    resolution: {integrity: sha512-z5BfO63F15VDXH2JaidFCClCyILPNIKoy1IewBTLXecAmQGNsSGbepQR+jOpam3QXvs94vj1VP6j6i4QtOojmA==}
     engines: {node: '>= 6.13.0'}
 
   node-int64@0.4.0:
@@ -7559,7 +7559,7 @@ snapshots:
       glob: 14.0.6
       lan-network: 0.2.1
       minimatch: 11.0.10
-      node-forge: 1.4.4
+      node-forge: 1.4.5
       npm-package-arg: 11.0.3
       ora: 3.4.0
       picomatch: 4.0.4
@@ -7634,7 +7634,7 @@ snapshots:
       glob: 14.0.6
       lan-network: 0.2.1
       minimatch: 11.0.10
-      node-forge: 1.4.4
+      node-forge: 1.4.5
       npm-package-arg: 11.0.3
       ora: 3.4.0
       picomatch: 4.0.4
@@ -7671,7 +7671,7 @@ snapshots:
 
   '@expo/code-signing-certificates@0.0.6':
     dependencies:
-      node-forge: 1.4.4
+      node-forge: 1.4.5
 
   '@expo/config-plugins@54.0.6':
     dependencies:
@@ -11382,7 +11382,7 @@ snapshots:
     dependencies:
       whatwg-url: 5.0.0
 
-  node-forge@1.4.4: {}
+  node-forge@1.4.5: {}
 
   node-int64@0.4.0: {}
 
