@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-replay-evidence": {
+      "branches": ["codex/sandbox/cdx-q12b-replay-evidence"],
+      "allow": [
+        "packages/db/test/command-replay-contract.integration.test.ts",
+        "packages/db/test/replay-seed-titles.ts",
+        "packages/db/test/replay-seed-titles.test.ts"
+      ]
+    }
+  }
+}

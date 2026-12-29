@@ -5,7 +5,7 @@ import { ExtraApprovalRepository } from "../src/extra-approval-chain-repository.
 import { cluster as clientCluster, chainWorld, submitted, approveInput, emailOf, newToken } from "./extra-approval-chain-fixtures.js";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { jobMutationRegistry, watchdogCommandGuards, watchdogRoutineGuards } from "@jobguard/core";
-import ts from "typescript";
+import { replaySeedTitles } from "./replay-seed-titles.js";
 import { readFileSync } from "node:fs";
 import { lp5RegistryRows } from "./lp5-command-catalog.js";
 import { RateSuggestionRepository } from "../src/rate-suggestion-repository.js";
@@ -94,14 +94,8 @@ describe("every watchdog_live_only command is covered by this contract", () => {
     expect(caseKeys.slice().sort()).toEqual([...watchdogCommandGuards, ...watchdogRoutineGuards].map(entry => `${entry.file}#${entry.method}`).sort());
   });
   it("covers every watchdog_live_only registry key (web routes, dynamic actions, commands and Nest routes), and no stale key", () => {
-    const seedSource = ts.createSourceFile("seed.integration.test.mjs",
-      readFileSync(new URL("../../../tools/v2/seed.integration.test.mjs", import.meta.url), "utf8"), ts.ScriptTarget.Latest);
-    const seedTitles = new Set<string>();
-    for (const statement of seedSource.statements) {
-      if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) continue;
-      const { expression, arguments: [title] } = statement.expression;
-      if (ts.isIdentifier(expression) && expression.text === "test" && title && ts.isStringLiteral(title)) seedTitles.add(title.text);
-    }
+    const seedTitles = replaySeedTitles(
+      readFileSync(new URL("../../../tools/v2/seed.integration.test.mjs", import.meta.url), "utf8"));
     for (const title of Object.values(v2ReplayTests)) expect(seedTitles).toContain(title);
     const v2SiteFacts = { registry: Object.keys(v2ReplayTests) };
 
