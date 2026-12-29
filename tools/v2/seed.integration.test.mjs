@@ -12,7 +12,7 @@ import { CrewBriefRepository, DEMO_TENANT_ID, MaterialsEnquiryRepository, Measur
 import { FactReplyRepository, openFactAnswerFor, openFactCommandV1 } from "../../packages/db/dist/index.js";
 import { readV2WalkPhoto, saveV2WalkPhoto, WALK_PHOTO_LIMITS, WALK_PHOTO_PILOT_LIMITS, walkPhotoLimits } from "../../packages/db/dist/index.js";
 // V2-G3
-import { HandoverReleaseRepository, PracticeInvoiceRepository, authorizePracticeJob } from "../../packages/db/dist/index.js";
+import { HandoverReleaseRepository, authorizePracticeJob } from "../../packages/db/dist/index.js";
 // V2-C3C
 import { CrewAvailabilityRepository, CrewContactRepository } from "../../packages/db/dist/index.js";
 // V2-DF-11
