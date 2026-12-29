@@ -3,18 +3,35 @@ import { ignoreLoggingIncomingRequests } from "next/dist/server/dev/log-requests
 import { expect, it } from "vitest";
 import config from "../next.config.mjs";
 
-const tokenRoutes = ["handover/[token]", "reply/[token]"];
+const bearerSamples = new Map([["[token]", "sample-link"], ["[file]", "sample-link.ics"]]);
+const ordinarySegments = new Set([
+  "[action]", "[operation]", // Operation selectors, not credentials.
+  "[artifactId]", "[batchId]", "[caseId]", "[clientId]", "[connectionId]", "[decisionId]",
+  "[extraId]", "[followUpId]", "[id]", "[invoiceId]", "[jobId]", "[messageId]", "[packId]",
+  "[photoId]", "[promptId]", "[requestId]", "[runId]", "[snagId]", "[sourceId]",
+  "[statementId]", "[visitId]", "[workOrderId]", "[workerId]",
+]);
+const bearerRoutes = ["api/v2/calendar/[file]", "handover/[token]", "reply/[token]"];
 
-it("lists every token page and API handler, including nested routes", () => {
-  const routes = readdirSync(new URL("../app/", import.meta.url), { recursive: true })
-    .filter(file => file.includes("[token]/") && /\/(page|route)\.[jt]sx?$/u.test(file))
-    .map(file => file.slice(0, file.lastIndexOf("/")));
-  expect(routes.sort()).toEqual(tokenRoutes);
+it("classifies every dynamic segment and lists every bearer page and API handler", () => {
+  const routes = [];
+  for (const file of readdirSync(new URL("../app/", import.meta.url), { recursive: true })) {
+    if (!/\/(page|route)\.[jt]sx?$/u.test(file)) continue;
+    const route = file.slice(0, file.lastIndexOf("/"));
+    const segments = route.split("/").filter(segment => segment.includes("["));
+    for (const segment of segments) {
+      expect(bearerSamples.has(segment) || ordinarySegments.has(segment),
+        `Classify ${segment} in ${file} as a bearer credential or ordinary parameter`).toBe(true);
+    }
+    if (segments.some(segment => bearerSamples.has(segment))) routes.push(route);
+  }
+  expect(routes.sort()).toEqual(bearerRoutes);
 });
 
 const ignored = url => ignoreLoggingIncomingRequests({ url }, config.logging);
-const paths = tokenRoutes.map(route => "/" + route.replace("[token]", "sample-link"));
-paths.push("/api/v2/calendar/sample-link.ics");
+const paths = bearerRoutes.map(route =>
+  "/" + route.split("/").map(segment => bearerSamples.get(segment) ?? segment).join("/"),
+);
 
 it.each(paths)("keeps %s out of Next request logs", path => {
   expect(ignored(path)).toBe(true);
