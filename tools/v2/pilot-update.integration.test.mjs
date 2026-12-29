@@ -991,6 +991,32 @@ execFileSync("pg_dump", args, { stdio: ["ignore", "inherit", "inherit"] });`);
       await control.query("DROP DATABASE IF EXISTS jobguard_v2_recovering");
     });
 
+    await t.test("BA29 (Claude round 9, A): a recovery resumed after its write watch was read that fails a check stays in place, held, and finishes once the cause is gone", async () => {
+      const bad = migration("2998_ph3_noted.sql", "BEGIN;\nCREATE TABLE app.ph3_noted (id int);\nSELECT 1 / 0;\nCOMMIT;\n");
+      await assert.rejects(update([...applied, bad]), /division by zero.*marked failed/su);
+      // Stopped after the watch's result was noted and the slot dropped, before "recovered".
+      await assert.rejects(recover({ onNoted: () => { throw new Error("stopped after the watch was noted"); } }), /stopped after the watch was noted/u);
+      assert.equal(await watchSlots(), 0, "the write watch is gone");
+      const held = async () => (await client.query(`SELECT ${UPDATE_BLOCKED} AS blocked`)).rows[0].blocked;
+      assert.match(await held(), /is recovering since/u);
+      // A check that fails on the resume no longer swaps the failed database back (its watch can't be read again).
+      await control.query("GRANT pg_read_all_data TO jobguard_runtime");
+      try {
+        await assert.rejects(recover(), /roles or memberships changed.*it stays in place, held.*write watch has already been read and dropped/su);
+      } finally { await control.query("REVOKE pg_read_all_data FROM jobguard_runtime"); }
+      assert.match(await held(), /is recovering since/u, "the restored database keeps the live name, held");
+      assert.equal(await exists("app.ph3_noted"), false);
+      assert.equal(await runtimeConnects(), false, "still frozen");
+      // Once the cause is gone, the next run finishes it.
+      const done = await recover();
+      assert.equal(done.resumed, true);
+      assert.equal(await lastState(), "recovered");
+      assert.equal(await runtimeHold(), null);
+      assert.deepEqual(await firmRows(client), before);
+      await control.query(`DROP DATABASE ${done.failed}`);
+      await control.query("DROP DATABASE IF EXISTS jobguard_v2_recovering");
+    });
+
     await t.test("Q1: a role, membership or per-role setting change is refused even when reviewed (a restore can't undo it)", async () => {
       const cluster = migration("2997_ph3_cluster.sql", `BEGIN;
 ALTER ROLE jobguard_v2_shadow CONNECTION LIMIT 5;

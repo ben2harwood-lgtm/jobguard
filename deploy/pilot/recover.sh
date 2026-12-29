@@ -37,7 +37,7 @@ updater="jobguard-pilot-recover-$(date -u +%Y%m%dT%H%M%SZ)"
 trap 'end_updater "$updater" || true' EXIT
 rm -f backups/.recover-outcome
 tdc 120m --profile bootstrap run --rm --name "$updater" --user "$(id -u):$(id -g)" bootstrap node tools/v2/pilot-recover.mjs "$sysid" --backup-dir /backups "$@"
-end_updater "$updater" || { echo "not starting the apps: the recovery's container or database sessions could not be confirmed gone (see above)" >&2; exit 1; }
+end_updater "$updater" || { echo "not starting the apps: the recovery's container or database sessions could not be confirmed gone (see above); the database may already be restored: then start the apps only on the image from before the update (docker image tag jobguard-pilot:previous jobguard-pilot:current, then up -d), never on jobguard-pilot:current as it is (runbook section 5)" >&2; exit 1; }
 trap - EXIT
 # Review BA29: what happens next depends on what the recovery did, which it writes to backups/.recover-outcome.
 outcome=$(cat backups/.recover-outcome 2>/dev/null || true)
@@ -50,15 +50,16 @@ case "$outcome" in
     echo "nothing was restored (only the write freeze a stopped run left was lifted): the apps stay stopped and no image was changed; run deploy/pilot/update.sh again to finish the update and start them"
     exit 0 ;;
   restored) ;;
-  *) echo "not starting the apps: the recovery did not say what it did (backups/.recover-outcome is missing or unexpected: '${outcome}')" >&2; exit 1 ;;
+  *) echo "not starting the apps: the recovery did not say what it did (backups/.recover-outcome is missing or unexpected: '${outcome}'); the database may already be restored: then start the apps only on the image from before the update (docker image tag jobguard-pilot:previous jobguard-pilot:current, then up -d), never on jobguard-pilot:current as it is (runbook section 5)" >&2; exit 1 ;;
 esac
 # The database is as it was before the update, so the apps go back to the image they ran then, and only that one:
 # with no jobguard-pilot:previous (or no answer from docker) they stay stopped, never on the failed release.
 # Every docker call is time-limited with a hard kill after it (review Q9 A13.8): a stalled daemon can't hold this.
 if ! timeout -k 5 60 docker image inspect jobguard-pilot:previous >/dev/null 2>&1; then
-  echo "not starting the apps: the database was restored, but the image from before the update (jobguard-pilot:previous) is missing or docker did not answer; jobguard-pilot:current may be the failed release (runbook section 5)" >&2
+  echo "not starting the apps: the database was restored, but the image from before the update (jobguard-pilot:previous) is missing or docker did not answer; jobguard-pilot:current may be the failed release: put the image from before the update back as jobguard-pilot:previous, then docker image tag jobguard-pilot:previous jobguard-pilot:current and up -d (runbook section 5)" >&2
   exit 1
 fi
-timeout -k 5 60 docker image tag jobguard-pilot:previous jobguard-pilot:current
-tdc 10m up -d
+timeout -k 5 60 docker image tag jobguard-pilot:previous jobguard-pilot:current ||
+  { echo "not starting the apps: tagging jobguard-pilot:previous as current failed; the database may already be restored: then start the apps only on the image from before the update (docker image tag jobguard-pilot:previous jobguard-pilot:current, then up -d), never on jobguard-pilot:current as it is (runbook section 5)" >&2; exit 1; }
+tdc 10m up -d || { echo "starting the apps failed after the restore; jobguard-pilot:current is now the image from before the update: run up -d again (runbook section 5)" >&2; exit 1; }
 echo "pilot recovered; the database as the failed update left it is kept (see the line above), delete it by hand once looked into"

@@ -93,7 +93,7 @@ async function swapBack(control, failed, text) {
  * must find nothing, and no structural or pending finding the database didn't have when the update recorded it.
  * Until all of that passes, its "recovering" row holds the apps and the write freeze holds every app login.
  */
-async function finish(control, openDatabase, { record, want, failed, update, backupDir, acceptLaterWrites, laterWritesLimit }) {
+async function finish(control, openDatabase, { record, want, failed, update, backupDir, acceptLaterWrites, laterWritesLimit, onNoted }) {
   if (!want.watched) await checkLaterWrites(control, openDatabase, { failed, update, backupDir, acceptLaterWrites, from: want.watch?.from, limit: laterWritesLimit });
   let problems;
   try {
@@ -109,6 +109,11 @@ async function finish(control, openDatabase, { record, want, failed, update, bac
       else problems = separationLost(await firmSeparationProblems(placed), want.separation ?? {});
     } finally { await placed.end(); }
   } catch (error) { problems = [`the check could not run: ${error.message}`]; }
+  // Review BA29 (Claude round 9, A): once the write watch's result is noted and the slot dropped, the failed database
+  // can't be checked again (its watch is gone), so swapping it back would leave a pilot no later run can recover.
+  // The restored database keeps the live name, held by its "recovering" row and closed to app logins, until the cause
+  // is put right and recover.sh is run again.
+  if (problems.length && want.watched) refuse(`the restored database fails its checks under the live name: ${shown(problems)}; it stays in place, held (its "recovering" row keeps the apps stopped and the write freeze keeps app logins out), because its write watch has already been read and dropped: put the cause right, then run deploy/pilot/recover.sh again`);
   if (problems.length) await swapBack(control, failed, `the restored database fails its checks under the live name: ${shown(problems)}`);
   const { rows: grants } = await control.query(`SELECT DISTINCT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE quote_ident(x.grantee::regrole::text) END AS grantee
     FROM pg_database d, aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) x WHERE d.datname = $1 AND x.grantee <> d.datdba`, [failed]);
@@ -121,6 +126,7 @@ async function finish(control, openDatabase, { record, want, failed, update, bac
       WHERE id = (SELECT max(id) FROM ${UPDATE_STATE}) AND state = 'recovering'`);
   } finally { await noted.end(); }
   await dropWriteWatch(control);
+  await onNoted?.(); // tests only: a recovery stopped after the watch was noted and dropped
   // Review Q11: the freeze is lifted first, while the "recovering" row still holds the start gate, then "recovered" is
   // written. A stop between the two leaves "recovering" (the next run finishes it); a stop after leaves both done.
   await openWrites(control, database);
@@ -175,7 +181,7 @@ async function checkLaterWrites(control, openDatabase, { failed, update, backupD
  *   address (any database); onSwapped is for tests only (main never passes it)
  * @returns {Promise<{ update: number, failed: string, file: string, resumed: boolean }>}
  */
-export async function recoverPilot(control, { backupDir, databaseUrl, openDatabase, tools, toolLimits = TOOL_LIMITS, when = new Date(), onSwapped, acceptLaterWrites, laterWritesLimit } = {}, env = process.env) {
+export async function recoverPilot(control, { backupDir, databaseUrl, openDatabase, tools, toolLimits = TOOL_LIMITS, when = new Date(), onSwapped, onNoted, acceptLaterWrites, laterWritesLimit } = {}, env = process.env) {
   if (env.JOBGUARD_ENV !== PILOT_ENV) refuse(`it requires JOBGUARD_ENV=${PILOT_ENV}`);
   if (!backupDir) refuse("no backup folder (deploy/pilot/recover.sh passes --backup-dir)");
   if ((await control.query("SELECT current_database() AS name")).rows[0].name === database) refuse(`connect it to the maintenance database, not ${database}`);
@@ -194,7 +200,7 @@ export async function recoverPilot(control, { backupDir, databaseUrl, openDataba
   if (record?.state === "recovering") {
     const resume = record.recovery?.resume;
     if (!resume?.failed || !resume.update) refuse(`the "recovering" row ${record.id} doesn't say what it recovered from`);
-    await finish(control, openDatabase, { record, want: record.recovery, failed: resume.failed, update: resume.update, backupDir, acceptLaterWrites, laterWritesLimit });
+    await finish(control, openDatabase, { record, want: record.recovery, failed: resume.failed, update: resume.update, backupDir, acceptLaterWrites, laterWritesLimit, onNoted });
     return { update: Number(resume.update), failed: resume.failed, file: record.backup_file, resumed: true };
   }
   // Review Q11/Q12: a frozen database whose latest update finished (done or recovered), or with no update recorded at
@@ -210,7 +216,7 @@ export async function recoverPilot(control, { backupDir, databaseUrl, openDataba
     }
     if (!present) refuse("this database has no update state, so no update to recover from");
   }
-  if (!record || !["running", "failed"].includes(record.state)) refuse(`the latest update is ${record ? `"${record.state}"` : "missing"}: there is nothing to recover from (the apps' start gate is not held by an update)`);
+  if (!record || !["running", "failed"].includes(record.state)) refuse(`the latest update is ${record ? `"${record.state}"` : "missing"}: there is nothing to recover from (the apps' start gate is not held by an update)${record?.state === "recovered" ? "; if recover.sh stopped after the restore, the apps go back on the image from before the update: docker image tag jobguard-pilot:previous jobguard-pilot:current, then up -d (runbook section 5)" : ""}`);
   if (!record.backup_file || !record.recovery) refuse(`update ${record.id} recorded no pre-update dump to recover from`);
   if (!BACKUP_NAME.test(record.backup_file)) refuse(`update ${record.id} names an unexpected dump file`);
   let want = record.recovery;
@@ -290,7 +296,7 @@ export async function recoverPilot(control, { backupDir, databaseUrl, openDataba
 
   await onSwapped?.(); // tests only: a recovery stopped here, or the database changed under it
   // 6. Under the live name: the checks, then the start gate and the write freeze open.
-  await finish(control, openDatabase, { record, want, failed, update: record.id, backupDir, acceptLaterWrites, laterWritesLimit });
+  await finish(control, openDatabase, { record, want, failed, update: record.id, backupDir, acceptLaterWrites, laterWritesLimit, onNoted });
   return { update: Number(record.id), failed, file: record.backup_file, resumed: false };
 }
 

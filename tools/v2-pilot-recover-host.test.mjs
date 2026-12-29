@@ -18,7 +18,7 @@ case "$1" in
   image)
     case "$2" in
       inspect) [[ "\${SHIM_PREVIOUS:-yes}" == yes ]] && exit 0 || exit 1 ;;
-      tag) exit 0 ;;
+      tag) [[ "\${SHIM_TAG:-ok}" == ok ]] && exit 0 || exit 1 ;;
     esac ;;
   compose)
     all="$*"
@@ -33,7 +33,7 @@ esac
 exit 2
 `;
 
-function host({ outcome, previous = "yes", stale, status = 0 } = {}) {
+function host({ outcome, previous = "yes", stale, status = 0, tag = "ok" } = {}) {
   const root = mkdtempSync(join(tmpdir(), "recover-host-"));
   try {
     const dir = join(root, "pilot");
@@ -48,10 +48,10 @@ function host({ outcome, previous = "yes", stale, status = 0 } = {}) {
     const log = join(root, "docker.log");
     const run = spawnSync("bash", [join(dir, "recover.sh")], {
       encoding: "utf8",
-      env: { PATH: `${bin}:${process.env.PATH}`, SHIM_LOG: log, SHIM_OUTCOME: outcome ?? "", SHIM_PREVIOUS: previous, SHIM_RUN_STATUS: String(status), UPDATER_CLEANUP_LIMIT: "2" },
+      env: { PATH: `${bin}:${process.env.PATH}`, SHIM_LOG: log, SHIM_OUTCOME: outcome ?? "", SHIM_PREVIOUS: previous, SHIM_RUN_STATUS: String(status), SHIM_TAG: tag, UPDATER_CLEANUP_LIMIT: "2" },
     });
     const calls = existsSync(log) ? readFileSync(log, "utf8") : "";
-    return { code: run.status, out: run.stdout, err: run.stderr, tagged: /docker image tag jobguard-pilot:previous jobguard-pilot:current/u.test(calls),
+    return { code: run.status, out: run.stdout, err: run.stderr, tagged: tag === "ok" && /docker image tag jobguard-pilot:previous jobguard-pilot:current/u.test(calls),
       started: /docker compose .* up -d/u.test(calls), left: existsSync(join(dir, "backups", ".recover-outcome")) };
   } finally { rmSync(root, { recursive: true, force: true }); }
 }
@@ -86,9 +86,16 @@ test("BA29 recover.sh: no outcome, a stale one, or a refused recovery starts not
     const run = host(options);
     assert.equal(run.code, 1, name);
     assert.equal(run.tagged || run.started, false, `${name}: no image change, no start`);
-    assert.match(run.err, /recovery did not say what it did/u, name);
+    assert.match(run.err, /recovery did not say what it did.*docker image tag jobguard-pilot:previous jobguard-pilot:current, then up -d\), never on jobguard-pilot:current/su, name);
   }
   const refused = host({ outcome: "restored", status: 1 });
   assert.notEqual(refused.code, 0);
   assert.equal(refused.tagged || refused.started, false, "a refused recovery starts nothing");
+});
+
+test("BA29 recover.sh (Claude round 9, B): a failed retag after a restore starts nothing and says how to go back", () => {
+  const run = host({ outcome: "restored", tag: "fail" });
+  assert.equal(run.code, 1);
+  assert.equal(run.started, false, "never up -d on the failed release");
+  assert.match(run.err, /tagging jobguard-pilot:previous as current failed.*docker image tag jobguard-pilot:previous jobguard-pilot:current, then up -d/su);
 });
