@@ -37,7 +37,8 @@ describe("V2-G1 snag register wording", () => {
     expect(samePerson({ kind: "builder" }, { kind: "builder" })).toBe(true);
     expect(samePerson({ kind: "unknown" }, { kind: "unknown" })).toBe(false);
     expect(samePerson(null, jordan)).toBe(false);
-    // SN-01: only a crew member checking their own fix is refused; the builder may check the builder's fix.
+    // The database (SN-01) refuses only a crew member checking their own fix. The screen is stricter: the builder may
+    // check the builder's own fix only when the firm has no crew ({ alone: true }); by default it is refused.
     expect(checkerRefused(jordan, { ...jordan })).toBe(true);
     expect(checkerRefused(jordan, sam)).toBe(false);
     // G1 walk ruling (28 Dec): a firm with crew keeps the second-person rule for the builder too; only a firm
