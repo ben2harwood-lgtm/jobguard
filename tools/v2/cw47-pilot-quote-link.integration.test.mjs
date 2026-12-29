@@ -210,91 +210,121 @@ test("CW-47 2348 real PostgreSQL: one real adapter, pilot only; emailed links la
 
     // Outside review BA11 (2391): an old Send request replayed after the builder withdrew the link, past the one-minute
     // pace, must send nothing. 2348's own issuer is stubbed to hand back the link it would have made (its checks are
-    // covered above and in the seed); the command keying, the version check and the rollback under test are 2391's own.
+    // covered above and in the seed); the caller checks, command keying, version check and rollback are 2391's own.
+    // Who is asking is stubbed as in the withdraw test above (the bound request and the practice session lookup).
     await t.test("2391: one command issues at most one link; a sent version goes again only by naming its ended link", async () => {
       const t1 = "11111111-1111-4111-8111-111111111111";
       const id = n => `00000000-0000-4000-9000-${String(n).padStart(12, "0")}`;
-      const job = id(1), customer = id(2), member = id(3), digest = "a".repeat(64);
-      const rev1 = id(4), rev2 = id(5), doc1 = id(6), doc1b = id(7), doc2 = id(8);
+      const firmA = { digest: "a".repeat(64), member: id(1), job: id(11), job2: id(13) }, firmB = { digest: "b".repeat(64), member: id(2), job: id(12) };
+      const customer = id(3), rev1 = id(4), rev2 = id(5), revB = id(9), doc1 = id(6), doc1b = id(7), doc2 = id(8), docB = id(10), doc1c = id(14);
+      const docs = { [doc1]: [firmA.job, rev1, 1, "sam@example.com"], [doc1b]: [firmA.job, rev1, 2, "sam@example.com"],
+        [doc2]: [firmA.job, rev2, 3, "sam@example.com"], [docB]: [firmB.job, revB, 1, "kim@example.com"],
+        [doc1c]: [firmA.job, rev1, 4, "sam.new@example.com"] };
       let next = 100;
       await rolledBack(client, {}, async () => {
         await client.query("SET LOCAL session_replication_role = replica");
         await client.query("SET LOCAL app.tenant_id = '11111111-1111-4111-8111-111111111111'");
+        await client.query("CREATE OR REPLACE FUNCTION app.current_actor() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('probe.actor',true),'')::uuid $$");
+        await client.query("CREATE OR REPLACE FUNCTION app.current_tenant() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT '11111111-1111-4111-8111-111111111111'::uuid $$");
         await client.query("CREATE OR REPLACE FUNCTION app.lp11_policy_tenant() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT '11111111-1111-4111-8111-111111111111'::uuid $$");
+        await client.query(`CREATE OR REPLACE FUNCTION app.authenticate_practice_session(digest text, requested_tenant uuid DEFAULT '11111111-1111-4111-8111-111111111111'::uuid)
+          RETURNS TABLE(tenant_id uuid, membership_id uuid, identity_user_id uuid) LANGUAGE sql STABLE AS $$
+          SELECT requested_tenant, CASE digest WHEN '${firmA.digest}' THEN '${firmA.member}'::uuid WHEN '${firmB.digest}' THEN '${firmB.member}'::uuid END, NULL::uuid $$`);
         // 2348's issuer, stubbed: the outbox action of the link the test made for this call, or 2348's own refusal.
         await client.query(`CREATE OR REPLACE FUNCTION app.v2_pilot_issue_customer_link(t uuid, j uuid, c uuid, session_digest text, link_digest text, content text)
           RETURNS uuid LANGUAGE plpgsql AS $$ BEGIN
             IF current_setting('probe.raise',true) <> '' THEN RAISE EXCEPTION '%', current_setting('probe.raise') USING ERRCODE='P0001'; END IF;
             RETURN current_setting('probe.outbox')::uuid; END $$`);
-        for (const [doc, rev, version] of [[doc1, rev1, 1], [doc1b, rev1, 2], [doc2, rev2, 3]]) {
-          await client.query(`INSERT INTO app.quote_document_version(id,tenant_id,job_id,quote_revision_id,document_version,reference,content_hash,object_key,
-            object_version_id,pdf_byte_length,issuer,customer,snapshot) VALUES ($1,$2,$3,$4,$5,'Q-0001',repeat('c',64),'k','v',1,'{}','{}','{}')`, [doc, t1, job, rev, version]);
+        for (const [job, digest] of [[firmA.job, firmA.digest], [firmA.job2, firmA.digest], [firmB.job, firmB.digest]]) {
+          await client.query("INSERT INTO app.job(id,tenant_id,title,practice_session_digest,practice_scenario) VALUES ($1,$2,'Probe job',$3,'home')", [job, t1, digest]);
         }
-        // The link 2348 would make for one call: its outbox action and grant (ended ones are withdrawn).
+        for (const [doc, [job, rev, version, email]] of Object.entries(docs)) {
+          await client.query(`INSERT INTO app.quote_document_version(id,tenant_id,job_id,quote_revision_id,document_version,reference,content_hash,object_key,
+            object_version_id,pdf_byte_length,issuer,customer,snapshot) VALUES ($1,$2,$3,$4,$5,'Q-0001',repeat('c',64),'k','v',1,'{}',$6,'{}')`,
+            [doc, t1, job, rev, version, JSON.stringify({ email })]);
+        }
+        // The link 2348 would make for one call: its outbox action and grant.
         const made = async doc => {
+          const [job, , version] = docs[doc];
           const grant = id(next++), outbox = id(next++);
           await client.query(`INSERT INTO app.action_outbox(id,tenant_id,authorization_id,adapter,provider_effect_key,action_type,content_hash,immutable_content,
             aggregate_revision,policy_version,authorization_expires_at,status) VALUES ($1,$2,$3,'brevo_customer_link',$4,'customer_portal.signin.send',repeat('c',64),'{}',1,
             'customer-link.pilot.v1',now()+interval '1 day','succeeded')`, [outbox, t1, id(next++), `probe-${outbox}`]);
-          const version = doc === doc1 ? 1 : doc === doc1b ? 2 : 3;
           await client.query(`INSERT INTO app.customer_portal_grant(tenant_id,id,company_id,job_id,customer_id,party_binding_id,customer_revision_id,token_digest,
             issuer_membership_id,outbox_id,issued_at,expires_at,quote_document_id,quote_document_version,quote_document_hash)
             VALUES ($1,$2,$3,$4,$5,$3,$3,$6,$7,$8,now(),now()+interval '30 days',$9,$10,repeat('c',64))`,
-            [t1, grant, id(next++), job, customer, grant.replaceAll("-", "").repeat(2), member, outbox, doc, version]);
+            [t1, grant, id(next++), job, customer, grant.replaceAll("-", "").repeat(2), firmA.member, outbox, doc, version]);
           await client.query("SELECT set_config('probe.outbox',$1,true)", [outbox]);
           return grant;
         };
         const withdrawn = grant => client.query("UPDATE app.customer_portal_grant SET revoked_at=clock_timestamp() WHERE id=$1", [grant]);
-        const grants = async () => Number((await client.query("SELECT count(*) AS n FROM app.customer_portal_grant WHERE job_id=$1", [job])).rows[0].n);
+        const grants = async job => Number((await client.query("SELECT count(*) AS n FROM app.customer_portal_grant WHERE job_id=$1", [job])).rows[0].n);
         const outboxRows = async () => Number((await client.query("SELECT count(*) AS n FROM app.action_outbox WHERE provider_effect_key LIKE 'probe-%'")).rows[0].n);
-        // One call as the issuer runs it: the made link and the 2391 checks commit or roll back together.
-        const issue = async (doc, command, replaces = null, raise = "") => {
+        // One call as the issuer runs it (the app's reference names the document): the made link and 2391's checks commit
+        // or roll back together.
+        const issue = async ({ firm = firmA, job = firm.job, doc, make = true, command, replaces = null, raise = "" }) => {
           await client.query("SAVEPOINT issue");
           try {
-            await client.query("SELECT set_config('probe.raise',$1,true)", [raise]);
-            const grant = doc ? await made(doc) : null;
-            await client.query("SELECT app.v2_pilot_issue_customer_link($1,$2,$3,$4,$5,$6,$7,$8)", [t1, job, customer, digest, "e".repeat(64), "x", command, replaces]);
+            await client.query("SELECT set_config('probe.actor',$1,true), set_config('probe.raise',$2,true)", [firm.member, raise]);
+            const grant = make ? await made(doc) : null;
+            await client.query("SELECT app.v2_pilot_issue_customer_link($1,$2,$3,$4,$5,$6,$7,$8)",
+              [t1, job, customer, firm.digest, "e".repeat(64), `customer-quote-signin-reference.v1:${t1}/${job}/${customer}/${doc}/${"n".repeat(43)}`, command, replaces]);
             await client.query("RELEASE SAVEPOINT issue");
             return grant;
           } catch (error) { await client.query("ROLLBACK TO SAVEPOINT issue"); return error.message; }
         };
         const first = id(900), replacement = id(901), other = id(902);
 
-        const sent = await issue(doc1, first);
+        // The caller is checked before any command is looked up: another firm's job, or no bound request, is refused first.
+        assert.match(await issue({ firm: firmB, job: firmA.job, doc: doc1, make: false, command: first, raise: "MUST_NOT_RUN" }), /CUSTOMER_REFUSED/u);
+        await client.query("SAVEPOINT nobody"); await client.query("SELECT set_config('probe.actor','',true)");
+        assert.match(await refused(client, "SELECT app.v2_pilot_issue_customer_link($1,$2,$3,$4,$5,$6,$7,NULL)", [t1, firmA.job, customer, firmA.digest, "e".repeat(64), "x", first]), /REQUEST_BINDING_REFUSED/u);
+        await client.query("ROLLBACK TO SAVEPOINT nobody");
+
+        const sent = await issue({ doc: doc1, command: first });
         assert.match(sent, /^00000000-/u, "the first send makes its link");
-        assert.equal(await grants(), 1);
+        assert.equal(await grants(firmA.job), 1);
         await withdrawn(sent);
         // The original request, replayed after the withdrawal and past the minute: refused before 2348 runs, nothing kept.
-        assert.match(await issue(null, first, null, "MUST_NOT_RUN"), /CUSTOMER_LINK_ALREADY_SENT/u);
-        // Even if 2348 had made a link, the same command keeps nothing.
-        assert.match(await issue(doc1, first), /CUSTOMER_LINK_ALREADY_SENT/u);
-        assert.equal(await grants(), 1, "no new grant");
+        assert.match(await issue({ doc: doc1, make: false, command: first, raise: "MUST_NOT_RUN" }), /CUSTOMER_LINK_ALREADY_SENT/u);
+        assert.equal(await grants(firmA.job), 1, "no new grant");
         assert.equal(await outboxRows(), 1, "no new email action");
+        // The same command id for another version, or another of this builder's jobs: a different request, refused.
+        assert.match(await issue({ doc: doc2, make: false, command: first, raise: "MUST_NOT_RUN" }), /COMMAND_CONFLICT/u);
+        assert.match(await issue({ job: firmA.job2, doc: doc1, make: false, command: first, raise: "MUST_NOT_RUN" }), /COMMAND_CONFLICT/u);
+        // Another firm using the same command id gets exactly what an unused id gets: its own link.
+        const theirs = await issue({ firm: firmB, doc: docB, command: first });
+        assert.match(theirs, /^00000000-/u, "another firm's command is invisible here");
         // A new tap for the same version (another copy of it too) that names nothing: refused, nothing kept.
-        assert.match(await issue(doc1, other), /CUSTOMER_LINK_ENDED/u);
-        assert.match(await issue(doc1b, other), /CUSTOMER_LINK_ENDED/u);
-        assert.equal(await grants(), 1);
+        assert.match(await issue({ doc: doc1, command: other }), /CUSTOMER_LINK_ENDED/u);
+        assert.match(await issue({ doc: doc1b, command: other }), /CUSTOMER_LINK_ENDED/u);
+        assert.equal(await grants(firmA.job), 1);
         // A replacement naming some other link: refused.
-        assert.match(await issue(doc1, other, id(999)), /QUOTE_CHANGED/u);
+        assert.match(await issue({ doc: doc1, command: other, replaces: id(999) }), /QUOTE_CHANGED/u);
         // The builder's "Send a new link", naming the ended link: one new link.
-        const again = await issue(doc1, replacement, sent);
+        const again = await issue({ doc: doc1, command: replacement, replaces: sent });
         assert.match(again, /^00000000-/u);
-        assert.equal(await grants(), 2);
+        assert.equal(await grants(firmA.job), 2);
         await withdrawn(again);
         // That replacement replayed later, and a second replacement of the same ended link: both send nothing.
-        assert.match(await issue(doc1, replacement, sent), /CUSTOMER_LINK_ALREADY_SENT/u);
-        assert.match(await issue(doc1, other, sent), /QUOTE_CHANGED/u);
-        assert.equal(await grants(), 2);
+        assert.match(await issue({ doc: doc1, make: false, command: replacement, replaces: sent, raise: "MUST_NOT_RUN" }), /CUSTOMER_LINK_ALREADY_SENT/u);
+        assert.match(await issue({ doc: doc1, command: other, replaces: sent }), /QUOTE_CHANGED/u);
+        assert.equal(await grants(firmA.job), 2);
         // A new quote version is a first send of its own; 2348's own refusals pass through untouched.
-        assert.match(await issue(doc2, other), /^00000000-/u);
-        assert.match(await issue(null, id(903), null, "CUSTOMER_LINK_RATE_LIMITED"), /CUSTOMER_LINK_RATE_LIMITED/u);
-        assert.equal(await grants(), 3);
-        assert.deepEqual((await client.query("SELECT command_id::text AS c, replaces_grant_id::text AS r FROM app.v2_pilot_link_command ORDER BY created_at")).rows,
-          [{ c: first, r: null }, { c: replacement, r: sent }, { c: other, r: null }]);
+        assert.match(await issue({ doc: doc2, command: other }), /^00000000-/u);
+        assert.match(await issue({ doc: doc2, make: false, command: id(903), raise: "CUSTOMER_LINK_RATE_LIMITED" }), /CUSTOMER_LINK_RATE_LIMITED/u);
+        assert.equal(await grants(firmA.job), 3);
+        assert.deepEqual((await client.query("SELECT command_id::text AS c, replaces_grant_id::text AS r, job_id::text AS j, recipient FROM app.v2_pilot_link_command ORDER BY created_at, grant_id")).rows,
+          [{ c: first, r: null, j: firmA.job, recipient: "sam@example.com" }, { c: first, r: null, j: firmB.job, recipient: "kim@example.com" },
+           { c: replacement, r: sent, j: firmA.job, recipient: "sam@example.com" }, { c: other, r: null, j: firmA.job, recipient: "sam@example.com" }]);
+        // Second pre-review P2: version 1 to a corrected address is a first send of its own (2348 ends the old link).
+        assert.match(await issue({ doc: doc1c, command: id(904) }), /^00000000-/u);
+        assert.equal(await grants(firmA.job), 4);
         // The record is insert-only (triggers on again: the probe skipped them only for the bare rows above).
         await client.query("SET LOCAL session_replication_role = origin");
         assert.match(await refused(client, "UPDATE app.v2_pilot_link_command SET replaces_grant_id=NULL"), /PILOT_LINK_COMMAND_IMMUTABLE/u);
-        assert.match(await refused(client, "SELECT app.v2_pilot_issue_customer_link($1,$2,$3,$4,$5,$6,NULL,NULL)", [t1, job, customer, digest, "e".repeat(64), "x"]), /CUSTOMER_REFUSED/u);
+        await client.query("SELECT set_config('probe.actor',$1,true)", [firmA.member]);
+        assert.match(await refused(client, "SELECT app.v2_pilot_issue_customer_link($1,$2,$3,$4,$5,$6,NULL,NULL)", [t1, firmA.job, customer, firmA.digest, "e".repeat(64), "x"]), /CUSTOMER_REFUSED/u);
       });
     });
   } finally {

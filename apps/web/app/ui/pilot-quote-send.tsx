@@ -6,7 +6,7 @@ import { usePilotMode } from "./pilot-mode";
 // exact email they will get, and sends only on the builder's own "Send now" tap. One tap, one email: a repeat tap,
 // retry or refresh finds the live link and sends nothing. No reminders, no automatic or bulk sends.
 type LastLink = { linkId: string; reference: string; documentVersion: number; sentAt: string; expiresAt: string; withdrawn: boolean;
-  delivery: "sending" | "sent" | "not_confirmed" | "cancelled"; quoteRevision?: number | null };
+  delivery: "sending" | "sent" | "not_confirmed" | "cancelled"; quoteRevision?: number | null; recipient?: string | null };
 type View = { available: boolean; blocked: "CUSTOMER_EMAIL_REQUIRED" | "FIRM_DETAILS_REQUIRED" | null;
   customer: { name: string; email: string | null } | null; firm: { name: string; replyTo: string | null };
   message: { senderName: string; subject: string; text: string } | null; lastLink: LastLink | null;
@@ -22,14 +22,16 @@ export function linkEnded(last: LastLink | null, now = Date.now()): boolean {
  * Outside review BA11: the ended link a send for this version must name. A version that was already sent goes again only
  * as "Send a new link" naming that ended link; an old request replayed later names nothing and sends nothing.
  */
-export function replacesFor(view: Pick<View, "quoteRevision" | "lastLink"> | null, now = Date.now()): string | null {
+export function replacesFor(view: Pick<View, "quoteRevision" | "lastLink" | "customer"> | null, now = Date.now()): string | null {
   const last = view?.lastLink ?? null;
-  return last && linkEnded(last, now) && view!.quoteRevision !== null && last.quoteRevision === view!.quoteRevision ? last.linkId : null;
+  // Same version to the same address only: a corrected address is a first send of its own.
+  return last && linkEnded(last, now) && view!.quoteRevision !== null && last.quoteRevision === view!.quoteRevision
+    && !!last.recipient && last.recipient === view!.customer?.email?.toLowerCase() ? last.linkId : null;
 }
 /** True when a fresh read no longer matches what the open confirmation shows: the panel then closes rather than mix the two. */
-export function confirmationStale(shown: Shown, view: Pick<View, "quoteRevision" | "quoteTotalPence" | "customer" | "lastLink"> | null): boolean {
+export function confirmationStale(shown: Shown, view: Pick<View, "quoteRevision" | "quoteTotalPence" | "customer" | "lastLink"> | null, now = Date.now()): boolean {
   return !view || view.quoteRevision !== shown.revision || view.customer?.email !== shown.recipient || view.quoteTotalPence !== shown.totalPence
-    || replacesFor(view) !== (shown.replacesLinkId ?? null);
+    || replacesFor(view, now) !== (shown.replacesLinkId ?? null);
 }
 /** The version line in the confirmation, from the pinned values only. */
 export function confirmationVersionLine(shown: Shown): string {
@@ -44,6 +46,7 @@ const failures: Record<string, string> = {
   FIRM_DETAILS_REQUIRED: "Add your firm's email first, so your customer can reply to you.",
   CUSTOMER_LINK_RATE_LIMITED: "You sent a link a moment ago. Wait a minute, then try again.",
   QUOTE_CHANGED: "The quote or customer changed. Check it, then send again.",
+  COMMAND_CONFLICT: "That send didn't match this quote any more. Nothing was sent. Check it, then send again.",
   CUSTOMER_LINK_ENDED: "This version was sent before and its link has ended. Nothing was sent. Tap Send a new link to email your customer a new one.",
   QUOTE_NOT_ISSUABLE: "This quote isn't ready to send yet. Check every line has a price.",
   JOB_PARTIES_REQUIRED: "Add the customer and site first.",
@@ -98,7 +101,7 @@ export function PilotQuoteSendPanel({ jobId, disabled = false }: { jobId: string
         setOpen(false); setShown(null); commandId.current = null;
         setStatus(failures.CUSTOMER_LINK_ENDED!);
       } else {
-        if (body.code === "QUOTE_CHANGED" || body.code === "QUOTE_VAT_REGISTRATION_NEEDED" || body.code === "QUOTE_VAT_MODE_CHANGED") { setOpen(false); setShown(null); commandId.current = null; }
+        if (body.code === "QUOTE_CHANGED" || body.code === "COMMAND_CONFLICT" || body.code === "QUOTE_VAT_REGISTRATION_NEEDED" || body.code === "QUOTE_VAT_MODE_CHANGED") { setOpen(false); setShown(null); commandId.current = null; }
         setStatus(failures[body.code ?? ""] ?? "The send couldn't be confirmed. Check below before trying again.");
       }
       await load();

@@ -72,6 +72,13 @@ describe("CW-47 pilot quote send, outside review BA11: an old request never send
       .toEqual({ status: 409, code: "QUOTE_CHANGED" });
     expect(mail.deliver).not.toHaveBeenCalled();
   });
+
+  it("outside review BE1: the same command id for a different send is refused, with nothing emailed", async () => {
+    h.issueError = new Error("COMMAND_CONFLICT");
+    const { app: send, mail } = app();
+    expect(pilotQuoteSendFailure(await send.send(job, command).catch(error => error))).toEqual({ status: 409, code: "COMMAND_CONFLICT" });
+    expect(mail.deliver).not.toHaveBeenCalled();
+  });
 });
 
 describe("CW-47 pilot quote send", () => {

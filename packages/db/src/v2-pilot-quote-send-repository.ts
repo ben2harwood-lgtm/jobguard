@@ -8,8 +8,9 @@ export type PilotQuoteLinkState = {
   /** The link's own id: a withdraw names it, so a late retry can't end a newer link. */
   linkId: string; documentId: string; reference: string; documentVersion: number; sentAt: string; expiresAt: string;
   withdrawn: boolean; delivery: "sending" | "sent" | "not_confirmed" | "cancelled";
-  /** The saved quote version this link was sent for: once it has ended, the panel offers a new link for that version only. */
-  quoteRevision: number | null;
+  /** The saved quote version and address this link was sent for: once it has ended, the panel offers a new link for that
+   * version and address only (a corrected address is a first send of its own). */
+  quoteRevision: number | null; recipient: string | null;
 };
 
 /** CW-47 (V2 pilot only): the reads and the one issuing call behind the builder's "Send quote" tap. */
@@ -47,12 +48,13 @@ export class V2PilotQuoteSendRepository {
       if (!row) return null;
       const delivery = row.status === "succeeded" ? "sent" : row.status === "cancelled" ? "cancelled"
         : row.status === "outcome_unknown" || row.status === "dead_letter" ? "not_confirmed" : "sending";
-      const revision = (await db.$client.query<{ revision: number }>(
-        `SELECT qr.revision FROM app.quote_document_version d JOIN app.quote_revision qr ON (qr.tenant_id,qr.id)=(d.tenant_id,d.quote_revision_id)
-          WHERE d.tenant_id=$1 AND d.job_id=$2 AND d.id=$3`, [context.tenantId, jobId, row.documentId])).rows[0]?.revision;
+      const sentFor = (await db.$client.query<{ revision: number; recipient: string | null }>(
+        `SELECT qr.revision, lower(d.customer->>'email') AS recipient FROM app.quote_document_version d
+           JOIN app.quote_revision qr ON (qr.tenant_id,qr.id)=(d.tenant_id,d.quote_revision_id)
+          WHERE d.tenant_id=$1 AND d.job_id=$2 AND d.id=$3`, [context.tenantId, jobId, row.documentId])).rows[0];
       return { linkId: row.linkId, documentId: row.documentId, reference: row.reference, documentVersion: row.documentVersion,
         sentAt: new Date(row.issuedAt).toISOString(), expiresAt: new Date(row.expiresAt).toISOString(), withdrawn: row.revoked, delivery,
-        quoteRevision: revision === undefined ? null : Number(revision) };
+        quoteRevision: sentFor ? Number(sentFor.revision) : null, recipient: sentFor?.recipient ?? null };
     });
   }
 
@@ -71,9 +73,10 @@ export class V2PilotQuoteSendRepository {
           input.replacesLinkId])).rows[0]!.id;
       return { outboxId };
     }).catch(error => {
-      // Two requests with one command racing past the first check: the second meets the unique command, so it sent nothing.
-      if ((error as { code?: string; constraint?: string })?.code === "23505"
-        && (error as { constraint?: string }).constraint === "v2_pilot_link_command_tenant_id_command_id_key") throw new Error("CUSTOMER_LINK_ALREADY_SENT");
+      // Two requests with one command racing past the first check: the second meets the unique command and sent nothing.
+      // (Identical requests wait on 2348's job lock and answer "already sent" there; this is only a mismatched reuse.)
+      if ((error as { code?: string })?.code === "23505"
+        && (error as { constraint?: string }).constraint === "v2_pilot_link_command_tenant_id_job_id_command_id_key") throw new Error("COMMAND_CONFLICT");
       throw error;
     });
   }

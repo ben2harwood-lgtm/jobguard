@@ -29,25 +29,28 @@ it("the panel draws the version line from the pinned values and closes on a stal
 
 // Outside review BA11: a version already sent goes again only as "Send a new link", naming the ended link; an old request names nothing.
 const link = (over: Record<string, unknown> = {}) => ({ linkId: "0b6f1d2e-3c4a-4b5c-8d6e-7f8091a2b3c4", reference: "Q-0007", documentVersion: 3,
-  sentAt: "2026-12-20T10:00:00Z", expiresAt: "2027-01-19T10:00:00Z", withdrawn: false, delivery: "sent" as const, quoteRevision: 3, ...over });
+  sentAt: "2026-12-20T10:00:00Z", expiresAt: "2027-01-19T10:00:00Z", withdrawn: false, delivery: "sent" as const, quoteRevision: 3, recipient: "sam@example.com", ...over });
 const now = Date.parse("2026-12-29T10:00:00Z");
+const sam = { name: "Sam", email: "sam@example.com" };
 
 it("offers a new link only for the same version once its link has ended", () => {
-  expect(replacesFor({ quoteRevision: 3, lastLink: link() }, now)).toBeNull();
-  expect(replacesFor({ quoteRevision: 3, lastLink: link({ withdrawn: true }) }, now)).toBe(link().linkId);
-  expect(replacesFor({ quoteRevision: 3, lastLink: link({ delivery: "cancelled" }) }, now)).toBe(link().linkId);
-  expect(replacesFor({ quoteRevision: 3, lastLink: link({ expiresAt: "2026-12-28T10:00:00Z" }) }, now)).toBe(link().linkId);
-  expect(replacesFor({ quoteRevision: 4, lastLink: link({ withdrawn: true }) }, now)).toBeNull();
-  expect(replacesFor({ quoteRevision: 3, lastLink: null }, now)).toBeNull();
+  expect(replacesFor({ quoteRevision: 3, customer: sam, lastLink: link() }, now)).toBeNull();
+  expect(replacesFor({ quoteRevision: 3, customer: sam, lastLink: link({ withdrawn: true }) }, now)).toBe(link().linkId);
+  expect(replacesFor({ quoteRevision: 3, customer: sam, lastLink: link({ delivery: "cancelled" }) }, now)).toBe(link().linkId);
+  expect(replacesFor({ quoteRevision: 3, customer: sam, lastLink: link({ expiresAt: "2026-12-28T10:00:00Z" }) }, now)).toBe(link().linkId);
+  expect(replacesFor({ quoteRevision: 4, customer: sam, lastLink: link({ withdrawn: true }) }, now)).toBeNull();
+  expect(replacesFor({ quoteRevision: 3, customer: sam, lastLink: null }, now)).toBeNull();
   expect(linkEnded(link(), now)).toBe(false);
+  // Second pre-review P2: a corrected address is a first send of its own, not "Send a new link".
+  expect(replacesFor({ quoteRevision: 3, customer: { name: "Sam", email: "sam.new@example.com" }, lastLink: link({ withdrawn: true }) }, now)).toBeNull();
 });
 
 it("closes the confirmation when the link it would replace changes", () => {
   const open: Shown = { ...shown, replacesLinkId: link().linkId };
-  expect(confirmationStale(open, view({ lastLink: link({ withdrawn: true }) }))).toBe(false);
-  expect(confirmationStale(open, view({ lastLink: link({ linkId: "1b6f1d2e-3c4a-4b5c-8d6e-7f8091a2b3c4", withdrawn: true }) }))).toBe(true);
-  expect(confirmationStale(open, view({ lastLink: link() }))).toBe(true);
-  expect(confirmationStale(shown, view({ lastLink: link({ withdrawn: true }) }))).toBe(true);
+  expect(confirmationStale(open, view({ lastLink: link({ withdrawn: true }) }), now)).toBe(false);
+  expect(confirmationStale(open, view({ lastLink: link({ linkId: "1b6f1d2e-3c4a-4b5c-8d6e-7f8091a2b3c4", withdrawn: true }) }), now)).toBe(true);
+  expect(confirmationStale(open, view({ lastLink: link() }), now)).toBe(true);
+  expect(confirmationStale(shown, view({ lastLink: link({ withdrawn: true }) }), now)).toBe(true);
 });
 
 it("sending again is one clear tap that says a new link will be emailed, and names the ended link", () => {

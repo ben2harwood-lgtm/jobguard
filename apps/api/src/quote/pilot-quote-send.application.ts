@@ -112,6 +112,8 @@ export class PilotQuoteSendApplication {
       // This version was sent before and its link has ended: only "Send a new link" (naming that link) sends it again.
       if (message === "CUSTOMER_LINK_ENDED") throw new PilotQuoteSendError("CUSTOMER_LINK_ENDED");
       if (message === "QUOTE_CHANGED") throw new Error("QUOTE_CHANGED");
+      // Outside review BE1: the same command id for a different job, version or recipient sends nothing and says so.
+      if (message === "COMMAND_CONFLICT") throw new Error("COMMAND_CONFLICT");
       if (message === "PILOT_SEND_UNAVAILABLE") throw new PilotQuoteSendError("PILOT_SEND_UNAVAILABLE");
       throw error;
     }
