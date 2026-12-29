@@ -10,7 +10,7 @@ export function stageDraftLines(stageLabel: string, draft: StageDraftView) {
     draft.extras.length ? `Includes extras: ${draft.extras.join(", ")}` : "Includes extras: none", STAGE_DRAFT_VAT_NOTE];
 }
 
-export const STAGE_DRAFT_UNCHECKED = "We couldn't check whether this draft has been issued, so it can't be withdrawn yet.";
+export const STAGE_DRAFT_UNCHECKED = "We couldn't check whether this draft has been issued, so it can't be withdrawn yet. Press Try again below, or reload the page to check again.";
 export function StageDraftCard({ stageLabel, draft, busy, onWithdraw, issued = false, checking = false, unchecked = false }: {
   stageLabel: string; draft: StageDraftView; busy: boolean; onWithdraw: () => void; issued?: boolean;
   /** Outside review: whether the draft is issued isn't known yet, so Withdraw waits (the server refuses it either way). */
