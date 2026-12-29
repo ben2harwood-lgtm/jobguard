@@ -267,7 +267,7 @@ export { PaymentScheduleError, paymentScheduleSetV1, paymentScheduleTaskDoneV1, 
 export { approvedExtrasTotal, approvedExtrasTotalSql } from "./v2-approved-extras.js";
 // Q06 V2-K9 RAMS draft (separate registration block).
 export { RamsRepository } from "./v2-rams-repository.js";
-export { ramsCommandV1, ramsDraftV1, ramsWarning, ramsReadyToSign, ramsPlanHash, RamsError, type RamsDraft } from "./v2-rams-draft.js";
+export { ramsCommandV1, ramsDraftV1, ramsWarning, ramsRecordMode, ramsReadyToSign, ramsPlanHash, RamsError, type RamsDraft } from "./v2-rams-draft.js";
 // V2-K8: builder-only hire records.
 export * from "./v2-hire.js";
 export * from "./v2-hire-repository.js";
@@ -323,8 +323,11 @@ export { assertV2CloseOutOnV2Database, v2CloseOutPool } from "./v2-close-out-aut
 export * from "./v2-diary-share-repository.js";
 // V2-DF-11: accounts CSV export for Xero or QuickBooks.
 export * from "./v2-accounts-export.js";
+// Q147 V2-DF-16: the firm's own defaults, pre-fill only.
+export * from "./v2-firm-default-repository.js";
 export { AiSpendLedger } from "./ai-spend-repository.js";
 // V2-F1: builder-recorded trade progress (observations only).
 export * from "./v2-task-progress-repository.js";
 // P4: one V2 feature gate (rehearsal + pilot marker).
 export * from "./v2-feature-gate.js";
+export { V2PilotQuoteSendRepository, type PilotSavedCustomer, type PilotQuoteLinkState } from "./v2-pilot-quote-send-repository.js";

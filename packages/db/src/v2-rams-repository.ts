@@ -1,17 +1,18 @@
+import { v2FeatureMode } from "@jobguard/core";
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { appendAuditBatch } from "./audit.js";
 import { PracticeAccessError } from "./practice-session.js";
 import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
 import { WorkPlanRepository, type WorkPlan } from "./v2-work-plan-repository.js";
-import { editRamsSections, RamsError, ramsCommandV1, ramsDraftV1, ramsHash, ramsPlanHash, ramsReadyToSign, ramsSections,
+import { editRamsSections, RamsError, ramsCommandV1, ramsDraftV1, ramsRecordMode, ramsHash, ramsPlanHash, ramsReadyToSign, ramsSections,
   ramsJobV1, type RamsDraft, type RamsJob } from "./v2-rams-draft.js";
 
 export class RamsRepository {
   constructor(private readonly pool: Pool) {}
 
   private requireMode() {
-    if (process.env.JOBGUARD_LOCAL_V2 !== "1" || process.env.JOBGUARD_ENV !== "synthetic_demo") {
+    if (process.env.JOBGUARD_LOCAL_V2 !== "1" || v2FeatureMode(process.env) === null) {
       throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
     }
   }
@@ -95,7 +96,7 @@ export class RamsRepository {
       }
       const recordedAt = source.recorded_at.toISOString();
       const snapshot: RamsDraft = {
-        version: "rams-draft.v1", environment: "synthetic_demo", jobId, revision: command.expectedVersion + 1,
+        version: "rams-draft.v1", environment: ramsRecordMode(), jobId, revision: command.expectedVersion + 1,
         documentVersion: (previous?.documentVersion ?? 0) + Number(command.action === "generate" || previous?.status === "signed"),
         quoteRevisionId: source.quote_revision_id, planVersion: source.plan_version,
         status: command.action === "sign" ? "signed" : "draft", sections,

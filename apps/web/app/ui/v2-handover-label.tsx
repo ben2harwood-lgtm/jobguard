@@ -9,6 +9,11 @@ export const handoverTitle = (nextVersion: number) => `Prepare handover · versi
 export const handoverVersionLine = (version: { version: number; recordedAt: string }) =>
   `Version ${version.version} · saved ${new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
     timeZone: "Europe/London" }).format(new Date(version.recordedAt))} · kept unchanged`;
+/** G1 walk (28 Dec): aftercare checks have no screen yet, so the handover page says so plainly. The aftercare row replaces this. */
+export function AftercareHolding() {
+  return <section aria-label="Aftercare checks" className="card"><h3 className="card-title">Aftercare checks</h3>
+    <div className="card-body"><p>Not switched on yet.</p></div></section>;
+}
 export const handoverRefreshFailed = "The version list could not refresh. Reload the page to see it; don't save again.";
 export const handoverSaved = (version: number) => `Version ${version} saved. It stays exactly as saved; a later change needs a new version.`;
 export function handoverRefusalText(refusal: HandoverRefusal) {
