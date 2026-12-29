@@ -19868,48 +19868,109 @@ const prcCommand = (owner, sessionId, job, body) => {
 const prcSent = async () => (await admin.query("SELECT count(*)::int AS outbox FROM app.action_outbox")).rows[0];
 
 // PILOT-SCHEDULE-CARD: the Money page's payment schedule opens in the pilot, so the builder can set a deposit, draft it
-// when it falls due and issue it from its card. Practice sessions are authorized outside pinvAsPilot (this database
-// carries no pilot marker); every schedule and issue call runs in pilot mode.
-test("PILOT-SCHEDULE-CARD done when: in pilot the builder sets a deposit on the payment schedule, drafts it when due and issues it as a plain deposit invoice that agrees to the penny; other environments are still refused", async () => {
+// when it falls due and issue it from its card. Codex BQ5: in the pilot the schedule's repository requires the pilot
+// database marker and a linked session the pilot admits, whatever context it is handed. This database is the
+// rehearsal's, so the proof marks it as the pilot for the length of this test only (and admits the builder's linked
+// sign-in), through a pool of its own so no pilot answer is remembered by the shared pools, and puts both back after.
+const pscOutbox = async () => (await admin.query("SELECT count(*)::int AS n FROM app.action_outbox")).rows[0].n;
+async function pscAsPilotDatabase(sessionId, work) {
+  const { rows: [before] } = await admin.query("SELECT mode FROM app.v2_deployment WHERE singleton");
+  // A pilot sign-in is a pilot_no_charge identity session: the builder's linked sign-in becomes one for this test.
+  const { rows: [{ parent }] } = await admin.query(`SELECT parent_session_id AS parent FROM control_plane.identity_practice_credential
+    WHERE token_digest = encode(sha256(convert_to($1, 'UTF8')), 'hex')`, [sessionId]);
+  const stamp = async environment => {
+    await admin.query("ALTER TABLE identity.session DISABLE TRIGGER USER");
+    try { await admin.query("UPDATE identity.session SET environment = $2 WHERE id = $1", [parent, environment]); }
+    finally { await admin.query("ALTER TABLE identity.session ENABLE TRIGGER USER"); }
+  };
+  const { rows: [allowed] } = await admin.query(`SELECT pg_get_functiondef(
+    'app.v2_pilot_linked_practice_allowed(uuid,uuid)'::regprocedure) AS def`);
+  const pool = new Pool({ connectionString: settings.DATABASE_URL, max: 2 });
+  const setMode = async mode => {
+    await admin.query("ALTER TABLE app.v2_deployment DISABLE TRIGGER USER");
+    try {
+      if (mode) await admin.query(`INSERT INTO app.v2_deployment (singleton, mode) VALUES (true, $1)
+        ON CONFLICT (singleton) DO UPDATE SET mode = EXCLUDED.mode`, [mode]);
+      else await admin.query("DELETE FROM app.v2_deployment");
+    } finally { await admin.query("ALTER TABLE app.v2_deployment ENABLE TRIGGER USER"); }
+  };
+  await setMode("pilot");
+  await stamp("pilot_no_charge");
+  try {
+    return await pinvAsPilot(() => work(pool, async () => admin.query(`CREATE OR REPLACE FUNCTION
+      app.v2_pilot_linked_practice_allowed(identity_tenant uuid, membership uuid) RETURNS boolean LANGUAGE sql STABLE
+      SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$ SELECT true $fn$`)));
+  } finally {
+    await admin.query(allowed.def);
+    await stamp("synthetic_demo");
+    await setMode(before?.mode);
+    await pool.end();
+  }
+}
+
+test("PILOT-SCHEDULE-CARD done when: in pilot, with the marker and an admitted linked sign-in, the builder sets a deposit, drafts it and issues it as a plain deposit invoice to the penny, sending nothing; any other context or database is refused", async () => {
   const { PaymentScheduleRepository } = await import("../../packages/db/dist/index.js");
   const fixture = await k5AcceptedJob();
   await fixture.app.quote.activate(fixture.draftJob, switchLive());
   await q133Register(fixture.app);
   const { draftJob, sessionId } = fixture;
+  const command = view => k5Command(view, [{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }]);
+  // BQ5-P1: a context authorized outside the pilot can't use the schedule in pilot mode on an unmarked database.
   const { context } = await authorizePracticeJob(runtime, sessionId, draftJob);
-  const schedules = new PaymentScheduleRepository(runtime);
-  const view = await pinvAsPilot(() => schedules.read(context, draftJob));
-  assert.equal(view.schedule, null, "no schedule yet");
-  await pinvAsPilot(() => schedules.set(context, draftJob, sessionId,
-    k5Command(view, [{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }])));
-  const set = await pinvAsPilot(() => schedules.read(context, draftJob));
-  assert.equal(set.schedule.stages.length, 3);
-  const [frozen] = await k5bFrozen(draftJob, 0);
-  assert.ok(frozen, "the deposit is due at acceptance");
-  const draft = await pinvAsPilot(async () => schedules.draftStage(context, draftJob, sessionId, await k5bDraft(draftJob, 0)));
-  assert.equal(k5Pence(draft.amount), BigInt(frozen.amount));
-  const [live] = await q149Live(draftJob);
-  assert.deepEqual([live.stageIndex, live.draftNo, live.amount], [0, 1, frozen.amount]);
-  await pinvWithAddress(sessionId, async () => {
-    const { invoice } = await pinvStage(sessionId, draftJob, q149Issue(live, pinvSite));
-    assert.equal(String(invoice.netPence), frozen.amount, "the deposit invoice is the frozen deposit, to the penny");
-    const { document, pdf } = await pinvRead(sessionId, draftJob, invoice.id);
-    assert.equal(document.kind, "deposit");
-    assert.equal(document.number, invoice.number);
-    assert.deepEqual([document.netPence, document.taxPence, document.totalPence].map(String),
-      [invoice.netPence, invoice.taxPence, invoice.totalPence].map(String));
-    assert.ok(pdf.includes("(For: Deposit) Tj"));
-    pinvPlain(pdf, [draftJob, invoice.id]);
-  });
-  const after = await pinvAsPilot(() => schedules.read(context, draftJob));
-  assert.equal(after.schedule.stages[0].drafts.length, 1, "the schedule still shows the issued deposit's draft");
-  // Only the rehearsal and the pilot: any other environment is refused before the database is read.
+  const repository = new PaymentScheduleRepository(runtime);
+  const rehearsalView = await repository.read(context, draftJob);
+  for (const call of [() => repository.read(context, draftJob), () => repository.set(context, draftJob, sessionId, command(rehearsalView)),
+    async () => repository.draftStage(context, draftJob, sessionId, await k5bDraft(draftJob, 0))]) {
+    await assert.rejects(pinvAsPilot(call), { code: "SYNTHETIC_MODE_REQUIRED" });
+  }
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_payment_schedule WHERE job_id = $1", [draftJob])).rows[0].n, 0);
+  // Any other environment is refused before the database is read.
   const saved = process.env.JOBGUARD_ENV;
   for (const env of ["production_billing", "pilot_live"]) {
     process.env.JOBGUARD_ENV = env;
-    try { await assert.rejects(schedules.read(context, draftJob), { code: "SYNTHETIC_MODE_REQUIRED" }); }
+    try { await assert.rejects(repository.read(context, draftJob), { code: "SYNTHETIC_MODE_REQUIRED" }); }
     finally { process.env.JOBGUARD_ENV = saved; }
   }
+  await pinvWithAddress(sessionId, async () => {
+    const sent = await pscOutbox();
+    await pscAsPilotDatabase(sessionId, async (pool, admitLinked) => {
+      const app = createWorkspaceApplication({ pool, sessionId });
+      // Marked, but the builder's linked sign-in isn't admitted to the pilot yet (2343 starts closed): refused.
+      await assert.rejects(app.paymentSchedule.read(draftJob), { code: "UNAUTHENTICATED" });
+      // BQ5-P1: the rehearsal-made context is refused by the repository itself on the marked database too.
+      await assert.rejects(new PaymentScheduleRepository(pool).read(context, draftJob), { code: "UNAUTHENTICATED" });
+      await admitLinked();
+      // BQ5-P2-1: the real application path, authorized in the pilot on the marked database.
+      const view = await app.paymentSchedule.read(draftJob);
+      assert.equal(view.schedule, null, "no schedule yet");
+      await app.paymentSchedule.set(draftJob, command(view));
+      assert.equal((await app.paymentSchedule.read(draftJob)).schedule.stages.length, 3);
+      const [frozen] = await k5bFrozen(draftJob, 0);
+      assert.ok(frozen, "the deposit is due at acceptance");
+      const draft = await app.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 0));
+      assert.equal(k5Pence(draft.amount), BigInt(frozen.amount));
+      const [live] = await q149Live(draftJob);
+      assert.deepEqual([live.stageIndex, live.draftNo, live.amount], [0, 1, frozen.amount]);
+      const { invoice } = await app.stageInvoices.command(draftJob, q149Issue(live, pinvSite));
+      assert.equal(String(invoice.netPence), frozen.amount, "the deposit invoice is the frozen deposit, to the penny");
+      const { context: pilotContext } = await authorizePracticeJob(pool, sessionId, draftJob);
+      const papers = new PilotInvoiceRepository(pool, sessionId);
+      const document = await papers.document(pilotContext, draftJob, invoice.id);
+      const pdf = new TextDecoder().decode(await papers.pdf(pilotContext, draftJob, invoice.id));
+      assert.equal(document.kind, "deposit");
+      assert.equal(document.number, invoice.number);
+      assert.deepEqual([document.netPence, document.taxPence, document.totalPence].map(String),
+        [invoice.netPence, invoice.taxPence, invoice.totalPence].map(String));
+      assert.ok(pdf.includes("(For: Deposit) Tj"));
+      pinvPlain(pdf, [draftJob, invoice.id]);
+      assert.equal((await app.paymentSchedule.read(draftJob)).schedule.stages[0].drafts.length, 1);
+    });
+    // BQ5-P2-3: setting, drafting and issuing sent nothing and charged nothing.
+    assert.equal(await pscOutbox(), sent, "nothing was queued to send");
+    assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_stage_invoice_payment WHERE job_id = $1", [draftJob])).rows[0].n, 0,
+      "no payment was taken or recorded");
+  });
+  assert.equal((await admin.query("SELECT app.v2_is_pilot() AS pilot")).rows[0].pilot, false, "the rehearsal database is put back");
 });
 
 test("PILOT-RECEIPTS done when: part payments, a double tap, a mistake put right and the final invoice's payments give the right balance on the Money card and in the accounts export, to the penny; another firm can't touch them", async () => {

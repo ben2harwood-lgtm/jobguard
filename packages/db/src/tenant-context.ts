@@ -57,6 +57,22 @@ export function verifiedTenantContextFromMembership(
 }
 
 /**
+ * PILOT-SCHEDULE-CARD (Codex BQ5-P1): whether this context came from a linked practice session that the pilot admits
+ * (2343/2347's own answer). A repository opened to the pilot asks this itself, after the pilot database marker, so a
+ * context made outside the pilot or on another database can't reach it. The credential stays inside this module.
+ */
+export async function isPilotLinkedPracticeContext(
+  pool: { query: (sql: string, values: unknown[]) => Promise<{ rows: Array<{ linked?: unknown }> }> },
+  context: VerifiedTenantContext,
+): Promise<boolean> {
+  const session = genuineTenantContexts.has(context) ? sessionReferences.get(context) : undefined;
+  if (session?.kind !== "practice") return false;
+  const { rows: [row] } = await pool.query(
+    "SELECT app.is_linked_practice_session($1) AND app.v2_pilot_linked_credential_allowed($1) AS linked", [session.credential]);
+  return row?.linked === true;
+}
+
+/**
  * The only non-membership constructor, for the worker's already-queued system jobs.
  * Executor SQL still re-checks authorization, approved decision and active membership
  * rows; this context grants no additional authority to queued work.

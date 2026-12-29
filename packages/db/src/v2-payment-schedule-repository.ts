@@ -3,7 +3,8 @@ import type { Pool, PoolClient } from "pg";
 import { v2FeatureMode } from "@jobguard/core";
 import { appendAuditBatch } from "./audit.js";
 import { PracticeAccessError } from "./practice-session.js";
-import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
+import { isPilotLinkedPracticeContext, withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
+import { requireV2Features } from "./v2-feature-gate.js";
 import { approvalsBeforeDue, initialStageAmounts, paymentScheduleSetV1, paymentScheduleTaskDoneV1, PaymentScheduleError, pounds, projectPaymentSchedule,
   replayPaymentSchedule, stageDraftCommandV1, stageDraftWithdrawCommandV1, type FrozenStage, type PaymentStage,
   type ScheduleFact } from "./v2-payment-schedule.js";
@@ -24,14 +25,23 @@ export class PaymentScheduleRepository {
   private readonly plans: WorkPlanRepository;
   constructor(private readonly pool: Pool) { this.plans = new WorkPlanRepository(pool); }
 
-  private fence() {
-    // PILOT-SCHEDULE-CARD: rehearsal or the pilot (callers authorize through the practice session, which checks the
-    // pilot database marker). Any other environment is refused.
-    if (v2FeatureMode(process.env) === null) throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
+  /**
+   * PILOT-SCHEDULE-CARD: the rehearsal, or the pilot. Codex BQ5-P1: in the pilot this repository checks for itself,
+   * before any schedule row is read or written, that the database carries the pilot marker and that the context came
+   * from a linked practice session the pilot admits; it doesn't trust how the caller made the context. Any other
+   * environment is refused before anything is read.
+   */
+  private async fence(context: VerifiedTenantContext) {
+    const mode = v2FeatureMode(process.env);
+    if (mode === null) throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
+    if (mode === "pilot") {
+      await requireV2Features(this.pool, "open");
+      if (!(await isPilotLinkedPracticeContext(this.pool, context))) throw new PracticeAccessError("UNAUTHENTICATED");
+    }
   }
 
   async read(context: VerifiedTenantContext, jobId: string) {
-    this.fence();
+    await this.fence(context);
     return withTenant(this.pool, context, async db => {
       const client = db.$client;
       // Desktop Codex P2 on the K5 train: READ COMMITTED gives each query its own snapshot. Every input is insert-only,
@@ -123,7 +133,7 @@ export class PaymentScheduleRepository {
   }
 
   async set(context: VerifiedTenantContext, jobId: string, sessionId: string, raw: unknown) {
-    this.fence();
+    await this.fence(context);
     const parsed = paymentScheduleSetV1.safeParse(raw);
     if (!parsed.success || parsed.data.jobId !== jobId) throw new PaymentScheduleError("SCHEDULE_INVALID");
     const command = parsed.data;
@@ -194,7 +204,7 @@ export class PaymentScheduleRepository {
   }
 
   async recordTaskDone(context: VerifiedTenantContext, jobId: string, sessionId: string, raw: unknown) {
-    this.fence();
+    await this.fence(context);
     const parsed = paymentScheduleTaskDoneV1.safeParse(raw);
     if (!parsed.success || parsed.data.jobId !== jobId) throw new PaymentScheduleError("SCHEDULE_INVALID");
     const command = parsed.data;
@@ -284,7 +294,7 @@ export class PaymentScheduleRepository {
    * from before 2139) is frozen here, in this transaction, at the moment it became due. A stage not due is refused.
    */
   async draftStage(context: VerifiedTenantContext, jobId: string, sessionId: string, raw: unknown) {
-    this.fence();
+    await this.fence(context);
     const parsed = stageDraftCommandV1.safeParse(raw);
     if (!parsed.success) throw new PaymentScheduleError("SCHEDULE_INVALID");
     const command = parsed.data;
@@ -339,7 +349,7 @@ export class PaymentScheduleRepository {
 
   /** K5B-1: withdraw a live draft. The frozen amount never changes; a fresh draft can then be made. */
   async withdrawDraft(context: VerifiedTenantContext, jobId: string, sessionId: string, raw: unknown) {
-    this.fence();
+    await this.fence(context);
     const parsed = stageDraftWithdrawCommandV1.safeParse(raw);
     if (!parsed.success) throw new PaymentScheduleError("SCHEDULE_INVALID");
     const command = parsed.data;

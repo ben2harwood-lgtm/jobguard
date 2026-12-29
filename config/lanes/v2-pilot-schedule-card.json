@@ -5,12 +5,15 @@
       "branches": [
         "claude/project-thread-trp08u-pilot-schedule-card"
       ],
-      "note": "PILOT-SCHEDULE-CARD (RED money, no migration, stacked on CREDIT-NOTE B): the job Money page's payment schedule card shows in the pilot (JOBGUARD_ENV pilot_no_charge) as well as the rehearsal, so a pilot builder can set a deposit, draft it when due and issue it from its card. The schedule application and repository accept the pilot too; the practice session's own gate still requires the pilot database marker and a linked session. The profit card stays rehearsal-only.",
+      "note": "PILOT-SCHEDULE-CARD (RED money, no migration, stacked on CREDIT-NOTE B): the job Money page's payment schedule card shows in the pilot (JOBGUARD_ENV pilot_no_charge) as well as the rehearsal, so a pilot builder can set a deposit, draft it when due and issue it from its card. The schedule application and repository accept the pilot too, and in the pilot the repository itself requires the pilot database marker and a linked practice sign-in (isPilotLinkedPracticeContext), so a context authorised outside the pilot cannot read, draft or issue. The profit card stays rehearsal-only.",
       "allow": [
         "apps/api/src/workspace/payment-schedule.application.test.ts",
         "apps/api/src/workspace/payment-schedule.application.ts",
         "apps/web/app/(designed)/jobs/[id]/money/page.test.tsx",
         "apps/web/app/(designed)/jobs/[id]/money/page.tsx",
+        "packages/db/src/tenant-context.test.ts",
+        "packages/db/src/tenant-context.ts",
+        "packages/db/src/v2-payment-schedule-pilot-gate.test.ts",
         "packages/db/src/v2-payment-schedule-repository.ts",
         "tools/v2/seed.integration.test.mjs"
       ]
