@@ -29,3 +29,11 @@ invoices, so a stage credit note is a V2 row shaped like 2322's stage invoice.
 
 Nothing in main's tables or routines changes. The accounts export lists each stage credit note as a credit note row
 (negative, as every credit note there), and the job's money views take it off the stage invoice's balance.
+
+## Review round 2 (Codex BC1/BA3)
+- The approval names the exact credit. `app.v2_stage_credit_approve(job, stage, command, request digest, net, VAT, reason,
+  credential digest)` takes the builder from the bound session (2003's `v2_work_plan_editor`), never from the caller. Its
+  content hash is `app.v2_stage_credit_binding(...)` of the job, stage invoice, command, builder, net, VAT, reason and
+  request digest. The insert trigger works the binding out again from the row, so an approval for one credit can't be
+  used for another stage, amount, reason, command or builder. The old five-argument approve is dropped.
+- A stage invoice with no kept copy can't be credited in the pilot (`STAGE_CREDIT_NO_COPY`), and the read says so.

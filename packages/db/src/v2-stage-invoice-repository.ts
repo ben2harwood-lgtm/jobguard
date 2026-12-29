@@ -63,7 +63,7 @@ export const stageCreditIssueV1 = z.strictObject({
 export type StageInvoiceErrorCode = "STAGE_INVOICE_INVALID" | "STAGE_INVOICE_COMMAND_CONFLICT" | "STAGE_DRAFT_NOT_LIVE" |
   "STAGE_INVOICE_AFTER_FINAL" | "STAGE_DRAFT_ALREADY_ISSUED" | "INVOICE_NUMBER_RUN_REQUIRED" | "RECEIPT_TOTAL_LIMIT" |
   "STAGE_PAYMENT_ALREADY_REVERSED" | "INVOICE_NUMBER_RUN_EXHAUSTED" | "STAGE_CREDIT_AFTER_FINAL" |
-  "CREDIT_EXCEEDS_AVAILABLE_AMOUNT" | "STAGE_CREDIT_VAT_CHANGED" | "STAGE_CREDIT_LIMIT";
+  "CREDIT_EXCEEDS_AVAILABLE_AMOUNT" | "STAGE_CREDIT_VAT_CHANGED" | "STAGE_CREDIT_LIMIT" | "STAGE_CREDIT_NO_COPY";
 export class StageInvoiceError extends Error {
   constructor(readonly code: StageInvoiceErrorCode) { super(code); }
 }
@@ -97,7 +97,7 @@ export function stageCreditCountAllowed(existing: number, takesAllLeft: boolean)
 
 type StageRow = { id: string; jobId: string; quoteRevisionId: string; stageIndex: number; draftNo: number; commandId: string;
   requestDigest: string; invoiceNumber: string; issuedOn: string; vatNumber: string | null; netPence: string; taxPence: string;
-  totalPence: string; paidPence: string; creditedNetPence: string; creditedTaxPence: string; creditCount: number };
+  totalPence: string; paidPence: string; creditedNetPence: string; creditedTaxPence: string; creditCount: number; paper: boolean };
 const stageColumns = `s.id, s.job_id AS "jobId", s.quote_revision_id AS "quoteRevisionId", s.stage_index AS "stageIndex",
   s.draft_no AS "draftNo", s.command_id AS "commandId", s.request_digest AS "requestDigest", s.invoice_number AS "invoiceNumber",
   to_char(s.issued_on, 'YYYY-MM-DD') AS "issuedOn", s.vat_number AS "vatNumber", s.net_pence::text AS "netPence",
@@ -108,12 +108,14 @@ const stageColumns = `s.id, s.job_id AS "jobId", s.quote_revision_id AS "quoteRe
     AS "creditedNetPence",
   coalesce((SELECT sum(c.tax_pence) FROM app.v2_stage_credit_note c WHERE (c.tenant_id, c.stage_invoice_id) = (s.tenant_id, s.id)), 0)::text
     AS "creditedTaxPence",
-  (SELECT count(*) FROM app.v2_stage_credit_note c WHERE (c.tenant_id, c.stage_invoice_id) = (s.tenant_id, s.id))::int AS "creditCount"`;
+  (SELECT count(*) FROM app.v2_stage_credit_note c WHERE (c.tenant_id, c.stage_invoice_id) = (s.tenant_id, s.id))::int AS "creditCount",
+  EXISTS (SELECT FROM app.v2_pilot_invoice_document d WHERE (d.tenant_id, d.invoice_id) = (s.tenant_id, s.id)) AS paper`;
 type CreditRow = { id: string; stageInvoiceId: string; number: string; issuedOn: string; reason: string; netPence: string;
-  taxPence: string; totalPence: string; commandId: string; requestDigest: string };
+  taxPence: string; totalPence: string; commandId: string; requestDigest: string; paper: boolean };
 const creditColumns = `c.id, c.stage_invoice_id AS "stageInvoiceId", c.credit_number AS number,
   to_char(c.issued_on, 'YYYY-MM-DD') AS "issuedOn", c.reason, c.net_pence::text AS "netPence", c.tax_pence::text AS "taxPence",
-  c.total_pence::text AS "totalPence", c.command_id AS "commandId", c.request_digest AS "requestDigest"`;
+  c.total_pence::text AS "totalPence", c.command_id AS "commandId", c.request_digest AS "requestDigest",
+  EXISTS (SELECT FROM app.v2_pilot_invoice_document d WHERE (d.tenant_id, d.invoice_id) = (c.tenant_id, c.id)) AS paper`;
 const publicCredit = ({ stageInvoiceId: _s, commandId: _c, requestDigest: _d, ...credit }: CreditRow) => credit;
 
 function publicStage(row: StageRow) {
@@ -125,7 +127,10 @@ function publicStage(row: StageRow) {
     stageIndex: row.stageIndex, draftNo: row.draftNo, vatNumber: row.vatNumber, netPence: row.netPence, taxPence: row.taxPence,
     totalPence: row.totalPence, paidPence: row.paidPence, creditedNetPence: row.creditedNetPence,
     creditedTaxPence: row.creditedTaxPence, creditedPence: String(credited),
-    balancePence: String(charged > paid ? charged - paid : 0n), creditPence: String(paid > charged ? paid - charged : 0n) };
+    balancePence: String(charged > paid ? charged - paid : 0n), creditPence: String(paid > charged ? paid - charged : 0n),
+    // Codex BC1/BA3 P2: in the pilot a credit note copies its parties from the invoice's kept copy, so an invoice issued
+    // before copies were kept can't be credited here; outside the pilot nothing is copied.
+    creditable: v2FeatureMode(process.env) !== "pilot" || row.paper };
 }
 
 /**
@@ -324,16 +329,18 @@ export class StageInvoiceRepository {
       if (tax !== BigInt(command.taxPence)) throw new StageInvoiceError("STAGE_CREDIT_VAT_CHANGED");
       const id = randomUUID();
       const { rows: [approval] } = await client.query<{ authorizationId: string }>(
-        `SELECT app.v2_stage_credit_approve($1, $2, $3, $4, $5) AS "authorizationId"`,
-        [jobId, command.stageInvoiceId, command.commandId, requestDigest, String(net + tax)]);
+        `SELECT app.v2_stage_credit_approve($1, $2, $3, $4, $5, $6, $7, $8) AS "authorizationId"`,
+        [jobId, command.stageInvoiceId, command.commandId, requestDigest, String(net), String(tax), command.reason,
+          createHash("sha256").update(sessionId).digest("hex")]);
       await client.query(`INSERT INTO app.v2_stage_credit_note (tenant_id, firm_key, id, job_id, stage_invoice_id, command_id,
           request_digest, reason, net_pence, tax_pence, total_pence, actor_membership_id, authorization_id)
         VALUES ($1, app.current_firm_profile_key(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
       [context.tenantId, id, jobId, command.stageInvoiceId, command.commandId, requestDigest, command.reason, String(net),
         String(tax), String(net + tax), editor, approval!.authorizationId]).catch(mapCreditError);
+      // The plain copy first (pilot), so the credit note read back says it has one.
+      if (v2FeatureMode(process.env) === "pilot") await freezePilotStageCreditNote(database, context.tenantId, jobId, id);
       const { rows: [issued] } = await client.query<CreditRow>(`SELECT ${creditColumns} FROM app.v2_stage_credit_note c
         WHERE (c.tenant_id, c.id) = ($1, $2)`, [context.tenantId, id]);
-      if (v2FeatureMode(process.env) === "pilot") await freezePilotStageCreditNote(database, context.tenantId, jobId, id);
       await appendAuditBatch(database, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${editor}`,
         eventType: "v2.stage_credit.raised", subjectType: "job", subjectRef: jobId,
         payload: { references: { creditNoteId: id, creditNumber: issued!.number, stageInvoiceId: command.stageInvoiceId,
@@ -350,6 +357,7 @@ export class StageInvoiceRepository {
     if (!stage) throw new PracticeAccessError("NOT_FOUND");
     const { rowCount } = await client.query("SELECT 1 FROM app.customer_invoice WHERE (tenant_id, job_id) = ($1, $2) LIMIT 1", [tenantId, jobId]);
     if (rowCount) throw new StageInvoiceError("STAGE_CREDIT_AFTER_FINAL");
+    if (v2FeatureMode(process.env) === "pilot" && !stage.paper) throw new StageInvoiceError("STAGE_CREDIT_NO_COPY");
     const tax = stageCreditTax({ netPence: BigInt(stage.netPence), taxPence: BigInt(stage.taxPence), vatNumber: stage.vatNumber },
       BigInt(stage.creditedNetPence), BigInt(stage.creditedTaxPence), net);
     if (tax === null) throw new StageInvoiceError("CREDIT_EXCEEDS_AVAILABLE_AMOUNT");

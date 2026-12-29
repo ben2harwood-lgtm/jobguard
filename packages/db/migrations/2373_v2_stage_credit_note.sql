@@ -73,16 +73,38 @@ BEGIN
   -- The builder's press of "Issue this credit note" creates and approves the Decision for this exact credit here, as
   -- 2322's v2_stage_invoice_approve does for an issue (runtime can't write approvals). Only for the firm's own issued
   -- stage invoice on this job, and a command not used yet. The insert's trigger checks the digest and total.
-  CREATE OR REPLACE FUNCTION app.v2_stage_credit_approve(p_job uuid, p_stage uuid, p_command uuid, p_digest text, p_total bigint)
+  -- Codex BC1/BA3 P1: the approval names the exact credit. Its content hash is this binding of the job, stage invoice,
+  -- command, builder, net, VAT, reason and request digest; the insert trigger works it out again from the row, so an
+  -- approval for one credit can't be spent on another (another stage, amount split, reason, command or builder).
+  DROP FUNCTION IF EXISTS app.v2_stage_credit_approve(uuid, uuid, uuid, text, bigint);
+  CREATE OR REPLACE FUNCTION app.v2_stage_credit_binding(p_job uuid, p_stage uuid, p_command uuid, p_actor uuid,
+    p_net bigint, p_tax bigint, p_reason text, p_digest text) RETURNS text
+  LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $fn$
+    SELECT encode(sha256(convert_to(jsonb_build_array('v2-stage-credit.binding.v1', p_job, p_stage, p_command, p_actor,
+      p_net::text, p_tax::text, p_reason, p_digest)::text, 'UTF8')), 'hex')
+  $fn$;
+  ALTER FUNCTION app.v2_stage_credit_binding(uuid, uuid, uuid, uuid, bigint, bigint, text, text) OWNER TO jobguard_migration;
+  REVOKE ALL ON FUNCTION app.v2_stage_credit_binding(uuid, uuid, uuid, uuid, bigint, bigint, text, text) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_stage_credit_binding(uuid, uuid, uuid, uuid, bigint, bigint, text, text) TO jobguard_runtime;
+
+  -- The builder is the one the bound session belongs to (2003's editor), never a figure the caller passes.
+  CREATE OR REPLACE FUNCTION app.v2_stage_credit_approve(p_job uuid, p_stage uuid, p_command uuid, p_digest text,
+    p_net bigint, p_tax bigint, p_reason text, p_credential_digest text)
   RETURNS uuid LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
   DECLARE
     t uuid := app.current_tenant();
     firm text := app.current_firm_profile_key();
+    actor uuid;
+    p_total bigint := p_net + p_tax;
     decision_id uuid := gen_random_uuid(); resolution_id uuid := gen_random_uuid(); authorization_id uuid := gen_random_uuid();
   BEGIN
     IF current_database() <> 'jobguard_v2_local' OR firm IS NULL OR t IS DISTINCT FROM '11111111-1111-4111-8111-111111111111'::uuid
       OR p_job IS NULL OR p_stage IS NULL OR p_command IS NULL OR p_digest IS NULL OR p_digest !~ '^[0-9a-f]{64}$'
-      OR p_total IS NULL OR p_total <= 0 THEN
+      OR p_net IS NULL OR p_net <= 0 OR p_tax IS NULL OR p_tax < 0 OR p_reason IS NULL OR p_credential_digest IS NULL THEN
+      RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE = '42501';
+    END IF;
+    actor := app.v2_work_plan_editor(p_credential_digest);
+    IF actor IS NULL THEN
       RAISE EXCEPTION 'FORBIDDEN' USING ERRCODE = '42501';
     END IF;
     IF NOT EXISTS (SELECT FROM app.v2_stage_invoice s WHERE (s.tenant_id, s.job_id, s.id) = (t, p_job, p_stage) AND s.firm_key = firm)
@@ -96,13 +118,14 @@ BEGIN
     INSERT INTO app.action_authorization (id, tenant_id, decision_id, resolution_id, actor_membership_id, action_type, recipient,
       content_hash, aggregate_revision, amount_pence, currency, policy_version, expires_at)
     VALUES (authorization_id, t, decision_id, resolution_id, 'd1500000-0000-4000-8000-000000000003'::uuid, 'v2_stage_credit.issue', NULL,
-      p_digest, 1, p_total, 'GBP', 'candidate_m1_standard_v1', transaction_timestamp() + interval '5 minutes');
+      app.v2_stage_credit_binding(p_job, p_stage, p_command, actor, p_net, p_tax, p_reason, p_digest), 1, p_total, 'GBP',
+      'candidate_m1_standard_v1', transaction_timestamp() + interval '5 minutes');
     RETURN authorization_id;
   END
   $fn$;
-  ALTER FUNCTION app.v2_stage_credit_approve(uuid, uuid, uuid, text, bigint) OWNER TO jobguard_migration;
-  REVOKE ALL ON FUNCTION app.v2_stage_credit_approve(uuid, uuid, uuid, text, bigint) FROM PUBLIC;
-  GRANT EXECUTE ON FUNCTION app.v2_stage_credit_approve(uuid, uuid, uuid, text, bigint) TO jobguard_runtime;
+  ALTER FUNCTION app.v2_stage_credit_approve(uuid, uuid, uuid, text, bigint, bigint, text, text) OWNER TO jobguard_migration;
+  REVOKE ALL ON FUNCTION app.v2_stage_credit_approve(uuid, uuid, uuid, text, bigint, bigint, text, text) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_stage_credit_approve(uuid, uuid, uuid, text, bigint, bigint, text, text) TO jobguard_runtime;
 
   -- The credit itself, as the caller (every read is the caller's own firm's): before the job's final invoice, within
   -- what is left on the stage invoice, at the VAT the rule gives, with its approval; then the number from the run.
@@ -144,7 +167,8 @@ BEGIN
         WHERE (a.tenant_id, a.id) = (NEW.tenant_id, NEW.authorization_id) AND a.action_type = 'v2_stage_credit.issue'
           AND x.subject_type = 'job' AND x.subject_ref = NEW.job_id::text AND r.resolution = 'approved'
           AND r.actor_membership_id = a.actor_membership_id
-          AND a.content_hash = NEW.request_digest AND a.aggregate_revision = 1
+          AND a.content_hash = app.v2_stage_credit_binding(NEW.job_id, NEW.stage_invoice_id, NEW.command_id,
+            NEW.actor_membership_id, NEW.net_pence, NEW.tax_pence, NEW.reason, NEW.request_digest) AND a.aggregate_revision = 1
           AND a.amount_pence = NEW.total_pence AND a.currency = 'GBP' AND a.policy_version = 'candidate_m1_standard_v1'
           AND a.revoked_at IS NULL AND a.expires_at > clock_timestamp()) THEN
       RAISE EXCEPTION 'STAGE_CREDIT_UNAUTHORIZED' USING ERRCODE = '42501';

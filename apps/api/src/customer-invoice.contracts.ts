@@ -54,10 +54,13 @@ export const pilotStageReceiptV1=z.object({id:uuid,paidOn:receiptDate,amountPenc
 export const pilotStageReceiptsViewV1=z.object({stageInvoices:z.array(z.object({id:uuid,totalPence:pencePlain,paidPence:pencePlain,balancePence:pencePlain,receipts:z.array(pilotStageReceiptV1)}))});
 export type PilotStageReceiptsView=z.infer<typeof pilotStageReceiptsViewV1>;
 /** CREDIT-NOTE B (2373): a deposit or stage invoice's credit notes, what is left to credit, and whether the final is issued. */
-export const pilotStageCreditV1=z.object({id:uuid,number:z.string(),issuedOn:receiptDate,reason:z.string(),netPence:pencePlain,taxPence:pencePlain,totalPence:pencePlain});
+export const pilotStageCreditV1=z.object({id:uuid,number:z.string(),issuedOn:receiptDate,reason:z.string(),netPence:pencePlain,taxPence:pencePlain,totalPence:pencePlain,
+ /** Codex BC1/BA3 P2: a plain copy is kept (pilot only), so it has a PDF. */paper:z.boolean()});
 export const pilotStageCreditsViewV1=z.object({stageInvoices:z.array(z.object({id:uuid,number:z.string(),vatNumber:z.string().nullable(),
  netPence:pencePlain,taxPence:pencePlain,totalPence:pencePlain,creditedNetPence:pencePlain,creditedTaxPence:pencePlain,
- balancePence:pencePlain,creditPence:pencePlain,credits:z.array(pilotStageCreditV1)})),finalInvoice:z.object({id:uuid}).nullable()});
+ balancePence:pencePlain,creditPence:pencePlain,
+ /** Codex BC1/BA3 P2: false in the pilot for an invoice issued before its copy was kept: it can't be credited here. */creditable:z.boolean(),
+ credits:z.array(pilotStageCreditV1)})),finalInvoice:z.object({id:uuid}).nullable()});
 export type PilotStageCreditsView=z.infer<typeof pilotStageCreditsViewV1>;
 export const pilotStageCreditPreviewV1=z.object({stageInvoiceId:uuid,invoiceNumber:z.string(),vatNumber:z.string().nullable(),
  netPence:pencePlain,taxPence:pencePlain,totalPence:pencePlain,leftNetPence:pencePlain});
