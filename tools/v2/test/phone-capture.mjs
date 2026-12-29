@@ -87,8 +87,13 @@ export async function phoneCapture(page, origin, jobId, shot) {
     await expect(page.getByRole("main")).not.toContainText(words);
   } finally { await browser.setOffline(false); }
 
-  await expect(main.getByTestId("phone-status")).toHaveText("Saved to the job.", { timeout: 180_000 });
-  await expect(diary.getByTestId("diary-entry").filter({ hasText: words })).toHaveCount(1);
+  // Signal back: the holding page reloads the whole work page, which sends its ~50 reads again at once. Under next dev
+  // over HTTP/1.1 the browser runs six at a time, so the diary only appears once the job read queued behind them
+  // answers, and a phone send can wait in the same queue past its 30 s limit and go again on the next 30 s try
+  // (#1628 Q104B on train 20261229-1058; reproduced locally with every read held 7 s: all four sends saved in under
+  // 4 s, the job read still queued 45 s later). Allow the same settle time as the first open.
+  await expect(main.getByTestId("phone-status")).toHaveText("Saved to the job.", settled);
+  await expect(diary.getByTestId("diary-entry").filter({ hasText: words })).toHaveCount(1, settled);
   await expect(diary.getByTestId("diary-entry").filter({ hasText: "Fictional door hung" })).toContainText("Dictated");
   const row = main.getByRole("article").filter({ has: page.getByRole("heading", { name: extra, exact: true }) });
   await expect(row).toContainText("Needs a price");
@@ -97,7 +102,8 @@ export async function phoneCapture(page, origin, jobId, shot) {
   assert.equal(proposal.action, "propose");
   assert.ok(requests.some(request => request.url().endsWith("/site-photo")));
   await page.reload();
-  await expect(diary.getByTestId("diary-entry").filter({ hasText: words })).toHaveCount(1);
+  // The same ~50 reads again after this reload.
+  await expect(diary.getByTestId("diary-entry").filter({ hasText: words })).toHaveCount(1, settled);
   await expect(row).toHaveCount(1);
   await expect(description).toHaveValue("");
   await expect(note).toHaveValue("");
