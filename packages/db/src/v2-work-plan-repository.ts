@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { appendAuditBatch } from "./audit.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
-import { isStaged, tradesTemplate, workPlanTemplates } from "./v2-work-plan-templates.js";
+import { extraTrade, tasksForLine, isStaged, tradesTemplate, workPlanTemplates } from "./v2-work-plan-templates.js";
 import { applyWorkPlanEdits, compareWorkPlanTasks, customWorkPlanTaskKey, workPlanEditV1,
   type WorkPlanEdit, type WorkPlanEditRow, type WorkPlanScopeRow } from "./v2-work-plan-edits.js";
 
@@ -36,6 +36,7 @@ const planSource = z.strictObject({
 });
 
 type PlanSource = z.infer<typeof planSource>;
+type InitialDays = { sessionId: string; edits: (plan: WorkPlan) => WorkPlanEdit[] };
 type PlanKey = [tenantId: string, jobId: string, quoteRevisionId: string];
 type PlanRow = { template_key: string; previous_plan_revision_id: string | null };
 type PlanHead = {
@@ -105,11 +106,11 @@ export class WorkPlanRepository {
     return this.readPlan(client, key, head);
   }
 
-  async open(context: VerifiedTenantContext, jobId: string) {
+  async open(context: VerifiedTenantContext, jobId: string, initialDays?: InitialDays) {
     return withTenant(this.pool, context, async database => {
       const head = await this.planHead(database.$client, context.tenantId, jobId, true);
       this.requireCurrentRevision(head);
-      return this.generatePlan(database, [context.tenantId, jobId, head.quoteRevisionId], head);
+      return this.generatePlan(database, [context.tenantId, jobId, head.quoteRevisionId], head, initialDays);
     });
   }
 
@@ -313,7 +314,7 @@ export class WorkPlanRepository {
     if (head.acceptedDocumentId && head.quoteRevisionId !== revisionId) throw new WorkPlanError("WORK_PLAN_VERSION_CONFLICT");
   }
 
-  private async generatePlan(database: TenantTransaction, key: PlanKey, head: PlanHead) {
+  private async generatePlan(database: TenantTransaction, key: PlanKey, head: PlanHead, initialDays?: InitialDays) {
     const { $client: client } = database;
     // Opening, generating or editing a plan creates it at most once. A quote-save refresh inserts through
     // refreshDraft instead, which quote.draft.saved already covers, so it appends nothing here.
@@ -321,6 +322,14 @@ export class WorkPlanRepository {
     if (tasks) await this.recordGenerated(database, key, tasks, this.template);
     const plan = await this.readPlan(client, key, head);
     if (!plan) throw new WorkPlanError("QUOTE_REVISION_NOT_FOUND");
+    // Only the creator suggests days. A retry, including after a builder clears a date, is read-only.
+    if (tasks && initialDays) {
+      const edits = initialDays.edits(plan);
+      if (edits.length) {
+        await this.editTogetherIn(database, key[0], key[1], initialDays.sessionId, edits);
+        return (await this.readPlan(client, key, head))!;
+      }
+    }
     return plan;
   }
 
@@ -349,14 +358,13 @@ export class WorkPlanRepository {
   }
 
   private async insertTasks(client: PoolClient, key: PlanKey, template: WorkPlanTemplate) {
-    const { rows: scope } = await client.query<{ scope_item_id: string; category: string | null }>(`
-      SELECT scope_item_id, category FROM app.quote_line
+    const { rows: scope } = await client.query<{ scope_item_id: string; category: string | null; description: string }>(`
+      SELECT scope_item_id, category, description FROM app.quote_line
       WHERE (tenant_id, job_id, quote_revision_id) = ($1, $2, $3) AND included
       ORDER BY ordinal, scope_item_id
     `, key);
-    const matched = scope.flatMap((item, line) => template.tasks
+    const matched = scope.flatMap((item, line) => tasksForLine(template, item.category, item.description)
       .map((task, order) => ({ task, line, order }))
-      .filter(({ task }) => task.category === item.category)
       .map(({ task, line, order }) => ({ stage: task.stage ?? 0, line, order,
         row: { scope_item_id: item.scope_item_id, template_task_key: task.key } })));
     // trades.v1: by stage, then by the quote line's ordinal, then by the task's order in the template.
@@ -390,7 +398,8 @@ export class WorkPlanRepository {
     `, key);
     const tasks = scope.flatMap((row, index) => {
       if (row.template_task_key === null) return [];
-      const task = template.tasks.find(entry => entry.key === row.template_task_key);
+      const task = template.tasks.find(entry => entry.key === row.template_task_key)
+        ?? tasksForLine(template, row.source.category, row.source.description).find(entry => entry.key === row.template_task_key);
       if (!task) throw new WorkPlanError("WORK_PLAN_TEMPLATE_UNAVAILABLE");
       const { category: _category, stage: _stage, ...details } = task as TemplateTask;
       return [{ ...details, position: index + 1, scopeItemId: row.scope_item_id,
@@ -407,7 +416,7 @@ export class WorkPlanRepository {
       SELECT x.* FROM (
         SELECT DISTINCT ON (a.variation_id) r.scope_item_id AS "scopeItemId", r.id AS "revisionId", a.id AS "approvalId",
           r.description, r.quantity_decimal AS quantity, r.unit, r.signed_delta_pence AS "signedDeltaPence",
-          jsonb_build_object('description', r.description, 'category', p.category,
+          jsonb_build_object('description', r.description, 'category', NULL,
             'quantity', r.quantity_decimal, 'unit', r.unit) AS source,
           EXISTS (SELECT FROM app.quote_line q WHERE (q.tenant_id, q.job_id, q.quote_revision_id, q.scope_item_id)
             = ($1, $2, $3, r.scope_item_id)) AS "onQuote",
@@ -416,8 +425,6 @@ export class WorkPlanRepository {
           ON (r.tenant_id, r.job_id, r.variation_id, r.id, r.revision, r.content_hash)
            = (a.tenant_id, a.job_id, a.variation_id, a.revision_id, a.revision, a.content_hash)
         JOIN app.variation v ON (v.tenant_id, v.job_id, v.id) = (a.tenant_id, a.job_id, a.variation_id)
-        LEFT JOIN app.quote_line p ON (p.tenant_id, p.job_id, p.quote_revision_id, p.scope_item_id)
-          = (v.tenant_id, v.job_id, $3, v.lineage_parent_scope_item_id)
         WHERE (a.tenant_id, a.job_id) = ($1, $2)
           AND r.signed_delta_pence = a.signed_delta_pence
         ORDER BY a.variation_id, a.revision DESC
@@ -439,8 +446,8 @@ export class WorkPlanRepository {
       reason: Number(row.signedDeltaPence) < 0 ? "omission" as const : "direction_unknown" as const }));
     const scope: WorkPlanScopeRow[] = extras.filter(row => Number(row.signedDeltaPence) > 0)
       .filter(row => revisions.set(row.scopeItemId, row.revisionId))
-      .map(row => ({ scope_item_id: row.scopeItemId, source: row.source, template_task_key: null }));
-    const tasks = scope.flatMap(row => (template.tasks as readonly TemplateTask[]).filter(task => task.category === row.source.category)
+      .map(row => ({ scope_item_id: row.scopeItemId, source: { ...row.source, category: extraTrade(row.description) }, template_task_key: null }));
+    const tasks = scope.flatMap(row => tasksForLine(template, row.source.category, row.source.description)
       .map(({ category: _category, stage: _stage, ...task }) => ({ ...task, scopeItemId: row.scope_item_id, position: 0,
         dependsOn: task.dependsOn.map(templateTaskKey => ({ scopeItemId: row.scope_item_id, templateTaskKey })) })))
       .map((task, index) => ({ ...task, position: after + index + 1 }));
@@ -451,7 +458,7 @@ export class WorkPlanRepository {
     const plan = await this.planRow(client, key);
     if (!plan) return null;
     const template = this.storedTemplate(plan);
-    const { rows: edits } = await client.query<WorkPlanEditRow>(`
+    const { rows: edits } = await client.query<WorkPlanEditRow & { variation_revision_id: string | null }>(`
       WITH RECURSIVE history AS (
         SELECT quote_revision_id, previous_plan_revision_id, 0 AS distance FROM app.v2_work_plan
         WHERE (tenant_id, job_id, quote_revision_id) = ($1, $2, $3)
@@ -460,25 +467,30 @@ export class WorkPlanRepository {
         FROM history h JOIN app.v2_work_plan p ON (p.tenant_id, p.job_id, p.quote_revision_id)
           = ($1, $2, h.previous_plan_revision_id)
       )
-      SELECT e.scope_item_id, e.template_task_key, e.quote_revision_id, e.changes, CASE WHEN e.variation_revision_id IS NULL
+      SELECT e.scope_item_id, e.template_task_key, e.quote_revision_id, e.changes, e.variation_revision_id, CASE WHEN e.variation_revision_id IS NULL
         THEN jsonb_build_object('description', l.description, 'category', l.category, 'quantity', l.quantity_decimal, 'unit', l.unit)
-        ELSE jsonb_build_object('description', r.description, 'category', p.category, 'quantity', r.quantity_decimal, 'unit', r.unit)
+        ELSE jsonb_build_object('description', r.description, 'category', NULL, 'quantity', r.quantity_decimal, 'unit', r.unit)
         END AS source
       FROM history h JOIN app.v2_work_plan_edit e ON (e.tenant_id, e.job_id, e.quote_revision_id) = ($1, $2, h.quote_revision_id)
       LEFT JOIN app.quote_line l ON e.variation_revision_id IS NULL AND (l.tenant_id, l.job_id, l.quote_revision_id, l.scope_item_id)
         = (e.tenant_id, e.job_id, e.quote_revision_id, e.scope_item_id)
       LEFT JOIN app.variation_revision r ON (r.tenant_id, r.job_id, r.id) = (e.tenant_id, e.job_id, e.variation_revision_id)
-      LEFT JOIN app.variation v ON (v.tenant_id, v.job_id, v.id) = (r.tenant_id, r.job_id, r.variation_id)
-      LEFT JOIN app.quote_line p ON (p.tenant_id, p.job_id, p.quote_revision_id, p.scope_item_id)
-        = (e.tenant_id, e.job_id, e.quote_revision_id, v.lineage_parent_scope_item_id)
       WHERE l.scope_item_id IS NOT NULL OR r.id IS NOT NULL
       ORDER BY h.distance DESC, e.expected_version
     `, key);
+    for (const edit of edits) {
+      if (edit.variation_revision_id) edit.source.category = extraTrade(edit.source.description);
+    }
     const inherited = edits.filter(edit => edit.quote_revision_id !== key[2]);
     const base = await this.loadTasks(client, key, template);
     // Approved extras exist only once the quote is accepted, so they never appear in a refresh comparison.
     const extras = head.acceptedDocumentId ? await this.approvedScope(client, key, base.tasks.length, template) : null;
-    const current = applyWorkPlanEdits([...base.scope, ...extras?.scope ?? []], [...base.tasks, ...extras?.tasks ?? []], edits);
+    // Keep custom extra tasks (including their dates) and finish the site after the extra work.
+    const custom = new Set(edits.filter(edit => edit.template_task_key === customWorkPlanTaskKey).map(edit => edit.scope_item_id));
+    const tasks = [...base.tasks, ...(extras?.tasks ?? []).filter(task => !custom.has(task.scopeItemId))];
+    const closing = (key: string) => key === "skip-collected" ? 2 : key === "clean-up" ? 1 : 0;
+    if (extras) tasks.sort((a, b) => closing(a.key) - closing(b.key));
+    const current = applyWorkPlanEdits([...base.scope, ...extras?.scope ?? []], tasks, edits);
     let previous = null;
     if (plan.previous_plan_revision_id) {
       const prior = await this.loadTasks(client, [key[0], key[1], plan.previous_plan_revision_id], template);
@@ -507,4 +519,4 @@ export class WorkPlanRepository {
   }
 }
 
-export type WorkPlan = Awaited<ReturnType<WorkPlanRepository["open"]>>;
+export type WorkPlan = NonNullable<Awaited<ReturnType<WorkPlanRepository["readCurrent"]>>>;

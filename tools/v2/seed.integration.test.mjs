@@ -499,6 +499,7 @@ test("C9 the work-plan read never makes the plan; Make the plan makes it once, e
     request(`${path}/make`, { cookies, body: make })].map(async response => json(await response)));
   assert.equal(first.planMade, true);
   assert.equal(first.state, "draft");
+  assert.ok(first.tasks.every(task => task.scheduledDate), "Make the plan also suggests days");
   assert.ok(first.tasks.length > 0, "the made plan has the quote's tasks");
   assert.deepEqual(second, first, "two presses at once give one plan and the same answer");
   assert.equal(await plans(), 1);
@@ -506,6 +507,35 @@ test("C9 the work-plan read never makes the plan; Make the plan makes it once, e
   assert.deepEqual(await json(await request(path, { cookies })), first, "the read now returns the made plan");
   assert.deepEqual(await json(await request(`${path}/make`, { cookies, body: make })), first, "pressing again changes nothing");
   assert.deepEqual(await planCounts(first.quoteRevisionId), [1, first.tasks.length]);
+});
+
+test("D5 Make the plan saves editable skip and clean-up days once, with no extra events on replay", async () => {
+  const { draftJob, sessionId } = await pxAcceptedJob(["Other", "Tiling", "Other"],
+    ["Clean up", "Tile the walls", "Skip hire"]);
+  const { workPlan } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const make = () => workPlan.make(draftJob, { version: "work-plan-make-command.v1" });
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  // Force a stale second day edit after creation and the first edit have appended their events.
+  await assert.rejects(new WorkPlanRepository(runtime).open(context, draftJob, { sessionId,
+    edits: plan => plan.tasks.slice(0, 2).map(task => planEdit(plan, task, { scheduledDate: "2027-07-13" })),
+  }), { code: "WORK_PLAN_VERSION_CONFLICT" });
+  assert.equal(await workPlan.view(draftJob, planQuery), null);
+  assert.equal((await editEvents(draftJob)).length, 0);
+  const plan = await make();
+  assert.equal(plan.state, "accepted");
+  assert.deepEqual(plan.tasks.map(task => task.key), ["skip-delivered", "tiling-prepare", "tiling-tile", "clean-up", "skip-collected"]);
+  assert.deepEqual(plan.unplanned, []);
+  assert.ok(plan.tasks.every(task => task.scheduledDate));
+  assert.deepEqual(await make(), plan);
+  assert.equal((await generatedEvents(plan.quoteRevisionId)).length, 1);
+  assert.equal((await editEvents(draftJob)).length, plan.tasks.length);
+  await workPlan.edit(draftJob, planEdit(plan, plan.tasks[0], { scheduledDate: "2027-07-14", durationMinutes: 120 }));
+  await workPlan.edit(draftJob, planEdit(await make(), plan.tasks[3], { scheduledDate: null }));
+  const again = await make();
+  assert.equal(again.tasks[0].scheduledDate, "2027-07-14");
+  assert.equal(again.tasks[0].durationMinutes, 120);
+  assert.equal(again.tasks[3].scheduledDate, null);
+  assert.equal((await editEvents(draftJob)).length, plan.tasks.length + 2);
 });
 
 // V2-SQ-F: new plans use trades.v1; a stored plan keeps its own template on read and on refresh.
@@ -5974,6 +6004,23 @@ test("forced open fact policies hide facts and reject changes from the second fi
 });
 
 // V2-E1 follow-up: a fact can name any task on the effective plan, not only a stored template task.
+test("D5 an electrical addition under a tiling line gets only electrician tasks", async () => {
+  const { jobId, sessionId } = await pxLiveJob();
+  const { workPlan, variation } = createWorkspaceApplication({ pool: runtime, sessionId });
+  const parent = (await workPlan.read(jobId, planQuery)).scopeItems.find(item => item.category === "Tiling");
+  const proposalId = randomUUID(), scopeItemId = randomUUID();
+  const proposed = await variation.command(jobId, { version: "variation-command.v1", action: "propose",
+    proposalId, scopeItemId, existingScopeItemId: null, lineageParentScopeItemId: parent.scopeItemId,
+    description: "Add two double sockets", captureText: "Extra electrical work",
+    price: { quantity: "1", unit: "item", unitRatePence: 9000, direction: "addition" } });
+  await variation.command(jobId, { version: "variation-command.v1", action: "approve", variationId: proposalId,
+    revisionId: proposed.variations.find(item => item.id === proposalId).currentRevisionId, approvalId: randomUUID(),
+    attestation: "Builder-recorded practice acceptance — not an authenticated customer signature" });
+  const plan = await workPlan.read(jobId, planQuery);
+  assert.deepEqual(plan.tasks.filter(task => task.scopeItemId === scopeItemId).map(task => task.key),
+    ["electrics-first-fix", "electrics-second-fix"]);
+});
+
 test("an open fact can name a custom task or an approved extra's task on the effective plan", async () => {
   const base = { owner: { kind: "builder" }, neededBy: "2026-12-08",
     detail: { kind: "access", need: "Keys for the side gate" } };
@@ -6018,7 +6065,7 @@ test("an open fact can name a custom task or an approved extra's task on the eff
     planTask: { quoteRevisionId: nextPlan.quoteRevisionId, taskKey: current.key } }));
 
   // An approved extra's task comes from approvedScope(), not from v2_work_plan_task. On a live job, an
-  // extra under the tiling line takes the tiling category, so the template gives it its own tasks.
+  // tiling extra has its own tiling tasks.
   const live = await pxLiveJob();
   const { workPlan, variation, openFacts: liveFacts } = createWorkspaceApplication({ pool: runtime, sessionId: live.sessionId });
   const { rows: [tilingLine] } = await admin.query(`SELECT l.scope_item_id, l.quote_revision_id FROM app.quote_line l

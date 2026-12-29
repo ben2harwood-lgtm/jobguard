@@ -34,6 +34,19 @@ describe("CW-23 suggest days (fake repositories)", () => {
   const app = () => new WorkPlanApplication({} as Pool, "session",
     new FixtureReadinessAdapters({ weather: [], holidays: [englandAndWalesBankHolidays] }));
 
+  it("D5 makes a plan with days from the next working day, leaving the builder's day alone", async () => {
+    const open = vi.spyOn(WorkPlanRepository.prototype, "open").mockResolvedValue(plan([]) as never);
+    await app().make(job, { version: "work-plan-make-command.v1" }, new Date("2027-03-25T12:00:00Z"));
+    const initial = open.mock.calls[0]![2]!;
+    expect(initial.sessionId).toBe("session");
+    const commands = initial.edits(plan([task(tiling, "prep", 1, 480), task(tiling, "tile", 2, 240, "2027-04-02"),
+      task(painting, "paint", 3, 240)]) as never);
+    expect(commands.map(edit => [edit.taskKey, edit.changes.scheduledDate, edit.expectedVersion])).toEqual([
+      ["prep", "2027-03-30", 7], ["paint", "2027-03-31", 8],
+    ]);
+    expect(commands[1]?.variationRevisionId).toBe(variation);
+  });
+
   it("saves a day for each task without one, together, as ordinary edits on the plan the builder saw", async () => {
     await expect(app().suggestDays(job, command(), now)).resolves.toEqual({ suggested: 4, bankHolidaysChecked: true, bankHolidaysCheckedThrough: "2027-12-31" });
     expect(edits).toHaveBeenCalledTimes(1);
