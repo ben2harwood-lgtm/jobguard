@@ -95,6 +95,12 @@ describe("V2-DF-11 what each tool's file can carry", () => {
   const query = (format: "xero" | "quickbooks") => ({ version: "accounts-export-query.v1", kind: "invoices", format, from: "2026-11-01", to: "2026-11-30" });
   const run = (all: AccountsRow[], format: "xero" | "quickbooks") => new Rows(all).export(null as never, "session", query(format));
   const credits = (n: number) => Array.from({ length: n }, (_, i) => ({ ...credit, number: `CN-${i}` }));
+  it("keeps case and punctuation in byte order while comparing digit runs numerically", async () => {
+    const sale = (number: string) => ({ ...invoice, number, invoiceNumber: number });
+    const input = ["INV-1", "INV-10", "INV-9", "INV_1", "inv-1"].map(sale);
+    const expected = ["INV-1", "INV-9", "INV-10", "INV_1", "inv-1"].map(sale);
+    expect((await run(input, "xero")).csv).toBe(accountsCsv("invoices", "xero", expected));
+  });
   it("orders same-day sales numerically across 99 without changing CSV bytes or credit totals", async () => {
     const invoices = [98, 99, 100, 101].map(n => ({ ...invoice, number: `INV-${n}`, invoiceNumber: `INV-${n}`,
       netPence: String(n * 100), taxPence: String(n * 20) }));

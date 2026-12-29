@@ -18214,9 +18214,12 @@ test("accounts export orders one firm's same-day invoices and credits across 99"
   const { cookies } = await signIn("builder");
   const response = await request(`/api/v2-backend/accounts/export?kind=invoices&format=xero&from=${day}&to=${day}`, { cookies });
   assert.equal(response.status, 200);
-  const numbers = (await response.text()).split("\r\n").flatMap(line => line.match(/"DF11C?-\d+"/gu) ?? []);
-  assert.deepEqual(numbers, ['"DF11-98"', '"DF11-99"', '"DF11-100"', '"DF11-101"',
-    '"DF11C-98"', '"DF11C-99"', '"DF11C-100"', '"DF11C-101"']);
+  // Xero's second column is *InvoiceNumber. The contact can contain commas and escaped quotes.
+  const numbers = (await response.text()).split("\r\n").slice(1)
+    .map(line => [...line.matchAll(/"((?:[^"]|"")*)"/gu)][1]?.[1])
+    .filter(number => /^DF11C?-\d+$/u.test(number));
+  assert.deepEqual(numbers, ["DF11-98", "DF11-99", "DF11-100", "DF11-101",
+    "DF11C-98", "DF11C-99", "DF11C-100", "DF11C-101"]);
 });
 
 // Q104A (Ben's step 3, January): one V2 practice job from typed quote towards Paid, through the API and repository
