@@ -219,7 +219,7 @@ it("pilot: undoing a payment offers the new balance in the amount box", async ()
 
 // Codex BA20 P1: an amount the builder typed is theirs. A balance change (here an undo of an earlier payment) offers the
 // new balance only while the box still holds the amount offered before; a typed part payment is kept as typed.
-it("pilot: a typed part payment survives an undo that changes the balance; an untouched box follows the balance", async () => {
+it("pilot: a typed amount survives an undo that changes the balance, even one equal to what was owed", async () => {
  props = { ...props, pilot: true } as typeof props;
  const undone = { id: jobId, reason: "Recorded by mistake", reversedAt: "2026-11-14T10:00:00Z" };
  const second = { ...receipt(5000), id: invoiceId, reference: "Cash" };
@@ -231,11 +231,11 @@ it("pilot: a typed part payment survives an undo that changes the balance; an un
  click("Undo this payment"); click("Confirm undo"); await tick(); render();
  expect(field("pilot-receipt-amount")).toBe("100.00");
  expect(field("pilot-receipt-reference")).toBe("BACS 1234");
- // Typed back to the amount on offer, the box is untouched again and follows the next balance.
+ // Codex BK3: a real £450 typed against £450 owed is still the builder's: it stays £450 after another undo.
  type("450.00", "pilot-receipt-amount");
  fetch.mockResolvedValueOnce(response({ ...saved(50000), receipts: [{ ...receipt(20000), reversal: undone }, { ...second, reversal: undone }] }));
  click("Undo this payment"); click("Confirm undo"); await tick(); render();
- expect(field("pilot-receipt-amount")).toBe("500.00");
+ expect(field("pilot-receipt-amount")).toBe("450.00");
 });
 
 // Demo walk 23 Dec (coordinator): a second tap after a saved payment must never record it twice, and an overpayment is

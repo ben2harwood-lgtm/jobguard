@@ -343,14 +343,14 @@ describe("G1 fault 9: the next invoice on a job starts from the last issued invo
 describe("Codex BA21: the stage card is told an accepted issue at once, and always gets an answer", () => {
   const stage = { quoteRevisionId: "18000000-0000-4000-8000-000000000009", stageIndex: 1, draftNo: 2, label: "Stage 1", deposit: false };
   const mount = (answer: (input: string, init?: RequestInit) => unknown) => {
-    const told: boolean[] = [], posts: unknown[] = [];
+    const told: (boolean | null)[] = [], posts: unknown[] = [];
     vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
       if (init?.method === "POST") posts.push(JSON.parse(String(init.body)));
       return answer(input, init);
     }));
     const draw = () => {
       hooks.render();
-      let tree: React.ReactNode = V2InvoiceIssue({ jobId, locked: null, blocked: false, stage, onStageIssued: (issued: boolean) => { told.push(issued); } });
+      let tree: React.ReactNode = V2InvoiceIssue({ jobId, locked: null, blocked: false, stage, onStageIssued: (issued: boolean | null) => { told.push(issued); } });
       while (React.isValidElement(tree) && typeof tree.type === "function") tree = (tree.type as (props: unknown) => React.ReactNode)(tree.props);
       hooks.effects(); return tree;
     };
@@ -380,23 +380,31 @@ describe("Codex BA21: the stage card is told an accepted issue at once, and alwa
   });
 
   const failed = { ok: false, status: 503, json: async () => ({}) };
-  for (const [name, registrationCase, runCase] of [
+  for (const [name, registrationCase, runCaseGiven] of [
     ["a sign-in that isn't the builder's (403)", "forbidden", "ok"],
     ["a registration read that fails (503)", "failed", "ok"],
     ["a number-run read that fails in the pilot", "pilot", "failed"],
     ["a stage invoices read that fails", "pilot", "ok"],
   ] as const) {
-    it(`${name} still answers the card, so it never waits for ever`, async () => {
-      const registration = registrationCase === "pilot" ? pilotRegistration : registrationCase === "failed" ? failed
+    it(`${name} tells the card it couldn't check (never "not issued"), and Try again reads it`, async () => {
+      let registration: unknown = registrationCase === "pilot" ? pilotRegistration : registrationCase === "failed" ? failed
         : { ok: false, status: 403, json: async () => ({}) };
+      let runCase: string = runCaseGiven;
+      let stageRows: unknown = failed;
       const { told, draw } = mount(input => {
         if (input.includes("vat-registration")) return registration;
         if (input.includes("invoice-number-run")) return runCase === "ok" ? ok({ run }) : failed;
-        if (input.endsWith("/stage-invoices")) return failed;
+        if (input.endsWith("/stage-invoices")) return stageRows;
         throw new Error(`unexpected ${input}`);
       });
       draw(); await tick(); await tick();
-      expect(told).toEqual([false]);
+      expect(told).toEqual([null]);
+      if (registrationCase === "forbidden") return;
+      // Codex BK4: a retry that reads the invoices settles it.
+      registration = pilotRegistration; runCase = "ok"; stageRows = { ok: true, status: 200, json: async () => ({ stageInvoices: [] }) };
+      const retry = children(draw()).find(node => node.type === "button" && node.props.children === "Try again")!;
+      (retry.props.onClick as () => void)(); await tick(); await tick();
+      expect(told).toEqual([null, false]);
     });
   }
 
