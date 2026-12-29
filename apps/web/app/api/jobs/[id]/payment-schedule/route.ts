@@ -1,7 +1,9 @@
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { workspaceApplication } from "../../../../lib/workspace-server";
 import { practiceFailure } from "../../../../lib/synthetic-server";
 import { routeErrorCode } from "../../../../lib/route-error-code";
+import { sessionBinding } from "../../../v2-backend/price-book/shared";
 
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "no-store" };
@@ -20,10 +22,13 @@ async function invoke(run: () => Promise<unknown>) {
     return NextResponse.json({ code }, { status: conflict ? 409 : 400, headers });
   }
 }
+// Q147 outside review (V6): the read names the session it was answered for, as the firm defaults read does, so the
+// schedule never takes a default deposit read for another account signed in in another tab.
 export async function GET(_request: Request, { params }: RouteContext) {
   return invoke(async () => {
     const schedules = (await workspaceApplication()).paymentSchedule;
-    try { return await schedules.read((await params).id); }
+    let view: unknown;
+    try { view = await schedules.read((await params).id); }
     catch (error) {
       // A job whose quote isn't accepted yet is a normal answer to this read, not a failed request. Only the read: a save
       // against it is still refused.
@@ -31,6 +36,9 @@ export async function GET(_request: Request, { params }: RouteContext) {
       if (code === "SCHEDULE_ACCEPTANCE_REQUIRED") return { code };
       throw error;
     }
+    // Q147 outside review (V6): the read names the session it was answered for.
+    const sessionId = (await cookies()).get("jg_session")?.value;
+    return sessionId && view && typeof view === "object" ? { ...view, session: sessionBinding(sessionId) } : view;
   });
 }
 export async function POST(request: Request, { params }: RouteContext) {

@@ -4,6 +4,7 @@
 // step; and the only message, the quote, goes to the local catcher. The rest stops at the named blockers below.
 import { phoneCapture } from "./test/phone-capture.mjs";
 import assert from "node:assert/strict";
+import { registerVoiceMethodProof } from "./test/one-voice-method.mjs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -241,3 +242,5 @@ for (const width of [360, 1280]) {
     assert.deepEqual(offOrigin, [], "every request stays on the practice origin");
   });
 }
+
+registerVoiceMethodProof(() => ({ browser, session: builderSession }));
