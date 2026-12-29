@@ -6,6 +6,7 @@ import type { VerifiedTenantContext } from "@jobguard/db";
 import type { FinalCheckWorkerPorts } from "./final-check.worker.js";
 import { FinalCheckError } from "@jobguard/core";
 import { executeFinalCheckTask, FinalCheckTaskError, type FinalCheckExecutionPorts } from "./final-check-task-executor.js";
+import { requireFinalCheckEnvironment, type FinalCheckMarkerPool } from "./final-check-pilot-gate.js";
 
 const taskV1 = z.object({
   version: z.literal("final-check-practice-run.v1"), tenantId: z.string().uuid(), jobId: z.string().uuid(),
@@ -54,9 +55,9 @@ export async function discoverFinalCheckRequests(client: PoolClient): Promise<vo
  * The pool facade only borrows this connection; the outer owner releases it once.
  */
 export async function executePracticeFinalCheck(context: VerifiedTenantContext, raw: unknown, shadowPool: Pool,
-  portsFor: (pinned: Pool) => FinalCheckExecutionPorts, environment: string): Promise<void> {
+  portsFor: (pinned: Pool) => FinalCheckExecutionPorts, environment: string, markerPool?: FinalCheckMarkerPool): Promise<void> {
   const task = taskV1.parse(raw);
-  if (environment !== "synthetic_demo" && !(environment === "pilot_no_charge" && process.env.JOBGUARD_LOCAL_V2 === "1")) throw new FinalCheckError("FINAL_CHECK_FORBIDDEN");
+  await requireFinalCheckEnvironment(environment, markerPool);
   if (context.tenantId !== task.tenantId) throw new FinalCheckTaskError("FINAL_CHECK_TASK_TENANT_MISMATCH");
   // Pre-upgrade deliveries have no admitted cycle. Upgrade rests them durably.
   if (!task.cycleId || !task.manifestId || !task.attempt) return;
@@ -84,7 +85,7 @@ export async function executePracticeFinalCheck(context: VerifiedTenantContext, 
       const manifest = await new FinalCheckRepository(pinned).begin(context, task.jobId, "shadow-detection.v1", task.manifestId, task.attempt, task.lockId);
       if (manifest.lockId !== task.lockId || manifest.id !== task.manifestId) throw new FinalCheckError("FINAL_CHECK_FORBIDDEN");
       await executeFinalCheckTask(context, { version: "final-check-task.v1", tenantId: task.tenantId, jobId: task.jobId,
-        lockId: task.lockId, manifestId: manifest.id, executionId: manifest.id }, portsFor(pinned), environment);
+        lockId: task.lockId, manifestId: manifest.id, executionId: manifest.id }, portsFor(pinned), environment, markerPool);
       await lifecycle("SELECT app.final_check_cycle_finish($1,$2,$3,$4,$5,$6,true)", args);
     } catch (error) {
       await lifecycle("SELECT app.final_check_cycle_finish($1,$2,$3,$4,$5,$6,false)", args);

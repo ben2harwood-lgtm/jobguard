@@ -58,7 +58,7 @@ Object.assign(tasks,{
 // SV-5 practice run: the checked lock trigger or owner request queues identifiers; this worker alone
 // freezes the manifest, examines each frozen source honestly, reconciles and publishes the completion record.
 const finalCheckEnvironment=process.env.JOBGUARD_ENV??"disabled";
-const practiceRun=new FinalCheckWorker(practiceFinalCheckPorts(shadowPool,runtimePool,createHash("sha256").update(generatePracticePng()).digest("hex"),createHash("sha256").update(generatePracticePng("j3-drainage-photo")).digest("hex"),createHash("sha256").update(generatePracticePng("electrical-certificate")).digest("hex")),finalCheckEnvironment);
+const practiceRun=new FinalCheckWorker(practiceFinalCheckPorts(shadowPool,runtimePool,createHash("sha256").update(generatePracticePng()).digest("hex"),createHash("sha256").update(generatePracticePng("j3-drainage-photo")).digest("hex"),createHash("sha256").update(generatePracticePng("electrical-certificate")).digest("hex")),finalCheckEnvironment,runtimePool);
 const finalCheckRepository=new FinalCheckRepository(shadowPool);
 const completionRepository=new FinalCheckCompletionRepository(shadowPool);
 const finalCheckExecutionPorts:FinalCheckExecutionPorts={
@@ -66,12 +66,12 @@ const finalCheckExecutionPorts:FinalCheckExecutionPorts={
  execute:practiceRun.execute.bind(practiceRun),
  publish:completionRepository.publish.bind(completionRepository),
 };
-registerFinalCheckTask(tasks,async parsed=>{await executeFinalCheckTask(queueContext({tenantId:parsed.tenantId}),parsed,finalCheckExecutionPorts,finalCheckEnvironment);});
+registerFinalCheckTask(tasks,async parsed=>{await executeFinalCheckTask(queueContext({tenantId:parsed.tenantId}),parsed,finalCheckExecutionPorts,finalCheckEnvironment,runtimePool);});
 registerPracticeFinalCheckTasks(tasks,async parsed=>executePracticeFinalCheck(queueContext({tenantId:parsed.tenantId}),parsed,shadowPool,pinned=>{
  const repository=new FinalCheckRepository(pinned),completion=new FinalCheckCompletionRepository(pinned);
- const worker=new FinalCheckWorker(availabilitySafeFinalCheckPorts(practiceFinalCheckPorts(pinned,runtimePool,createHash("sha256").update(generatePracticePng()).digest("hex"),createHash("sha256").update(generatePracticePng("j3-drainage-photo")).digest("hex"),createHash("sha256").update(generatePracticePng("electrical-certificate")).digest("hex"))),finalCheckEnvironment);
+ const worker=new FinalCheckWorker(availabilitySafeFinalCheckPorts(practiceFinalCheckPorts(pinned,runtimePool,createHash("sha256").update(generatePracticePng()).digest("hex"),createHash("sha256").update(generatePracticePng("j3-drainage-photo")).digest("hex"),createHash("sha256").update(generatePracticePng("electrical-certificate")).digest("hex"))),finalCheckEnvironment,runtimePool);
  return {read:repository.manifest.bind(repository),execute:worker.execute.bind(worker),publish:completion.publish.bind(completion)};
-},finalCheckEnvironment));
+},finalCheckEnvironment,runtimePool));
 // Demo-only DEMO-J3 guide step: the practice builder asks, this worker holds signals from saved sources before lock.
 const practicePhotoHash=(fixture:"completion-photo"|"j3-drainage-photo")=>createHash("sha256").update(generatePracticePng(fixture)).digest("hex");
 const practiceHoldReader=new ShadowObservationReader(runtimePool,{async decode(source){return source.kind==="completion_photo"?decodePracticePhoto(source.sha256,practicePhotoHash("completion-photo"),practicePhotoHash("j3-drainage-photo")):null;}},shadowPool);
