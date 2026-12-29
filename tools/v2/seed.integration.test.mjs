@@ -18205,19 +18205,43 @@ test("V2-DF-11 accounts export: each builder downloads only their own firm's mon
 });
 
 // cdx-q2-export-number-order
+// accountsCsv quotes every field. Only a CRLF after the closing quote ends a record.
+function accountsCsvRows(csv) {
+  const cell = /"((?:[^"]|"")*)"(,|\r\n)/uy;
+  const rows = [];
+  let row = [];
+  while (cell.lastIndex < csv.length) {
+    const match = cell.exec(csv);
+    assert.ok(match, "expected a quoted accounts CSV field and delimiter");
+    row.push(match[1].replaceAll('""', '"'));
+    if (match[2] === "\r\n") {
+      rows.push(row);
+      row = [];
+    }
+  }
+  assert.equal(row.length, 0, "incomplete accounts CSV record");
+  return rows;
+}
+
 test("accounts export orders one firm's same-day invoices and credits across 99", async () => {
   const day = "2027-03-17";
+  const title = 'Kitchen, "West"\r\nSecond floor';
   for (const sequence of [101, 98, 100, 99]) {
     const { jobId } = await pxLiveJob();
+    if (sequence === 99) {
+      await admin.query("UPDATE app.job SET title = $3 WHERE tenant_id = $1 AND id = $2", [DEMO_TENANT_ID, jobId, title]);
+    }
     await df11Money(jobId, { invoiceDay: day, paidDay: day, billDay: day, creditDay: day, hostile: "Fictional", sequence });
   }
   const { cookies } = await signIn("builder");
   const response = await request(`/api/v2-backend/accounts/export?kind=invoices&format=xero&from=${day}&to=${day}`, { cookies });
   assert.equal(response.status, 200);
-  // Xero's second column is *InvoiceNumber. The contact can contain commas and escaped quotes.
-  const numbers = (await response.text()).split("\r\n").slice(1)
-    .map(line => [...line.matchAll(/"((?:[^"]|"")*)"/gu)][1]?.[1])
-    .filter(number => /^DF11C?-\d+$/u.test(number));
+  const [header, ...rows] = accountsCsvRows(await response.text());
+  assert.deepEqual(header.slice(0, 3), ["*ContactName", "*InvoiceNumber", "Reference"]);
+  for (const row of rows) assert.equal(row.length, header.length);
+  assert.equal(rows.find(row => row[1] === "DF11-99")?.[2], title);
+  assert.equal(rows.find(row => row[1] === "DF11C-99")?.[2], title);
+  const numbers = rows.map(row => row[1]).filter(number => /^DF11C?-\d+$/u.test(number));
   assert.deepEqual(numbers, ["DF11-98", "DF11-99", "DF11-100", "DF11-101",
     "DF11C-98", "DF11C-99", "DF11C-100", "DF11C-101"]);
 });
