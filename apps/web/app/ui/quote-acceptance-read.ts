@@ -10,6 +10,7 @@ const version = z.number().int().positive();
 export const quoteAcceptanceReadV1 = z.object({
   version: z.literal(1), environment: z.literal("synthetic_demo"), jobId: uuid,
   jobStatus: z.string(), jobRevision: z.number().int().nonnegative(),
+  openedAt: z.iso.datetime().nullable().optional(),
   currentDocument: z.object({ id: uuid, version, hash, netPence: pence, totalPence: pence }).nullable(),
   activeAcceptance: z.object({
     id: uuid, documentId: uuid, documentVersion: version, documentHash: hash,

@@ -124,6 +124,20 @@ for (const width of [1280, 360]) {
       await page.bringToFront();
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
       await expect(page.getByText("Customer accepted: authenticated customer", { exact: true })).toBeVisible();
+      const main = page.getByRole("main");
+      const checkTimes = async () => {
+        for (const [id, label] of [["customer-opened-time", "Opened"], ["customer-acceptance-time", "Accepted"]]) {
+          const row = main.getByTestId(id);
+          await expect(row).toBeVisible();
+          const iso = await row.locator("time").getAttribute("datetime");
+          const london = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", day: "numeric",
+            month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
+          await expect(row).toHaveText(label + " " + london);
+        }
+      };
+      await checkTimes();
+      await page.reload();
+      await checkTimes();
       await shot(page, `q99-builder-accepted-${width}.png`);
     } catch (error) {
       for (const [index, open] of [...builder.pages(), ...visitor.pages()].entries()) await shot(open, `q99-failure-${width}-${index}.png`);

@@ -12307,8 +12307,13 @@ test("Q99: a V2 practice job issues a customer link; the customer signs in, read
   await settleQueue();
   assert.equal((await admin.query("SELECT status FROM app.action_outbox WHERE id = $1", [grant.outbox_id])).rows[0].status, "pending");
 
+  const builderQuote = createWorkspaceApplication({ pool: runtime, sessionId: w.sessionId }).quote;
+  assert.equal((await builderQuote.acceptanceView(w.job)).openedAt, null);
   const signedIn = await q99SignIn(k);
   assert.equal(signedIn.status, 200);
+  const openedAt = (await admin.query("SELECT issued_at FROM app.customer_portal_session WHERE tenant_id=$1 AND grant_id=$2",
+    [w.tenantId, grant.id])).rows[0].issued_at.toISOString();
+  assert.equal((await builderQuote.acceptanceView(w.job)).openedAt, openedAt);
   // A used link refuses.
   assert.deepEqual(await q99SignIn(k), { status: 401, body: { code: "CUSTOMER_REFUSED" } });
   const view = await json(await q99Read(signedIn.cookie, w.job));
@@ -12329,6 +12334,8 @@ test("Q99: a V2 practice job issues a customer link; the customer signs in, read
   // The builder sees the authenticated acceptance on its own quote read.
   const builderView = await createWorkspaceApplication({ pool: runtime, sessionId: w.sessionId }).quote.acceptanceView(w.job);
   assert.match(JSON.stringify(builderView), /"customer_portal"/u);
+  assert.equal(builderView.openedAt, openedAt);
+  assert.equal(builderView.activeAcceptance.documentVersion, grant.quote_document_version);
 });
 
 test("#1132 + Q99: a customer signed in through the V2 link sees the rooms, the bathroom as one figure, and no bathroom line prices", async () => {
@@ -12639,6 +12646,13 @@ test("Q99 knock-on: a customer of one firm's V2 job can't reach the other firm's
   const a = await q99Linked("builder");
   const b = await q99Linked("second-builder");
   assert.equal(a.tenantId, b.tenantId, "both firms share the practice tenant");
+  const { context: firmB } = await authenticatePracticeSession(runtime, b.sessionId);
+  const opened = (job, doc) => withTenant(runtime, firmB, async db =>
+    (await db.$client.query("SELECT app.v2_quote_opened_at($1,$2) AS opened", [job, doc])).rows[0].opened);
+  assert.ok(await opened(b.job, b.documentId));
+  assert.equal(await opened(a.job, a.documentId), null);
+  assert.equal(await opened(b.job, a.documentId), null);
+  await assert.rejects(createWorkspaceApplication({ pool: runtime, sessionId: b.sessionId }).quote.acceptanceView(a.job));
   const paths = {
     variation: (t, j, c, d) => ["SELECT identity.customer_variation($1,$2,$3,$4,NULL) result", [t, j, c, d]],
     stages: (t, j, c, d) => ["SELECT identity.customer_stages($1,$2,$3,$4,NULL,NULL,NULL) result", [t, j, c, d]],

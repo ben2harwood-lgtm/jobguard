@@ -247,3 +247,20 @@ it("a quote becoming read-only keeps saved reads available but blocks even a sta
   click(tree, "Load the saved acceptance"); await settle();
   expect(text(render(jobId, { readOnly: true }))).toContain("do not yet confirm"); expect(posts()).toHaveLength(1);
 });
+
+it.each([["12", "Dec", "09"], ["06", "Jun", "10"]])("shows London link and acceptance times in month %s", async (month, label, hour) => {
+  const stamp = `2026-${month}-28T09:`;
+  const openedAt = stamp + "27:00.000Z", acceptedAt = stamp + "28:37.290Z";
+  read = async () => response({ ...empty(), openedAt });
+  render(); await settle();
+  expect(text(render())).toContain(`Opened 28 ${label}, ${hour}:27`);
+  const view = commit({ documentId, documentHash: hash, documentVersion: 2, acceptedAt,
+    statedCustomerName: "Customer", statedMethod: "email", commandId: crypto.randomUUID(), version: "quote-acceptance-command.v1" });
+  read = async () => response({ ...view, openedAt, activeAcceptance: { ...view.activeAcceptance, method: "customer_portal" } });
+  window.dispatchEvent(new Event("focus")); await settle();
+  const panel = text(render());
+  expect(panel).toContain(`Opened 28 ${label}, ${hour}:27`);
+  expect(panel).toContain(`Accepted 28 ${label}, ${hour}:28`);
+  expect(panel).not.toContain(acceptedAt);
+  expect(panel).toContain("Accepted document v2");
+});
