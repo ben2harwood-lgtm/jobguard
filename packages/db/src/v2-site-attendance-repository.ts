@@ -2,6 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { appendAuditBatch } from "./audit.js";
+import { PracticeAccessError } from "./practice-session.js";
+import { requireLiveJob, WatchdogError } from "./watchdog.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 
 const uuid = z.uuid().transform(value => value.toLowerCase());
@@ -37,7 +39,7 @@ export type SiteAttendanceView = {
 export class SiteAttendanceError extends Error {
   constructor(readonly code: "SITE_ATTENDANCE_INVALID" | "SITE_ATTENDANCE_VERSION_CONFLICT" |
     "SITE_ATTENDANCE_COMMAND_CONFLICT" | "SITE_ATTENDANCE_EDITOR_REQUIRED" | "SITE_ATTENDANCE_DAY_OUT_OF_RANGE" |
-    "CREW_CONTACT_UNAVAILABLE") {
+    "CREW_CONTACT_UNAVAILABLE" | "SITE_ATTENDANCE_JOB_NOT_LIVE") {
     super(code);
   }
 }
@@ -74,6 +76,14 @@ export class SiteAttendanceRepository {
     return withTenant(this.pool, context, async database => {
       const { $client: client } = database;
       const editor = await this.editor(client, sessionId);
+      // As for task progress, lock the live job before even an exact replay.
+      try {
+        await requireLiveJob(database, jobId);
+      } catch (error) {
+        if (error instanceof WatchdogError && error.code === "JOB_NOT_LIVE") throw new SiteAttendanceError("SITE_ATTENDANCE_JOB_NOT_LIVE");
+        if (error instanceof WatchdogError && error.code === "JOB_NOT_FOUND") throw new PracticeAccessError("NOT_FOUND");
+        throw error;
+      }
       const crewId = command.person.kind === "crew" ? command.person.crewId : null;
       const personRef = crewId ?? editor;
 

@@ -96,6 +96,7 @@ describe("V2-F8 attendance route", () => {
   it("maps attendance refusals to typed codes", async () => {
     vi.stubEnv("JOBGUARD_LOCAL_V2", "1");
     const cases: [SiteAttendanceError["code"], number, string][] = [
+      ["SITE_ATTENDANCE_JOB_NOT_LIVE", 409, "SITE_ATTENDANCE_JOB_NOT_LIVE"],
       ["SITE_ATTENDANCE_INVALID", 400, "SITE_ATTENDANCE_INVALID"],
       ["SITE_ATTENDANCE_VERSION_CONFLICT", 409, "SITE_ATTENDANCE_VERSION_CONFLICT"],
       ["CREW_CONTACT_UNAVAILABLE", 422, "CREW_CONTACT_UNAVAILABLE"],
