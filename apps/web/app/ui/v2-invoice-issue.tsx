@@ -90,7 +90,8 @@ export function v2IssueRefusal(body: { code?: string; reason?: string } | null):
 }
 
 type IssueProps = { jobId: string; locked?: LockedRevision | null; blocked?: boolean;
-  onV2?: (v2: boolean) => void; stage?: StageToIssue | undefined; onStageIssued?: ((issued: boolean) => void) | undefined };
+  onV2?: (v2: boolean) => void; stage?: StageToIssue | undefined; /** true issued, false not issued, null couldn't check (Codex BK4: Withdraw stays off until a read says). */
+  onStageIssued?: ((issued: boolean | null) => void) | undefined };
 
 /**
  * Outside review: keyed by job, so the panel starts afresh on another job. No VAT answer, issued state, pending command
@@ -120,9 +121,10 @@ function V2InvoiceIssuePanel({ jobId, locked = null, blocked = false, onV2, stag
   // command is sent while the saved history catches up (outside review P2).
   const reads = useRef(0), accepted = useRef(false);
   // Codex BA21: what the stage card is told. An accepted issue counts as issued from that moment, whatever a read that
-  // hasn't caught up yet says, so Withdraw never comes back for it. A read that fails still answers, so the card never
-  // waits for ever (the database refuses to withdraw an issued draft either way: 2322's issued guard).
-  const reportStage = (issued: boolean) => onStageIssuedRef.current?.(issued || accepted.current);
+  // hasn't caught up yet says, so Withdraw never comes back for it. A read that fails answers "couldn't check" (null), never
+  // "not issued", so the card says so and keeps Withdraw off until Try again reads it (Codex BK4; the database also
+  // refuses to withdraw an issued draft: 2322's issued guard).
+  const reportStage = (issued: boolean | null) => onStageIssuedRef.current?.(accepted.current ? true : issued);
   const load = useCallback(async () => {
     const read = ++reads.current, latest = () => read === reads.current;
     try {
@@ -131,19 +133,19 @@ function V2InvoiceIssuePanel({ jobId, locked = null, blocked = false, onV2, stag
       // Outside review: the stage card waits for this answer before offering Withdraw. Off V2, nothing can be issued.
       if (registration.status === 404) { setState("not_v2"); onV2?.(false); reportStage(false); return; }
       onV2?.(true);
-      if (registration.status === 401 || registration.status === 403) { setState("not_owner"); reportStage(false); return; }
-      if (!registration.ok) { setState("failed"); reportStage(false); return; }
+      if (registration.status === 401 || registration.status === 403) { setState("not_owner"); reportStage(null); return; }
+      if (!registration.ok) { setState("failed"); reportStage(null); return; }
       const registered = await registration.json() as { registration?: Registration; pilot?: boolean };
       if (!latest()) return;
       const stage = stageRef.current;
       // Pilot only, decided before the number run is needed: outside the pilot a stage panel shows nothing (Codex BA21).
       if (stage && registered.pilot !== true) { setState("not_v2"); reportStage(false); return; }
-      if (!run.ok) { setState("failed"); reportStage(false); return; }
+      if (!run.ok) { setState("failed"); reportStage(null); return; }
       if (stage) {
         // Whether this draft is issued comes from the job's saved stage invoices.
         const saved = await jobPageFetch(`/api/jobs/${encodeURIComponent(jobId)}/stage-invoices`, { cache: "no-store" });
         if (!latest()) return;
-        if (!saved.ok) { setState("failed"); reportStage(false); return; }
+        if (!saved.ok) { setState("failed"); reportStage(null); return; }
         const { stageInvoices } = await saved.json() as { stageInvoices: { id: string; number: string; quoteRevisionId: string; stageIndex: number; draftNo: number }[] };
         const mine = stageInvoices.find(row => row.quoteRevisionId === stage.quoteRevisionId && row.stageIndex === stage.stageIndex && row.draftNo === stage.draftNo);
         const next = { registration: registered.registration ?? null, run: (await run.json()).run ?? null, issued: mine ? { number: mine.number, id: mine.id } : null, pilot: true };
@@ -163,7 +165,7 @@ function V2InvoiceIssuePanel({ jobId, locked = null, blocked = false, onV2, stag
       const next = { registration: registered.registration ?? null, run: (await run.json()).run ?? null,
         issued: first ? { number: first.number } : null, pilot: registered.pilot === true };
       if (latest()) setState(next);
-    } catch { if (latest()) { setState("failed"); reportStage(false); } }
+    } catch { if (latest()) { setState("failed"); reportStage(null); } }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- stageKey stands for the stage
   }, [onV2, jobId, stageKey]);
   useEffect(() => {
