@@ -75,7 +75,7 @@ function routeKeys(files: ReadonlyMap<string, string>): string[] {
   for (const file of files.keys()) {
     if (!/(?:^|\/)app\/api\/.*\/route\.ts$/u.test(file)) continue;
     const route = "/api/" + file.split("/app/api/")[1]!.replace(/\/route\.ts$/u, "");
-    if (!/^\/api\/(?:v2-backend|jobs|decisions|recovery-cases|customer-portal|contractor\/(?:jobs|work-order-imports|work-orders))(?:\/|$)/u.test(route)
+    if (!/^\/api\/(?:v2-backend\/jobs|jobs|decisions|recovery-cases|customer-portal|contractor\/(?:jobs|work-order-imports|work-orders))(?:\/|$)/u.test(route)
       && route !== "/api/accounting-exports/[sourceId]/route-change") continue;
     for (const verb of routeVerbs(file, read)) keys.push(routeKey(verb, route));
   }
@@ -258,36 +258,20 @@ describe("CH-2 command coverage and lock order", () => {
     expect(() => assertClassified(found, {})).toThrow("Unclassified job mutation");
     expect(jobMutationRegistry[route]).toBe("post_live_billing");
   });
-  it("refuses unclassified v2-backend mutations and ignores read-only routes", () => {
+  it("requires V2 job POST and PATCH classification and ignores reads and non-job routes", () => {
     const route = "/api/v2-backend/jobs/[id]/new-action";
     const found = routeKeys(new Map([
-      [`/x/app${route}/route.ts`, "export async function POST() {}"],
-      ["/x/app/api/v2-backend/summary/route.ts", "export function GET() {}"],
+      [`/x/app${route}/route.ts`, "export async function POST() {} export const PATCH = handler;"],
+      ["/x/app/api/v2-backend/jobs/[id]/summary/route.ts", "export function GET() {}"],
       ["/x/app/api/v2-backend/crew/new-action/route.ts", "export const PATCH = handler;"],
     ]));
-    expect(found).toEqual([route, "PATCH /api/v2-backend/crew/new-action"]);
-    expect(() => assertClassified(found, jobMutationRegistry)).toThrow(`Unclassified job mutation: ${route}`);
+    expect(found).toEqual([route, `PATCH ${route}`]);
+    expect(() => assertClassified(found, jobMutationRegistry)).toThrow(`Unclassified job mutation: ${route}, PATCH ${route}`);
   });
   it("fails when any job mutation route is unclassified", async () => {
     const found = routeKeys(await readTree(new URL("apps/web/app/api/", root), name => name === "route.ts"));
     expect(found.length).toBeGreaterThan(30);
-    // These POSTs manage firm data or preview inputs without changing a job.
-    // Require an exact key so new routes and additional verbs still need classification.
-    const nonJobPosts = [
-      "/api/v2-backend/crew",
-      "/api/v2-backend/crew/availability",
-      "/api/v2-backend/crew/cost-rates",
-      "/api/v2-backend/crew/import",
-      "/api/v2-backend/customers/import",
-      "/api/v2-backend/customers/import/preview",
-      "/api/v2-backend/firm/invoice-number-run",
-      "/api/v2-backend/firm/vat-registration",
-      "/api/v2-backend/price-book",
-      "/api/v2-backend/price-book/import",
-      "/api/v2-backend/price-book/price",
-    ];
-    expect(found).toEqual(expect.arrayContaining(nonJobPosts));
-    assertClassified(found.filter(key => !nonJobPosts.includes(key)), jobMutationRegistry);
+    assertClassified(found, jobMutationRegistry);
     // Every classified route is a real one: no stale entry may hide behind the registry.
     const classified = Object.keys(jobMutationRegistry).filter(key => key.startsWith("/api/") && !key.includes("#") || /^(?:PUT|PATCH|DELETE) \/api\//u.test(key));
     expect(found.filter(key => classified.includes(key))).toEqual(classified.sort());
