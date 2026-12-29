@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "lanes": {
+    "main-parties-separation-tests": {
+      "branches": ["codex/sandbox/cdx-l9-parties-separation-tests"],
+      "note": "Check the exact forged-tenant refusal and deny branch access to a team-scoped admin.",
+      "allow": ["packages/db/test/contractor-parties.integration.test.ts"]
+    }
+  }
+}
