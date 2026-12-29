@@ -1,5 +1,7 @@
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { SnagRegisterScreen } from "./v2-snag-register";
+import { selfCheckNote } from "./v2-snag-register-label";
 
 // Codex outside review BA4 P2: the one-person rule is screen-only, so prove it on the screen itself. The register's crew
 // list decides "on its own"; a lone builder can check their own fix, a builder with crew can't but can pick someone else.
@@ -22,8 +24,7 @@ vi.mock("react", async original => {
   const actual = await original<typeof React>();
   return { ...actual, useState: hooks.useState, useCallback: hooks.useCallback, useEffect: hooks.useEffect };
 });
-const { SnagRegisterScreen } = await import("./v2-snag-register");
-const { selfCheckNote } = await import("./v2-snag-register-label");
+
 
 type El = React.ReactElement<Record<string, unknown>>;
 const kids = (node: React.ReactNode): El[] => Array.isArray(node) ? node.flatMap(kids)
