@@ -339,3 +339,75 @@ describe("G1 fault 9: the next invoice on a job starts from the last issued invo
     }
   });
 });
+
+describe("Codex BA21: the stage card is told an accepted issue at once, and always gets an answer", () => {
+  const stage = { quoteRevisionId: "18000000-0000-4000-8000-000000000009", stageIndex: 1, draftNo: 2, label: "Stage 1", deposit: false };
+  const mount = (answer: (input: string, init?: RequestInit) => unknown) => {
+    const told: boolean[] = [], posts: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+      if (init?.method === "POST") posts.push(JSON.parse(String(init.body)));
+      return answer(input, init);
+    }));
+    const draw = () => {
+      hooks.render();
+      let tree: React.ReactNode = V2InvoiceIssue({ jobId, locked: null, blocked: false, stage, onStageIssued: (issued: boolean) => { told.push(issued); } });
+      while (React.isValidElement(tree) && typeof tree.type === "function") tree = (tree.type as (props: unknown) => React.ReactNode)(tree.props);
+      hooks.effects(); return tree;
+    };
+    return { told, posts, draw };
+  };
+  const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
+  const pilotRegistration = ok({ registration: { revision: 1, registered: false, vatNumber: null }, pilot: true });
+
+  it("an accepted issue is reported issued before the stage invoices read catches up, and a stale read never takes it back", async () => {
+    const { told, posts, draw } = mount((input, init) => {
+      if (init?.method === "POST") return ok({});
+      if (input.includes("vat-registration")) return pilotRegistration;
+      if (input.includes("invoice-number-run")) return ok({ run });
+      if (input.endsWith("/stage-invoices")) return ok({ stageInvoices: [] });
+      throw new Error(`unexpected ${input}`);
+    });
+    draw(); await tick();
+    expect(told).toEqual([false]);
+    for (const [index, value] of ["private", "existing_home", "no", "no"].entries()) choose(selects(draw())[index]!, value);
+    const form = children(draw()).find(node => node.type === "form")!;
+    (form.props.onSubmit as (event: unknown) => void)({ preventDefault() {} }); await tick(); await tick();
+    expect(posts).toHaveLength(1);
+    draw();
+    // Told issued on acceptance; the read that still shows no invoice says issued too, never "not issued".
+    expect(told.slice(1).length).toBeGreaterThan(0);
+    expect(told.slice(1).every(Boolean)).toBe(true);
+  });
+
+  const failed = { ok: false, status: 503, json: async () => ({}) };
+  for (const [name, registrationCase, runCase] of [
+    ["a sign-in that isn't the builder's (403)", "forbidden", "ok"],
+    ["a registration read that fails (503)", "failed", "ok"],
+    ["a number-run read that fails in the pilot", "pilot", "failed"],
+    ["a stage invoices read that fails", "pilot", "ok"],
+  ] as const) {
+    it(`${name} still answers the card, so it never waits for ever`, async () => {
+      const registration = registrationCase === "pilot" ? pilotRegistration : registrationCase === "failed" ? failed
+        : { ok: false, status: 403, json: async () => ({}) };
+      const { told, draw } = mount(input => {
+        if (input.includes("vat-registration")) return registration;
+        if (input.includes("invoice-number-run")) return runCase === "ok" ? ok({ run }) : failed;
+        if (input.endsWith("/stage-invoices")) return failed;
+        throw new Error(`unexpected ${input}`);
+      });
+      draw(); await tick(); await tick();
+      expect(told).toEqual([false]);
+    });
+  }
+
+  it("outside the pilot a stage panel shows nothing and answers the card even when the number run can't be read", async () => {
+    const { told, draw } = mount(input => {
+      if (input.includes("vat-registration")) return ok({ registration: { revision: 1, registered: true, vatNumber: "GB123456789" }, pilot: false });
+      if (input.includes("invoice-number-run")) return { ok: false, status: 503, json: async () => ({}) };
+      throw new Error(`unexpected ${input}`);
+    });
+    draw(); await tick(); await tick();
+    expect(told).toEqual([false]);
+    expect(children(draw()).some(node => node.type === "form")).toBe(false);
+  });
+});

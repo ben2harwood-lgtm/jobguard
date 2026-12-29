@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SYNTHETIC_INVOICE_WATERMARK } from "./customer-billing.js";
 import { PILOT_CREDIT_NOTE_HEADING, PILOT_INVOICE_HEADING, pilotInvoiceDocumentV1, pilotInvoiceMissing, pilotInvoiceMissingReason, pilotInvoiceText,
-  renderPilotInvoicePdf, type PilotInvoiceDocument } from "./pilot-invoice.js";
+  pilotInvoiceTextWidth, renderPilotInvoicePdf, type PilotInvoiceDocument } from "./pilot-invoice.js";
 
 // PILOT-INVOICE: the plain invoice a pilot builder hands to their customer (deposit, stage and final).
 const supplier = { name: "Harbour Joinery Ltd", addressLines: ["4 Quay Street", "Bristol", "BS1 4XX"], email: "office@harbour.test", phone: "0117 000 0000" };
@@ -147,10 +147,62 @@ describe("CREDIT-NOTE A document", () => {
     expect(rows).toContain("Total credited: £100.00");
     expect(rows.join("\n")).not.toMatch(/VAT registration|VAT credited/u);
   });
-  it("takes the VAT main's credit routine worked out (a penny either way), but never more, and must name the invoice it corrects", () => {
+  it("takes the VAT main's credit routine worked out, and must name the invoice it corrects", () => {
     expect(pilotInvoiceDocumentV1.safeParse(credit({ taxPence: 2_001, totalPence: 12_001, due: { netPence: 10_000, taxPence: 2_001, totalPence: 12_001 } })).success).toBe(true);
-    expect(pilotInvoiceDocumentV1.safeParse(credit({ taxPence: 2_100, totalPence: 12_100, due: { netPence: 10_000, taxPence: 2_100, totalPence: 12_100 } })).success).toBe(false);
+    // Its figures must still add up.
+    expect(pilotInvoiceDocumentV1.safeParse(credit({ taxPence: 2_001, totalPence: 12_000, due: { netPence: 10_000, taxPence: 2_001, totalPence: 12_000 } })).success).toBe(false);
     expect(pilotInvoiceDocumentV1.safeParse(credit({ corrects: undefined })).success).toBe(false);
     expect(pilotInvoiceDocumentV1.safeParse(deposit({ corrects: { number: "INV-3", issuedOn: "2027-03-01", reason: "No" } })).success).toBe(false);
   });
 });
+
+// Codex BA24: whole account £400.08 + £80.02; three stages of £100.02 + £20.00 each taken off; the final invoice's £100.02
+// left carries £20.02 VAT. A full credit takes exactly that, and its paper parses and prints.
+describe("CREDIT-NOTE A: a full credit after several rounded stage deductions", () => {
+  it("a credit of £100.02 + £20.02 is a valid credit note and its PDF renders", () => {
+    const document = credit({ lines: [{ description: "Credit for INV-3", netPence: 10_002 }], netPence: 10_002, taxPence: 2_002,
+      totalPence: 12_004, due: { netPence: 10_002, taxPence: 2_002, totalPence: 12_004 } });
+    expect(pilotInvoiceDocumentV1.safeParse(document).success).toBe(true);
+    const pdf = pdfString(document);
+    expect(pdf).toContain("VAT credited at 20%: \\24320.02");
+  });
+});
+
+// Codex BA18: the PDF's lines are measured, not counted, and each line's amount has its own right-hand column.
+describe("PILOT-INVOICE PDF layout", () => {
+  const placed = (pdf: string) => [...pdf.matchAll(/1 0 0 1 ([\d.]+) ([\d.]+) Tm (?:\/F2 18 Tf )?\(((?:[^()\\]|\\.)*)\) Tj/gu)]
+    .map(([, x, y, raw]) => ({ x: Number(x), y: Number(y), text: raw!.replace(/\\([0-7]{3})/gu, (_, octal: string) => String.fromCharCode(parseInt(octal, 8))).replace(/\\(.)/gu, "$1") }));
+  const wide = "W".repeat(60), big = 999_999_999;
+  const document = () => deposit({ lines: [{ description: `${wide} | 20% | £1.00 then more words to wrap onto further lines`, netPence: big }],
+    netPence: big, taxPence: vat(big), totalPence: big + vat(big), due: { netPence: big, taxPence: vat(big), totalPence: big + vat(big) } });
+
+  it("measures Helvetica's real widths", () => {
+    expect(pilotInvoiceTextWidth("W")).toBeCloseTo(9.44);
+    expect(pilotInvoiceTextWidth("il")).toBeCloseTo(4.44);
+    expect(pilotInvoiceTextWidth("£1")).toBeCloseTo(11.12);
+  });
+
+  it("a description of wide letters wraps inside its column, and the amount stays whole on the page, right-aligned", () => {
+    const rows = placed(pdfString(document()));
+    expect(rows.length).toBeGreaterThan(20);
+    for (const row of rows.slice(1)) expect(row.x + pilotInvoiceTextWidth(row.text)).toBeLessThanOrEqual(547.01);
+    const amount = rows.find(row => row.text === "20%   £9,999,999.99")!;
+    expect(amount).toBeDefined();
+    expect(amount.x + pilotInvoiceTextWidth(amount.text)).toBeCloseTo(547, 1);
+    // The description's first line on the amount's row ends before the amount begins.
+    const beside = rows.find(row => row.y === amount.y && row.x === 48)!;
+    expect(beside.text.startsWith("W")).toBe(true);
+    expect(48 + pilotInvoiceTextWidth(beside.text)).toBeLessThan(amount.x);
+    // Nothing is lost: every W and every word is printed.
+    expect(rows.map(row => row.text).join("").split("W").length - 1).toBe(60);
+    expect(rows.some(row => row.text.endsWith("further lines"))).toBe(true);
+  });
+
+  it("prints accented names and curly apostrophes as themselves", () => {
+    const named = deposit({ billTo: { ...billTo, name: "José O’Connor" } });
+    const pdf = pdfString(named);
+    expect(pdf).toContain("(Jos\\351 O\\222Connor) Tj");
+    expect(placed(pdf).some(row => row.text === "José O\u0092Connor")).toBe(true);
+  });
+});
+
