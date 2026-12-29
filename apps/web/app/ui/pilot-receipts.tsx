@@ -162,13 +162,14 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, error, designe
   React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const edit = (set: (value: string) => void) => (event: { target: { value: string } }) => { setOver(null); set(event.target.value); };
   // After a payment is saved or undone, the amount box offers what is still owed, and an open "more than is owed" question
-  // is dropped (A8.4): it was asked against a balance that has changed. Codex BA20: only while the box still holds the
-  // amount offered before. An amount the builder typed (a part payment) is kept as typed, never swapped for the balance.
+  // is dropped (A8.4): it was asked against a balance that has changed. Codex BA20/BK3: only while the builder hasn't
+  // typed in the box since it was offered. An amount they typed is kept as typed, never swapped for the balance.
   const settled = `${receipts.length}:${receipts.filter(r => r.reversed).length}`;
   const recorded = React.useRef(settled);
   const offered = React.useRef(amountText(balancePence));
   const typed = React.useRef(false);
-  const editAmount = (value: string) => { typed.current = value !== offered.current; setAmount(value); };
+  // Codex BK3: any edit by hand counts, whatever the value: a typed £450 against £450 owed stays £450 after an undo.
+  const editAmount = (value: string) => { typed.current = true; setAmount(value); };
   React.useEffect(() => {
     if (settled === recorded.current) return;
     recorded.current = settled; offered.current = amountText(balancePence);
