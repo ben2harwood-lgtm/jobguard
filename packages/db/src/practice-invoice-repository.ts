@@ -1,4 +1,3 @@
-import { v2FeatureMode } from "@jobguard/core";
 import { practiceOwnedJobsSql, PracticeAccessError } from "./practice-session.js";
 import { mapRequestBindingRefusal } from "./request-binding-error.js";
 import { createHash, randomUUID } from "node:crypto";
