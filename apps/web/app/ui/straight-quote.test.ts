@@ -1,4 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { PilotModeProvider } from "./pilot-mode";
+Object.assign(globalThis, { React });
 import { EMPTY_DETAILS, emailProblem, markStraight, readDetailsNeeded, SAVING_LABELS, saveNeededDetails, STRAIGHT_LABEL, STRAIGHT_TTL_MS, straightAccepts, straightRowKey, takeStraight } from "./straight-quote";
 
 const jobId = "00000000-0000-4000-8000-0000000000a1";
@@ -106,6 +110,22 @@ describe("CW-26 short customer step", () => {
       customer: { version: "customer.v1", name: "Sam Example", type: "person", email: "sam@example.invalid" },
       site: { version: "site.v1", addressLines: ["1 Test Road"], town: "Leeds", postcode: "LS1 1AA" }, correct: false });
     expect(events).toContain("job-parties-saved");
+  });
+
+  it("BA1-4: in a real pilot deployment the short step takes a real address through saving and the recipient hand-off", async () => {
+    // The mode comes from the deployment's provider, as on the real page: no flag is passed.
+    const pilotTree = (pilot: boolean) => React.createElement(PilotModeProvider, { pilot, children: React.createElement("span") });
+    renderToStaticMarkup(pilotTree(true));
+    try {
+      expect(emailProblem(" Jones@Builder.co.uk ")).toBeNull();
+      expect(emailProblem("sam@example.invalid")).toBe("Enter your customer's real email address. They get an email only when you tap Send.");
+      expect(await saveNeededDetails(jobId, "email", { ...EMPTY_DETAILS, email: " jones@builder.co.uk " })).toEqual({ ok: true, recipient: "jones@builder.co.uk", saved: false });
+      request.mockResolvedValueOnce(Response.json({ jobRevision: 4, current: null })).mockResolvedValueOnce(Response.json({ ok: true }));
+      expect(await saveNeededDetails(jobId, "all", { ...full, email: "jones@builder.co.uk" })).toEqual({ ok: true, recipient: null, saved: true });
+      expect(JSON.parse(String(request.mock.calls[1]![1]?.body)).customer.email).toBe("jones@builder.co.uk");
+      expect(await saveNeededDetails(jobId, "all", full)).toEqual({ ok: false, problem: "Enter your customer's real email address. They get an email only when you tap Send." });
+    } finally { renderToStaticMarkup(pilotTree(false)); }
+    expect(emailProblem("jones@builder.co.uk")).toBe("Use a made-up email ending .invalid. Nothing is sent from practice.");
   });
 
   it("uses details saved meanwhile instead of saving over them", async () => {

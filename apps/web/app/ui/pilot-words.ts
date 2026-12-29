@@ -8,6 +8,12 @@ export const PILOT_FOOTER = "Your own real jobs and records · your customer get
 /** The quote panel's delivery line in the pilot: the real send and its date live in Send to your customer. */
 export const PILOT_DELIVERY_LINE = "Your customer gets this quote only when you tap Send now under Send to your customer, which says when it went.";
 
+/** The same promise as a sentence, for a side note or an account page (PILOT-WORDS BA1-3). */
+export const PILOT_FOOTER_NOTE = "Your customer gets an email only when you tap Send. Nothing is charged.";
+
+/** The delivery line once a quote can no longer be sent (accepted and started, or did not go ahead): BA1-5. */
+export const PILOT_DELIVERY_CLOSED_LINE = "This quote can no longer be sent. Quotes you sent, and when they went, are listed under Sent.";
+
 /** A signed-out builder page in the pilot: it moves to sign in by itself, with a plain link as the fallback. */
 export const PILOT_SIGNED_OUT_TITLE = "Sign in to see your jobs";
 export const PILOT_SIGNED_OUT_LINE = "Taking you to sign in…";

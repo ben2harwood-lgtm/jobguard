@@ -85,6 +85,17 @@ it("offers the existing firm screen only to a verified single owner", () => {
   expect(html.indexOf("Trading name")).toBeLessThan(html.indexOf("Open my jobs"));
 });
 
+it("BA1-1: in the pilot a signed-in owner names their real business, never made-up details", () => {
+  const html = renderToStaticMarkup(<PilotModeProvider pilot>{(() => { state.values = ["", "signin", "", "", "", false, false, "", owner, false, false, null]; return <IdentitySignIn />; })()}</PilotModeProvider>);
+  renderToStaticMarkup(<PilotModeProvider pilot={false}><span/></PilotModeProvider>);
+  expect(html).toContain("Your business details");
+  expect(html).toContain("Enter your business details as your customers should see them.");
+  expect(html).toContain("Trading name");
+  expect(html).toMatch(/<button[^>]*>Open my jobs<\/button>/);
+  // (The fixture account is itself named "Fictional builders", so only the screen's own words are checked.)
+  expect(html).not.toMatch(/made-up|practice business|practice version|nothing is sent/iu);
+});
+
 it.each([
   ["unsigned", null],
   ["non-owner", { ...owner, memberships: [{ ...session.memberships[0], role: "foreman" }] }],

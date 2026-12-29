@@ -507,7 +507,7 @@ function MessagesPanel({ pageSession, tenantId, focus, close }: { pageSession: s
     {view === "messages" ? <div className="rr-empty-inbox"><RailIcon name="message"/><h3>No messages connected.</h3><p>Each job’s customer messages and diary are in its Records tab.</p></div>
       : items === null ? <p role="status">Loading…</p>
       : items === "failed" ? <p role="alert">The Sent list could not be loaded. Nothing was changed. Reload the page to try again.</p>
-      : items === "changed" ? <p role="alert">Your practice session changed. Reload this page to see Sent.</p>
+      : items === "changed" ? <p role="alert">{pilotModeNow() ? "You signed in again in another tab. Reload this page to see Sent." : "Your practice session changed. Reload this page to see Sent."}</p>
       : items === "signed-out" ? <p role="alert">You are signed out. Sign in again to see what you’ve sent.</p>
       : items.length === 0 ? <div className="rr-empty-inbox"><RailIcon name="message"/><h3>Nothing sent yet.</h3><p>{pilotModeNow() ? "When you send a quote it appears here." : "When you send a practice quote it appears here."}</p></div>
       : <ul className="rr-sent-list" aria-label="Sent">{items.map(item => <li key={item.sendId} data-sent-document={item.documentId} data-focused={focus === item.documentId ? "true" : undefined}>
@@ -528,14 +528,14 @@ function SearchPanel({ tenantId, pageSession, close }: { tenantId: string; pageS
   const found = useMemo(() => (jobs ?? []).filter(job => `${job.title} ${job.siteLabel} ${job.customerLabel}`.toLowerCase().includes(term.toLowerCase())), [jobs, term]);
   return <Panel title="Find it in Complete Works" text={pilotModeNow() ? "Search your jobs." : "Search the practice jobs in this workspace."} close={close}>
     <label className="rr-search-field">Search jobs<input type="search" placeholder="Try kitchen…" autoFocus value={term} onChange={event => setTerm(event.target.value)}/></label>
-    <div className="rr-search-results">{failed ? <p role="alert">{changed ? "Your practice session changed. Reload this page to search its jobs." : "Your jobs could not be loaded. Nothing was changed."} <button type="button" className="btn small" onClick={() => window.location.reload()}>Reload</button></p> : jobs === null ? <p>Loading…</p> : found.length ? found.map(job => <button key={job.id} type="button" onClick={() => { close(); router.push(`/jobs/${job.id}/overview`); }}><strong>{job.title}</strong><small>{known(job.siteLabel) || jobStatusLabels[job.status]}</small><RailIcon name="arrow"/></button>) : <p>No matching practice jobs.</p>}</div>
+    <div className="rr-search-results">{failed ? <p role="alert">{changed ? (pilotModeNow() ? "You signed in again in another tab. Reload this page to search your jobs." : "Your practice session changed. Reload this page to search its jobs.") : "Your jobs could not be loaded. Nothing was changed."} <button type="button" className="btn small" onClick={() => window.location.reload()}>Reload</button></p> : jobs === null ? <p>Loading…</p> : found.length ? found.map(job => <button key={job.id} type="button" onClick={() => { close(); router.push(`/jobs/${job.id}/overview`); }}><strong>{job.title}</strong><small>{known(job.siteLabel) || jobStatusLabels[job.status]}</small><RailIcon name="arrow"/></button>) : <p>{pilotModeNow() ? "No matching jobs." : "No matching practice jobs."}</p>}</div>
   </Panel>;
 }
 
 function SettingsPanel({ workspace, close }: { workspace: Workspace; close: () => void }) {
   function choose(id: string) { try { localStorage.setItem(TENANT_KEY, id); } catch { /* storage unavailable */ } window.location.reload(); }
   return <Panel title={pilotModeNow() ? "Your firm" : `${workspace.session.principal.displayName}’s practice workspace`} text={pilotModeNow() ? "Your own real records. Nothing is charged." : "Signed in to a synthetic demo only. Nothing here can send a message, take a payment or create a Complete Works fee."} close={close}>
-    <div className="rr-profile-options">{workspace.session.tenants.map(tenant => <button key={tenant.id} type="button" aria-pressed={tenant.id === workspace.tenantId} onClick={() => choose(tenant.id)}>{tenant.id === workspace.tenantId ? "✓ " : ""}{tenant.name}</button>)}<a href="/more">Practice tools and contractor views →</a></div>
+    <div className="rr-profile-options">{workspace.session.tenants.map(tenant => <button key={tenant.id} type="button" aria-pressed={tenant.id === workspace.tenantId} onClick={() => choose(tenant.id)}>{tenant.id === workspace.tenantId ? "✓ " : ""}{tenant.name}</button>)}<a href="/more">{pilotModeNow() ? "More tools →" : "Practice tools and contractor views →"}</a></div>
   </Panel>;
 }
 
@@ -600,7 +600,7 @@ export function StateScreen({ load, retry, title, active = "jobs" }: { load: Loa
         <p style={{ marginTop: 18 }}>Made-up jobs only. Nothing is sent or charged.</p>
       </div>
     </Card>
-    : load.state === "changed" ? <Card title="Your practice session changed"><div className="card-body"><p role="alert">Another tab signed in to a different practice session. Nothing was saved here. Reload to continue in that session.</p><div style={{ marginTop: 18 }}><button type="button" className="btn primary" onClick={retry}>Reload</button></div></div></Card>
+    : load.state === "changed" ? <Card title={pilotModeNow() ? "You signed in again in another tab" : "Your practice session changed"}><div className="card-body"><p role="alert">{pilotModeNow() ? "Another tab signed in again, maybe as a different person. Nothing was saved here. Reload to carry on as that sign-in." : "Another tab signed in to a different practice session. Nothing was saved here. Reload to continue in that session."}</p><div style={{ marginTop: 18 }}><button type="button" className="btn primary" onClick={retry}>Reload</button></div></div></Card>
     : <Card title="Your jobs did not load"><div className="card-body"><p role="alert">Nothing changed. Please try again.</p><div style={{ marginTop: 18 }}><button type="button" className="btn primary" onClick={retry}>Try again</button></div></div></Card>;
   return <Shell workspace={null} title={title} subtitle="One place to manage the job, spot problems early and know what comes next." active={active}><div className="rr-state">{body}</div></Shell>;
 }
