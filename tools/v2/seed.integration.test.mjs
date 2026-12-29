@@ -9,7 +9,7 @@ import { createIdentityApplication } from "../../apps/api/dist/auth/index.js";
 import { PlanClashApplication, SwapTellApplication, createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
 import { M1_QUOTE_POLICY, quoteDocumentV1, renderQuotePdf, sameCustomerProposals, statesPrice } from "../../packages/core/dist/index.js";
 import { CrewBriefRepository, DEMO_TENANT_ID, MaterialsEnquiryRepository, MeasurementRepository, WorkPlanRepository, appendAuditBatch, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
-import { FactReplyRepository, openFactAnswerFor, openFactCommandV1 } from "../../packages/db/dist/index.js";
+import { FactReplyRepository, OpenFactRepository, openFactAnswerFor, openFactCommandV1 } from "../../packages/db/dist/index.js";
 import { readV2WalkPhoto, saveV2WalkPhoto, WALK_PHOTO_LIMITS, WALK_PHOTO_PILOT_LIMITS, walkPhotoLimits } from "../../packages/db/dist/index.js";
 // V2-G3
 import { HandoverReleaseRepository, authorizePracticeJob } from "../../packages/db/dist/index.js";
@@ -5773,7 +5773,17 @@ test("the builder logs each kind of open fact, answers and cancels them, and the
     { ...access, detail: { kind: "access", need: " " } },
   ]) await assert.rejects(openFacts.command(jobId, bad), { code: "OPEN_FACT_INVALID_COMMAND" });
 
+  const mixedJobId = jobId.replace(/[a-f]/u, letter => letter.toUpperCase());
+  assert.notEqual(mixedJobId, jobId);
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  await assert.rejects(new OpenFactRepository(failingAuditPool(runtime)).command(context, mixedJobId, owner.sessionId, choice),
+    { code: "FORCED" });
+  assert.deepEqual(await openFacts.read(jobId, factQuery), []);
+
   const [logged, replayed] = await Promise.all([openFacts.command(jobId, choice), openFacts.command(jobId, choice)]);
+  assert.deepEqual(await openFacts.command(mixedJobId, choice), logged);
+  await assert.rejects(openFacts.command(mixedJobId, { ...choice, neededBy: "2026-12-09" }),
+    { code: "OPEN_FACT_COMMAND_CONFLICT" });
   assert.deepEqual(replayed, logged);
   assert.deepEqual({ ...logged, recordedAt: undefined }, { factId: choice.commandId, commandId: choice.commandId,
     action: "log", version: 1, status: "open", actorMembershipId: owner.membershipId, recordedAt: undefined });
@@ -5814,7 +5824,9 @@ test("the builder logs each kind of open fact, answers and cancels them, and the
   assert.equal(cancelled.status, "cancelled");
   await assert.rejects(openFacts.command(jobId, factCommand({ action: "answer", factId: access.commandId, expectedVersion: 2,
     answer: { kind: "access", arrangement: "Customer is home" } })), { code: "OPEN_FACT_CLOSED" });
-  const late = await openFacts.command(jobId, factCommand({ action: "mark_out_of_date", factId: delivery.commandId, expectedVersion: 1 }));
+  const markLate = factCommand({ action: "mark_out_of_date", factId: delivery.commandId, expectedVersion: 1 });
+  const late = await openFacts.command(mixedJobId, markLate);
+  assert.deepEqual(await openFacts.command(jobId, markLate), late);
   assert.equal(late.status, "out_of_date");
   const deliveryAnswer = await openFacts.command(jobId, factCommand({ action: "answer", factId: delivery.commandId,
     expectedVersion: 2, answer: { kind: "merchant_delivery_date", deliveryDate: "2026-12-04" } }));
