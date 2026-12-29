@@ -10807,6 +10807,8 @@ describe("WALK-PHOTO walk photo bytes", () => {
 const { checkRehearsalGuard } = await import("./pilot.integration.test.mjs");
 // P4 2343 uses its own empty PostgreSQL cluster too.
 await import("./p4-pilot-linked-practice.integration.test.mjs");
+// CW-47 2348 also uses its own empty PostgreSQL cluster.
+await import("./cw47-pilot-quote-link.integration.test.mjs");
 test("P1a rehearsal keeps linked practice; pilot returns no linked authority", async () => {
   const { sessionId } = await signIn("builder");
   await checkRehearsalGuard(admin, createHash("sha256").update(sessionId).digest("hex"), DEMO_TENANT_ID);
@@ -10829,6 +10831,7 @@ test("P1b rehearsal refuses real addresses, pilot sessions and the first-owner o
 await import("./p1b-pilot-first-owner.integration.test.mjs");
 // 2362: a real pilot first owner enters their firm on the identity role (own isolated cluster).
 await import("./identity-marker.integration.test.mjs");
+await import("./cw46-plan-rams-mode.integration.test.mjs");
 // CW-46 reset (2351) uses its own empty PostgreSQL cluster, with P1b's real pilot first owner.
 await import("./cw46-reset.integration.test.mjs");
 
@@ -12147,6 +12150,7 @@ const q99Authority = {
 };
 const q99Sql = readFileSync(new URL("../../packages/db/migrations/2103_v2_customer_link.sql", import.meta.url), "utf8");
 const cl04Sql = readFileSync(new URL("../../packages/db/migrations/2262_v2_customer_signout.sql", import.meta.url), "utf8");
+const cw47QuoteLinkSql = readFileSync(new URL("../../packages/db/migrations/2348_v2_pilot_customer_quote_link.sql", import.meta.url), "utf8");
 const q99Refused = { code: "42501" };
 const q99Hash = value => createHash("sha256").update(value).digest("hex");
 const q99Customer = { version: "customer.v1", type: "person", name: "Fictional Link Customer",
@@ -12242,7 +12246,8 @@ const q99Effects = async () => (await admin.query(`SELECT
 test("Q99 parity: the live V2 catalog holds main's six bodies with only the predicate changed, and main's owners and grants", async () => {
   for (const name of q99Routines) {
     const live = await q99Catalog(name);
-    // CL-04 (2262) adds one sign-out block to customer_portal_use; every other body is 2103's exactly.
+    // CL-04 (2262) adds one sign-out block and CW-47 (2348) changes one condition in customer_portal_use and the same
+    // condition in lp11_open_customer_scope; every other body is 2103's exactly.
     assert.equal(live.prosrc, expectedLiveBody(name), name);
     assert.deepEqual([live.owner, live.prosecdef, live.proconfig, live.acl], q99Authority[name], name);
   }
@@ -12262,8 +12267,10 @@ test("Q99: 2103 does nothing outside the V2 database and is safe to run twice", 
   const before = await Promise.all(q99Routines.map(q99Catalog));
   await admin.query(q99Sql);
   await admin.query(q99Sql);
-  // Re-running 2103 puts back its own customer_portal_use; the bootstrap applies 2262 after it, so this does too.
+  // Re-running 2103 puts back its own customer_portal_use; the bootstrap applies 2262 and then CW-47's 2348 after it,
+  // so this does too.
   await admin.query(cl04Sql);
+  await admin.query(cw47QuoteLinkSql);
   assert.deepEqual(await Promise.all(q99Routines.map(q99Catalog)), before);
   const probe = `jobguard_q99_outside_${randomUUID().slice(0, 8)}`;
   await admin.query(`CREATE DATABASE ${probe}`);
