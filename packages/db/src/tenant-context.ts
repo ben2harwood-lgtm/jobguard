@@ -65,7 +65,7 @@ export async function isPilotLinkedPracticeContext(
   pool: { query: (sql: string, values: unknown[]) => Promise<{ rows: Array<{ linked?: unknown }> }> },
   context: VerifiedTenantContext,
 ): Promise<boolean> {
-  const session = genuineTenantContexts.has(context) ? sessionReferences.get(context) : undefined;
+  const session = sessionReferences.get(context);
   if (session?.kind !== "practice") return false;
   const { rows: [row] } = await pool.query(
     "SELECT app.is_linked_practice_session($1) AND app.v2_pilot_linked_credential_allowed($1) AS linked", [session.credential]);
