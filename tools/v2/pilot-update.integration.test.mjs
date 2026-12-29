@@ -22,7 +22,7 @@ import { updateHold } from "./pilot-update-gate.mjs";
 import { endPools } from "./test/end-pools.mjs";
 import { inviteFirstOwner } from "./pilot-operator.mjs";
 import { DIAGNOSTICS, FIRM_BATCH, crossFirmProblems, pilotFirms, recordProbeBaseline, splitPending } from "./firm-lock/cross-firm-probe.mjs";
-import { BACKUP_NAME, backupName, pgEnv, runTool } from "./pilot-backup.mjs";
+import { BACKUP_NAME, DISPOSABLE, backupName, dropDisposable, pgEnv, runTool } from "./pilot-backup.mjs";
 import { RECOVER_OUTCOME, recordOutcome, recoverPilot } from "./pilot-recover.mjs";
 import { IdentityRepository } from "../../packages/db/dist/index.js";
 import { PersistedAuthProvider } from "../../apps/api/dist/auth/index.js";
@@ -1347,6 +1347,20 @@ exit 2
       assert.deepEqual(await update(all), [], "after the recovery the next update runs (nothing pending, so nothing recorded)");
       assert.equal(await lastState(), "recovered");
       assert.equal(await runtimeHold(), null);
+    });
+
+    await t.test("PH3-LATER-Q13 (4): an earlier copy whose last session is just going is dropped after a short wait; one that stays is refused", async () => {
+      await control.query("CREATE DATABASE jobguard_v2_recovering");
+      await control.query(`COMMENT ON DATABASE jobguard_v2_recovering IS '${DISPOSABLE}'`);
+      const stays = await openDatabase("jobguard_v2_recovering");
+      try {
+        await assert.rejects(dropDisposable(control, "jobguard_v2_recovering", { waitMs: 1_000 }), /1 session\(s\) are connected to the earlier copy jobguard_v2_recovering: refused, nothing dropped/u);
+      } finally { await stays.end(); }
+      const going = await openDatabase("jobguard_v2_recovering");
+      const ended = new Promise(resolve => setTimeout(() => resolve(going.end()), 1_500));
+      await dropDisposable(control, "jobguard_v2_recovering");
+      await ended;
+      assert.equal((await control.query("SELECT count(*)::int AS n FROM pg_database WHERE datname = 'jobguard_v2_recovering'")).rows[0].n, 0, "dropped once it had gone");
     });
 
     await t.test("BA29: a column dropped from the middle of a table doesn't make the next update refuse its backup", async () => {

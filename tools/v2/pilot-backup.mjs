@@ -109,13 +109,19 @@ export async function restoreInto(control, name, file, connectionString, { owner
 }
 
 /** Drops database `name` if it exists, only when it is a DISPOSABLE copy with nothing connected; else refuses. */
-export async function dropDisposable(control, name) {
-  const { rows: [found] } = await control.query(`SELECT shobj_description(d.oid, 'pg_database') AS mark,
-      (SELECT count(*)::int FROM pg_stat_activity a WHERE a.datid = d.oid AND a.pid <> pg_backend_pid()) AS sessions
-    FROM pg_database d WHERE d.datname = $1`, [name]);
-  if (!found) return;
-  if (found.mark !== DISPOSABLE) throw new Error(`a database named ${name} already exists and is not a copy this tooling made: refused, nothing dropped (look into it, then drop or rename it by hand)`);
-  if (found.sessions) throw new Error(`${found.sessions} session(s) are connected to the earlier copy ${name}: refused, nothing dropped`);
+export async function dropDisposable(control, name, { waitMs = 10_000 } = {}) {
+  // PH3-LATER-Q13 (4), seen in CI 29 Dec: a session the previous step just closed can still be listed for a moment, so
+  // one still there gets up to waitMs to go (as the recovery's busy check gives); one that stays is refused.
+  for (const deadline = Date.now() + waitMs; ;) {
+    const { rows: [found] } = await control.query(`SELECT shobj_description(d.oid, 'pg_database') AS mark,
+        (SELECT count(*)::int FROM pg_stat_activity a WHERE a.datid = d.oid AND a.pid <> pg_backend_pid()) AS sessions
+      FROM pg_database d WHERE d.datname = $1`, [name]);
+    if (!found) return;
+    if (found.mark !== DISPOSABLE) throw new Error(`a database named ${name} already exists and is not a copy this tooling made: refused, nothing dropped (look into it, then drop or rename it by hand)`);
+    if (!found.sessions) break;
+    if (Date.now() >= deadline) throw new Error(`${found.sessions} session(s) are connected to the earlier copy ${name}: refused, nothing dropped`);
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
   await control.query(`DROP DATABASE ${name}`);
 }
 
