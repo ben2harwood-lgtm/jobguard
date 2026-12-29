@@ -105,6 +105,8 @@ test("CW-28 at 360px: Next step opens Finish and bill, and the invoice shows wit
     // Step 3: Final Check's finds, then on to the invoice.
     const check = page.locator("#finish-check");
     await expect(check).toHaveAttribute("open", "", slow);
+    // The rehearsal still offers the practice import after lock, with no extra tap.
+    await expect(check.getByTestId("historical-evidence-import")).toBeVisible(slow);
     await shots(page, "cw28-walk-check-360.png");
     await tap(page, check.getByRole("button", { name: "Next: the invoice", exact: true }), taps);
     const invoice = page.locator("#finish-invoice");

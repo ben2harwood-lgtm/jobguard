@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-d3-imported-evidence": {
+      "branches": ["codex/sandbox/cdx-d3-imported-evidence"],
+      "note": "D3: skip the imported evidence read on the pilot final account.",
+      "allow": [
+        "apps/web/app/(designed)/jobs/[id]/finish/finish-walk.tsx",
+        "apps/web/app/(designed)/jobs/[id]/finish/page.tsx",
+        "apps/web/app/ui/final-check-reveal.test.tsx",
+        "tools/v2/finish-and-bill.browser.test.mjs"
+      ]
+    }
+  }
+}

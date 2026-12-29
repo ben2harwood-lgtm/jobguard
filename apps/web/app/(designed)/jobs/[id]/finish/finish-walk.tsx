@@ -86,7 +86,7 @@ export function FinishSteps({ jobId, current, done, body }: { jobId: string; cur
   </section>;
 }
 
-export function FinishWalk({ jobId }: { jobId: string }) {
+export function FinishWalk({ jobId, practice }: { jobId: string; practice: boolean }) {
   const state = useWorkState(jobId);
   const [checked, setChecked] = useState(false);
   if (state === undefined) return <p role="status">Loading the job…</p>;
@@ -101,7 +101,7 @@ export function FinishWalk({ jobId }: { jobId: string }) {
     if (id === "done") return <JobWorkState designed jobId={jobId}/>;
     if (id === "account") return <JobFinalAccount designed autoBuild={accountBuildsItself(step)} jobId={jobId}/>;
     if (id === "check") return <>
-      <FinalCheckReveal designed jobId={jobId}/>
+      <FinalCheckReveal designed jobId={jobId} practice={practice}/>
       <div className="form-actions"><button type="button" className="btn primary" style={{ minHeight: 48 }} disabled={!state?.locked}
         onClick={() => setChecked(true)}>{state?.locked ? "Next: the invoice" : "Lock the final account first"}</button></div>
     </>;
