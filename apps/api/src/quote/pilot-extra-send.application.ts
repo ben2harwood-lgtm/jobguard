@@ -12,7 +12,8 @@ import { PilotQuoteSendError, type PilotQuoteSendDeps } from "./pilot-quote-send
  * CW-47 extras send, V2 pilot only: the builder's own tap sends their saved customer ONE email about ONE priced extra,
  * with a link to agree to that exact revision (migration 2365).
  * - The recipient is the job's saved customer email, read here; the page never supplies an address.
- * - One tap, one email: a repeat finds the live link for that revision and sends nothing.
+ * - One tap, one email: a repeat (or an old request replayed after a withdrawal) sends nothing; one command issues at
+ *   most one link. Sending a revision again after its link ended is its own tap naming that ended link.
  * - The link lasts 30 days at most, ends sooner when the builder withdraws it or changes the extra, and agrees to
  *   that one revision only.
  * Everywhere else (rehearsal, practice, production) this refuses PILOT_SEND_UNAVAILABLE and sends nothing.
@@ -21,6 +22,8 @@ export const pilotExtraSendCommandV1 = z.object({
   version: z.literal("pilot-extra-send.v1"), extraId: z.guid(), revision: z.number().int().positive(),
   /** Outside review P1: the address and total (with VAT as the accepted quote sets it) the Send panel showed. */
   expectedRecipient: z.string().trim().toLowerCase().pipe(z.email()), expectedTotalPence: z.number().int(),
+  /** Outside review BA12-2: one id per confirmed send (a retry repeats it), and the ended link a "Send a new link" replaces. */
+  commandId: z.guid(), replacesLinkId: z.guid().optional(),
 }).strict();
 /** The withdraw names the one link the extra's status showed. */
 export const pilotExtraWithdrawCommandV1 = z.object({ version: z.literal("pilot-extra-withdraw.v1"), linkId: z.guid() }).strict();
@@ -94,11 +97,13 @@ export class PilotExtraSendApplication {
       issued = await this.repository.issueLink(auth.context, { jobId, customerId: customer.customerId, sessionDigest: auth.digest,
         linkDigest: this.deps.digest(`customer-link:${secret}`), reference: `customer-extra-signin-reference.v1:${prefix}/${found.extra.revisionId}/${nonce}`,
         issuerCredential: createHash("sha256").update(this.sessionId!).digest("hex"), extraId: found.extra.id, revision: found.extra.revision,
-        expectedTotalPence: input.data.expectedTotalPence, expectedRecipient: input.data.expectedRecipient });
+        expectedTotalPence: input.data.expectedTotalPence, expectedRecipient: input.data.expectedRecipient,
+        commandId: input.data.commandId, replacesLinkId: input.data.replacesLinkId ?? null });
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
       if (message === "EXTRA_LINK_ALREADY_SENT") return this.result(auth, jobId, found.extra.id, "already_sent", recipient);
-      if (message === "CUSTOMER_LINK_RATE_LIMITED" || message === "PILOT_SEND_UNAVAILABLE" || message === "EXTRA_CHANGED") throw new PilotQuoteSendError(message);
+      if (message === "CUSTOMER_LINK_RATE_LIMITED" || message === "PILOT_SEND_UNAVAILABLE" || message === "EXTRA_CHANGED"
+        || message === "EXTRA_LINK_ENDED") throw new PilotQuoteSendError(message);
       throw error;
     }
 

@@ -46,7 +46,9 @@ export class CustomerVariationApplication {
       if (action !== "variations/read" || this.environment !== "pilot_no_charge" || process.env.JOBGUARD_LOCAL_V2 !== "1") return result;
       const pilot = (await this.identity.provider.repository.pool.query<{ result: unknown }>(
         "SELECT identity.v2_pilot_customer_extra($1,$2,$3,$4) result", [tenantId, jobId, customerId, digest])).rows[0]!.result;
-      return { ...(result as object), pilot: pilot ?? null };
+      // Outside review BA12-3: main's list holds every priced extra on the job, including ones the builder never sent.
+      // In the pilot the customer sees only the one extra their link was sent for, so the list is always empty.
+      return { ...(result as object), variations: [], pilot: pilot ?? null };
     } catch (error) {
       const refusal = namedRefusal(error);
       if (refusal) throw new CustomerVariationRefused(refusal);

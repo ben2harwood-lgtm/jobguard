@@ -62,13 +62,21 @@ export class V2PilotExtraSendRepository {
    * is the digest of the builder's own practice session, as 2103 checks). Returns the one outbox action to deliver.
    */
   async issueLink(context: VerifiedTenantContext, input: { jobId: string; customerId: string; sessionDigest: string; linkDigest: string;
-    reference: string; issuerCredential: string; extraId: string; revision: number; expectedTotalPence: number; expectedRecipient: string }) {
+    reference: string; issuerCredential: string; extraId: string; revision: number; expectedTotalPence: number; expectedRecipient: string;
+    /** Outside review BA12-2: the builder's one command (at most one link), and the ended link a "Send a new link" replaces. */
+    commandId: string; replacesLinkId: string | null }) {
     return withTenant(this.pool, context, async db => {
       await db.$client.query("SELECT set_config('app.v2_link_issuer_credential',$1,true)", [input.issuerCredential]);
-      const outboxId = (await db.$client.query<{ id: string }>("SELECT app.v2_pilot_issue_extra_link($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS id",
+      const outboxId = (await db.$client.query<{ id: string }>("SELECT app.v2_pilot_issue_extra_link($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) AS id",
         [context.tenantId, input.jobId, input.customerId, input.sessionDigest, input.linkDigest, input.reference, input.extraId, input.revision, input.expectedTotalPence,
-         input.expectedRecipient])).rows[0]!.id;
+         input.expectedRecipient, input.commandId, input.replacesLinkId])).rows[0]!.id;
       return { outboxId };
+    }).catch(error => {
+      // Requests with one command id queue on 2365's per-firm command lock, so this is only a backstop: the firm's unique
+      // command id refused a second link and nothing was kept or sent.
+      if ((error as { code?: string })?.code === "23505"
+        && (error as { constraint?: string }).constraint === "v2_pilot_extra_link_firm_command") throw new Error("COMMAND_CONFLICT");
+      throw error;
     });
   }
 }

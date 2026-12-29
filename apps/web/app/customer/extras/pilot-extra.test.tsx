@@ -1,7 +1,7 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import PilotCustomerExtra, { pilotExtraRows, type PilotExtraView } from "./pilot-extra";
+import PilotCustomerExtra, { READ_FAILED, pilotExtraAnswered, pilotExtraReadProblem, pilotExtraRows, type PilotExtraView } from "./pilot-extra";
 import { EXPIRED } from "../quote/pilot-quote";
 
 // The hook harness from ../quote/pilot-quote.test.tsx: persistent hook slots, effects run by hand.
@@ -82,8 +82,32 @@ it("CW-47 extras: a changed extra, another link's session or a failed read all s
     expect(buttons(render())).toHaveLength(0);
   }
   hooks.cells = []; hooks.effects = [];
-  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false })));
+  vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, status: 403 })));
   expect(renderToStaticMarkup(await mount())).toContain(EXPIRED.replace("'", "&#x27;"));
+});
+
+it("outside review BA12 P2: a passing fault asks for a reload, never says the link has ended", async () => {
+  expect([401, 403, 404, 409].map(pilotExtraReadProblem)).toEqual([EXPIRED, EXPIRED, EXPIRED, EXPIRED]);
+  expect([500, 502, 503, null].map(pilotExtraReadProblem)).toEqual([READ_FAILED, READ_FAILED, READ_FAILED, READ_FAILED]);
+  for (const fetch of [vi.fn(async () => ({ ok: false, status: 503 })), vi.fn(async () => { throw new TypeError("offline"); })]) {
+    hooks.cells = []; hooks.effects = [];
+    vi.stubGlobal("fetch", fetch);
+    const html = renderToStaticMarkup(await mount());
+    expect(html).toContain(READ_FAILED.replace("'", "&#x27;"));
+    expect(html).not.toContain("expired");
+  }
+});
+
+it("outside review BA12-1: an agreement the builder recorded is never shown as the customer's own", async () => {
+  const when = () => "29 December 2026";
+  expect(pilotExtraAnswered({ agreedAt: "2026-12-29T10:00:00Z", recordedAt: null }, when)).toBe("You agreed to this extra on 29 December 2026.");
+  expect(pilotExtraAnswered({ agreedAt: null, recordedAt: "2026-12-29T10:00:00Z" }, when)).toBe("Your builder recorded this extra as agreed on 29 December 2026.");
+  expect(pilotExtraAnswered({ agreedAt: null, recordedAt: null }, when)).toBeNull();
+  vi.stubGlobal("fetch", vi.fn(async () => ok(view({ recordedAt: "2026-12-29T10:00:00Z" }))));
+  const html = renderToStaticMarkup(await mount());
+  expect(html).toMatch(/Your builder recorded this extra as agreed on \d+ \w+ \d{4}\./u);
+  expect(html).not.toContain("You agreed");
+  expect(buttons(render())).toHaveLength(0);
 });
 
 it("outside review P1: the page shows the VAT and total stored when the builder sent it, not a fresh sum", () => {
