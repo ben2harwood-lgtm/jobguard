@@ -142,15 +142,18 @@ for (const width of [360, 1280]) {
         ? route.fulfill({ status: 409, json: { code: "POST_LOCK_WORK_REQUIRES_LINKED_JOB" } })
         : route.fulfill({ json: { version: "v2-task-progress-view.v1", jobId: job.jobId, progress, closedReason } }));
       await card.getByRole("button", { name: `Mark ${job.prepare.title} done` }).click();
-      await expect(card).toContainText("The final account is locked.");
-      await expect(card.getByRole("button")).toHaveCount(0);
-      await expect(card.getByRole("alert")).toHaveCount(0);
+      const expectClosed = async () => {
+        await expect(card.getByRole("status")).toHaveText("This job has been invoiced. Progress is closed. Start a linked job for new site work.");
+        await expect(card.getByRole("button")).toHaveCount(0);
+        await expect(card.getByRole("alert")).toHaveCount(0);
+        await expect(paintRow.getByTestId("task-progress-status")).toHaveText("Blocked");
+      };
+      await expectClosed();
+      await page.reload();
+      await expectClosed();
       closedReason = "invoiced";
       await page.reload();
-      await expect(card).toContainText("This job has been invoiced.");
-      await expect(card.getByRole("button")).toHaveCount(0);
-      await expect(card.getByRole("alert")).toHaveCount(0);
-      await expect(paintRow.getByTestId("task-progress-status")).toHaveText("Blocked");
+      await expectClosed();
       assert.deepEqual(foreign, []);
     } finally { await context.close(); }
   });

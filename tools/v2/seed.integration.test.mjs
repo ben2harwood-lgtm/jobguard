@@ -4883,7 +4883,7 @@ function q97HeldCommitPool(marker) {
     client.query = async (sql, ...rest) => {
       const text = typeof sql === "string" ? sql : sql?.text ?? "";
       if (marker.test(text)) approves = true;
-      if (text === "COMMIT" && approves && gate) { const held = gate; gate = null; held.reached(); await held.open; }
+      if (text === "COMMIT" && approves && gate) { const held = gate; gate = null; held.reached(client.processID); await held.open; }
       if (text === "COMMIT" || text === "ROLLBACK") approves = false;
       return query(sql, ...rest);
     };
@@ -16477,13 +16477,57 @@ async function q74ReadyToLock({ electrical = false, triggers = q74Triggers, plan
 
 seedPart(3); // Q74 B1-B3 and Q74-D close-out.
 // V2-PROGRESS-AFTER-LOCK: exercise the real lock before any invoice changes the job status.
+async function progressDoneCommand(read) {
+  const plan = await read();
+  const task = plan.tasks.find(row => row.key === "decorating-paint");
+  return { version: "v2-task-progress-command.v1", commandId: randomUUID(), quoteRevisionId: plan.quoteRevisionId,
+    scopeItemId: task.scopeItemId, taskKey: task.key, expectedVersion: 0, kind: "done", note: "" };
+}
+
+for (const lockFirst of [true, false]) {
+  test(`Progress after lock: ${lockFirst ? "progress waits for lock and is refused" : "lock waits for progress and keeps it"}`, async () => {
+    const { app, draftJob, account, sessionId, read } = await q74ReadyToLock();
+    const done = await progressDoneCommand(read);
+    const before = await f1Writes();
+    const lock = workspace => workspace.closeOut.command(draftJob, q74LockCommand(account));
+    const progress = workspace => workspace.taskProgress.record(draftJob, done);
+    const held = q97HeldCommitPool(lockFirst ? /app\.lock_final_account\(/u : /INSERT INTO app\.v2_task_progress/u);
+    const gate = held.hold();
+    const first = (lockFirst ? lock : progress)(createWorkspaceApplication({ pool: held.pool, sessionId }));
+    let second;
+    try {
+      const holder = await Promise.race([gate.atCommit, first.then(() => assert.fail("missed the first commit"))]);
+      second = lockFirst
+        ? assert.rejects(progress(app), { code: "POST_LOCK_WORK_REQUIRES_LINKED_JOB" })
+        : lock(app);
+      let settled = false;
+      second.then(() => { settled = true; }, () => { settled = true; });
+      // Check the actual waiting statement and its blocker, not an unrelated lock or a delay.
+      const waiting = lockFirst ? "app.require_watchdog_live(" : "app.lock_final_account(";
+      const deadline = Date.now() + 10000;
+      while (!(await runtime.query(`SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
+        AND strpos(query, $1) > 0 AND $2::int = ANY(pg_blocking_pids(pid))`, [waiting, holder])).rowCount) {
+        assert.ok(Date.now() < deadline, `expected ${waiting} to wait for the first transaction`);
+        assert.equal(settled, false, "second command finished before the first committed");
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+    } finally {
+      gate.release();
+      await Promise.allSettled([first, second]);
+    }
+    const [locked] = await Promise.all(lockFirst ? [first, second] : [second, first]);
+    assert.equal(locked.finalAccountRevisionId, account.id);
+    const view = await app.taskProgress.read(draftJob);
+    assert.equal(view.closedReason, "locked");
+    assert.deepEqual(view.progress.map(row => row.commandId), lockFirst ? [] : [done.commandId]);
+    assert.deepEqual(await f1Writes(), lockFirst ? before : { progress: before.progress + 1, events: before.events + 1 });
+  });
+}
+
 test("Progress after lock: a live job keeps its history and replays but refuses all new progress through the repository and route", async () => {
   const { app, draftJob, account, sessionId, cookies, csrfToken, read } = await q74ReadyToLock();
   const { context } = await authenticatePracticeSession(runtime, sessionId);
-  const plan = await read();
-  const task = plan.tasks.find(row => row.key === "decorating-paint");
-  const done = { version: "v2-task-progress-command.v1", commandId: randomUUID(), quoteRevisionId: plan.quoteRevisionId,
-    scopeItemId: task.scopeItemId, taskKey: task.key, expectedVersion: 0, kind: "done", note: "" };
+  const done = await progressDoneCommand(read);
   const before = await f1Writes();
   await assert.rejects(new TaskProgressRepository(failingAuditPool(runtime)).record(context, draftJob, sessionId, done),
     { code: "FORCED" });

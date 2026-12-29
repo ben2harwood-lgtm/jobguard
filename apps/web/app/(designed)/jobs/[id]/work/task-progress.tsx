@@ -154,8 +154,7 @@ export function TaskProgress({ jobId }: { jobId: string }) {
   return <Card title="Progress on site" sub="What happened to each planned task" id="task-progress">
     <div className="card-body" data-testid="task-progress">
       {closedReason ? <p role="status">
-        {closedReason === "invoiced" ? "This job has been invoiced." : "The final account is locked."}
-        {" "}Progress is closed. Start a linked job for new site work.
+        This job has been invoiced. Progress is closed. Start a linked job for new site work.
       </p> : <>
         {problem && <div role="alert"><Note tone="warning">{problem}</Note></div>}
         <p>Recording progress never marks proof, completion or payment. Tomorrow&apos;s check counts a task marked Done as finished.</p>
