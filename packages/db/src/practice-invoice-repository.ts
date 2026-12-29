@@ -1,3 +1,4 @@
+import { v2FeatureMode } from "@jobguard/core";
 import { practiceOwnedJobsSql, PracticeAccessError } from "./practice-session.js";
 import { mapRequestBindingRefusal } from "./request-binding-error.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -51,9 +52,12 @@ export async function finalInvoiceDeductedColumn(client: Querier, alias = "i"): 
  * Pilot invoice recipient (Builder C's invite-to-paid walk, 23 Dec): main's issue routines store the placeholder
  * practice-customer@example.invalid as the invoice recipient, because its delivery and chasing paths must never hold a
  * real address. In the pilot, the address on the frozen paper (2366) is the customer's real one, so views show that.
- * Main's databases have no frozen paper, so there it stays the placeholder.
+ * Main's databases have no frozen paper, so there it stays the placeholder. Codex BA18: only in the pilot. Outside it
+ * (rehearsal on a V2 database that holds frozen paper) the views keep the placeholder too, so a real address is never
+ * read into a practice path.
  */
 export async function pilotRecipientColumn(client: Querier, alias = "i"): Promise<string> {
+ if (v2FeatureMode(process.env) !== "pilot") return "NULL::text pilot_recipient";
  const present = (await client.query<{ present: boolean }>("SELECT to_regclass('app.v2_pilot_invoice_document') IS NOT NULL AS present")).rows[0]?.present;
  return present
   ? `(SELECT nullif(btrim(d.document->'billTo'->>'email'),'') FROM app.v2_pilot_invoice_document d WHERE (d.tenant_id,d.job_id,d.invoice_id)=(${alias}.tenant_id,${alias}.job_id,${alias}.id)) pilot_recipient`

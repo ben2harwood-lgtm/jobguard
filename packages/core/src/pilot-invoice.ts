@@ -96,11 +96,19 @@ const kindLine = { deposit: "Deposit", stage: "Stage payment", final: "Final acc
   credit: "Correction to an invoice" } as const;
 export const PILOT_CREDIT_NOTE_HEADING = "Credit note";
 
+type InvoiceLine = PilotInvoiceDocument["lines"][number];
+const itemText = (vatNumber: string | null, line: InvoiceLine) => `${line.description} | ${vatNumber ? "20% | " : ""}${pounds(line.netPence)}`;
+
 /** The invoice's printed rows, top to bottom. */
 export function pilotInvoiceText(document: Readonly<PilotInvoiceDocument>): string[] {
   const d = pilotInvoiceDocumentV1.parse(document);
+  return invoiceParts(d).flatMap(part => typeof part === "string" ? [part] : wrap(itemText(d.vatNumber, part.item)));
+}
+
+/** The rows in order; each invoice line kept whole, so the text and the PDF can each lay it out. */
+function invoiceParts(d: PilotInvoiceDocument): (string | { item: InvoiceLine })[] {
   const credit = d.kind === "credit" ? d.corrects! : null;
-  const rows = [credit ? PILOT_CREDIT_NOTE_HEADING : PILOT_INVOICE_HEADING, "", d.supplier.name, ...d.supplier.addressLines];
+  const rows: (string | { item: InvoiceLine })[] = [credit ? PILOT_CREDIT_NOTE_HEADING : PILOT_INVOICE_HEADING, "", d.supplier.name, ...d.supplier.addressLines];
   if (d.supplier.phone) rows.push(`Phone: ${d.supplier.phone}`);
   if (d.supplier.email) rows.push(`Email: ${d.supplier.email}`);
   if (d.vatNumber) rows.push(`VAT registration number: ${d.vatNumber}`);
@@ -112,7 +120,7 @@ export function pilotInvoiceText(document: Readonly<PilotInvoiceDocument>): stri
     ...(d.billTo.address ? [...d.billTo.address.addressLines, d.billTo.address.postcode] : []), d.billTo.email, "",
     "Site:", ...d.site.addressLines, d.site.postcode, "",
     d.vatNumber ? "Description | VAT rate | Amount (excluding VAT)" : "Description | Amount");
-  for (const line of d.lines) rows.push(...wrap(`${line.description} | ${d.vatNumber ? "20% | " : ""}${pounds(line.netPence)}`));
+  for (const line of d.lines) rows.push({ item: line });
   // A firm that isn't registered charges no VAT, so its totals don't mention "excluding VAT".
   if (credit) {
     // A credit note: the amounts taken off the invoice it corrects.
@@ -147,23 +155,95 @@ function wrap(value: string, width = 86): string[] {
   out.push(rest);
   return out;
 }
-// The standard PDF fonts are Latin-1 (WinAnsi); "£" is 0xA3 there. Anything outside printable ASCII and £ prints as "?".
-const pdfText = (value: string) => value.replace(/[^ -~£]/gu, "?").replace(/[\\()]/gu, match => `\\${match}`).replace(/£/gu, "\\243");
+// The standard PDF fonts use WinAnsi. Codex BA18: Latin-1 letters (José) and the curly quotes and dashes WinAnsi holds
+// (O’Connor) print as themselves; only a character WinAnsi lacks prints as "?".
+const WIN_ANSI_EXTRA: Readonly<Record<string, number>> = { "€": 0x80, "‚": 0x82, "„": 0x84, "…": 0x85, "‘": 0x91, "’": 0x92,
+  "“": 0x93, "”": 0x94, "•": 0x95, "–": 0x96, "—": 0x97, "™": 0x99 };
+const winAnsi = (char: string): number | null => {
+  const code = char.codePointAt(0)!;
+  if (code >= 0x20 && code <= 0x7e) return code;
+  if (code >= 0xa0 && code <= 0xff) return code;
+  return WIN_ANSI_EXTRA[char] ?? null;
+};
+const pdfText = (value: string) => [...value].map(char => {
+  const code = winAnsi(char) ?? 0x3f;
+  if (char === "\\" || char === "(" || char === ")") return `\\${char}`;
+  return code < 0x80 ? String.fromCharCode(code) : `\\${code.toString(8)}`;
+}).join("");
+
+// Helvetica's widths (thousandths of the font size) for printable ASCII, from its font metrics. Codex BA18: lines are
+// measured, not counted, so a description of wide letters can't push an amount off the page. Anything else is measured
+// at the widest Helvetica glyph (1015), so it can only ever wrap early, never run over.
+const HELVETICA = [278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556,
+  556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556,
+  833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556,
+  556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260,
+  334, 584];
+/** The printed width of a line in points, at the given size, in Helvetica (bold is measured wider: × 1.1). */
+export function pilotInvoiceTextWidth(value: string, size = 10, bold = false): number {
+  let units = 0;
+  for (const char of value) {
+    const code = char.codePointAt(0)!;
+    units += char === "£" ? 556 : code >= 0x20 && code <= 0x7e ? HELVETICA[code - 0x20]! : 1015;
+  }
+  return units * size / 1000 * (bold ? 1.1 : 1);
+}
+/** Splits a line into lines no wider than `limit` points, at spaces where it can, inside a word only when it must. */
+function wrapTo(value: string, limit: number): string[] {
+  const out: string[] = [];
+  let line = "";
+  for (const word of value.split(" ")) {
+    const joined = line ? `${line} ${word}` : word;
+    if (pilotInvoiceTextWidth(joined) <= limit) { line = joined; continue; }
+    if (line) out.push(line);
+    line = "";
+    let rest = word;
+    while (pilotInvoiceTextWidth(rest) > limit) {
+      let cut = 1;
+      while (cut < rest.length && pilotInvoiceTextWidth(rest.slice(0, cut + 1)) <= limit) cut += 1;
+      out.push(rest.slice(0, cut));
+      rest = rest.slice(cut);
+    }
+    line = rest;
+  }
+  out.push(line);
+  return out;
+}
+
+const PAGE_WIDTH = 595, MARGIN = 48, TEXT_WIDTH = PAGE_WIDTH - 2 * MARGIN, ROWS_PER_PAGE = 52, GAP = 12;
+type PrintedRow = { text: string; right?: string; heading?: boolean };
+/** The printed rows for the PDF: each fits the page; a line's VAT rate and amount stand in their own right-hand column. */
+function pilotInvoiceRows(document: Readonly<PilotInvoiceDocument>): PrintedRow[] {
+  const d = pilotInvoiceDocumentV1.parse(document);
+  return invoiceParts(d).flatMap((part, index): PrintedRow[] => {
+    if (index === 0 && typeof part === "string") return [{ text: part, heading: true }];
+    if (typeof part === "string") return wrapTo(part, TEXT_WIDTH).map(text => ({ text }));
+    const right = `${d.vatNumber ? "20%   " : ""}${pounds(part.item.netPence)}`;
+    const [first = "", ...more] = wrapTo(part.item.description, TEXT_WIDTH - pilotInvoiceTextWidth(right) - GAP);
+    return [{ text: first, right }, ...more.map(text => ({ text }))];
+  });
+}
 
 /** A plain one-or-more-page PDF of the frozen invoice. */
 export function renderPilotInvoicePdf(document: Readonly<PilotInvoiceDocument>): Uint8Array {
-  const rows = pilotInvoiceText(document);
-  const pages = Array.from({ length: Math.ceil(rows.length / 52) }, (_, index) => rows.slice(index * 52, (index + 1) * 52));
+  const rows = pilotInvoiceRows(document);
+  const pages = Array.from({ length: Math.ceil(rows.length / ROWS_PER_PAGE) }, (_, index) => rows.slice(index * ROWS_PER_PAGE, (index + 1) * ROWS_PER_PAGE));
   const objects: string[] = [];
   objects[1] = "<< /Type /Catalog /Pages 2 0 R >>";
   const pageIds = pages.map((_, index) => 3 + index * 2), fontId = 3 + pages.length * 2, boldId = fontId + 1;
   objects[2] = `<< /Type /Pages /Kids [${pageIds.map(id => `${id} 0 R`).join(" ")}] /Count ${pages.length} >>`;
   pages.forEach((lines, page) => {
     const pageId = pageIds[page]!, contentId = pageId + 1;
-    const body = lines.map((line, index) => page === 0 && index === 0
-      ? `/F2 18 Tf (${pdfText(line)}) Tj /F1 10 Tf` : `${index ? "T* " : ""}(${pdfText(line)}) Tj`);
-    const commands = ["BT /F1 10 Tf 48 790 Td 14 TL", ...body, "ET"].join("\n");
-    objects[pageId] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 ${fontId} 0 R /F2 ${boldId} 0 R >> >> /Contents ${contentId} 0 R >>`;
+    // Each row is placed where it starts (Tm), so the right-hand column lines up whatever the description's width.
+    const body = lines.flatMap((row, index) => {
+      const y = 790 - index * 14;
+      const left = row.heading ? `1 0 0 1 ${MARGIN} ${y} Tm /F2 18 Tf (${pdfText(row.text)}) Tj /F1 10 Tf` : `1 0 0 1 ${MARGIN} ${y} Tm (${pdfText(row.text)}) Tj`;
+      if (row.right === undefined) return [left];
+      const x = Math.round((PAGE_WIDTH - MARGIN - pilotInvoiceTextWidth(row.right)) * 100) / 100;
+      return [left, `1 0 0 1 ${x} ${y} Tm (${pdfText(row.right)}) Tj`];
+    });
+    const commands = ["BT /F1 10 Tf", ...body, "ET"].join("\n");
+    objects[pageId] = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_WIDTH} 842] /Resources << /Font << /F1 ${fontId} 0 R /F2 ${boldId} 0 R >> >> /Contents ${contentId} 0 R >>`;
     objects[contentId] = `<< /Length ${commands.length} >>\nstream\n${commands}\nendstream`;
   });
   objects[fontId] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>";
