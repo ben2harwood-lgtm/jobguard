@@ -56,7 +56,10 @@ export const pilotInvoiceDocumentV1 = z.strictObject({
   // A credit note takes the VAT main's credit routine works out (its share of the invoice's own VAT), not a fresh 20%.
   if (d.kind !== "credit" && d.vatNumber !== null && d.taxPence !== Math.floor((d.netPence * 2 + 5) / 10)) issue("PILOT_INVOICE_VAT_NOT_STANDARD");
   if ((d.kind === "credit") !== (d.corrects !== undefined)) issue("PILOT_INVOICE_CREDIT_NEEDS_INVOICE");
-  if (d.kind === "credit" && d.taxPence > Math.floor((d.netPence * 2 + 5) / 10) + 1) issue("PILOT_INVOICE_CREDIT_VAT_TOO_HIGH");
+  // Codex BA24: no fresh-20% ceiling on a credit's VAT. After several stage deductions (each rounded on its own) the VAT
+  // left on a final invoice can be pennies above 20% of the net left, and a full credit takes exactly that. The ceiling
+  // that matters is the invoice's VAT still uncredited after its deductions, which 2372's v2_credit_within_charged and
+  // main's credit routine hold in the database; the paper only copies the figures they allowed.
   if (d.kind !== "final" && d.billed.length) issue("PILOT_INVOICE_BILLED_ON_STAGE");
   if (d.billed.some(row => row.netPence + row.taxPence !== row.totalPence)) issue("PILOT_INVOICE_BILLED_TOTAL_MISMATCH");
   const less = (key: "netPence" | "taxPence" | "totalPence") => d.billed.reduce((sum, row) => sum + row[key], 0);

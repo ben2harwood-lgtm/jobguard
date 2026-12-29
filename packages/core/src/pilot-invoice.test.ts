@@ -147,10 +147,24 @@ describe("CREDIT-NOTE A document", () => {
     expect(rows).toContain("Total credited: £100.00");
     expect(rows.join("\n")).not.toMatch(/VAT registration|VAT credited/u);
   });
-  it("takes the VAT main's credit routine worked out (a penny either way), but never more, and must name the invoice it corrects", () => {
+  it("takes the VAT main's credit routine worked out, and must name the invoice it corrects", () => {
     expect(pilotInvoiceDocumentV1.safeParse(credit({ taxPence: 2_001, totalPence: 12_001, due: { netPence: 10_000, taxPence: 2_001, totalPence: 12_001 } })).success).toBe(true);
-    expect(pilotInvoiceDocumentV1.safeParse(credit({ taxPence: 2_100, totalPence: 12_100, due: { netPence: 10_000, taxPence: 2_100, totalPence: 12_100 } })).success).toBe(false);
+    // Its figures must still add up.
+    expect(pilotInvoiceDocumentV1.safeParse(credit({ taxPence: 2_001, totalPence: 12_000, due: { netPence: 10_000, taxPence: 2_001, totalPence: 12_000 } })).success).toBe(false);
     expect(pilotInvoiceDocumentV1.safeParse(credit({ corrects: undefined })).success).toBe(false);
     expect(pilotInvoiceDocumentV1.safeParse(deposit({ corrects: { number: "INV-3", issuedOn: "2027-03-01", reason: "No" } })).success).toBe(false);
   });
 });
+
+// Codex BA24: whole account £400.08 + £80.02; three stages of £100.02 + £20.00 each taken off; the final invoice's £100.02
+// left carries £20.02 VAT. A full credit takes exactly that, and its paper parses and prints.
+describe("CREDIT-NOTE A: a full credit after several rounded stage deductions", () => {
+  it("a credit of £100.02 + £20.02 is a valid credit note and its PDF renders", () => {
+    const document = credit({ lines: [{ description: "Credit for INV-3", netPence: 10_002 }], netPence: 10_002, taxPence: 2_002,
+      totalPence: 12_004, due: { netPence: 10_002, taxPence: 2_002, totalPence: 12_004 } });
+    expect(pilotInvoiceDocumentV1.safeParse(document).success).toBe(true);
+    const pdf = pdfString(document);
+    expect(pdf).toContain("VAT credited at 20%: \\24320.02");
+  });
+});
+
