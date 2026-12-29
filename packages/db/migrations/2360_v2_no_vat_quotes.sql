@@ -5,6 +5,11 @@
 -- just *before* that check: the check then compares the net-only invoice with the net-only final account, and a
 -- mismatch in either direction (an invoice with VAT on a no-VAT account, or the reverse) is still refused.
 -- A registered builder is unchanged: the moved line only acts when app.v2_invoice_no_vat is true.
+-- Codex BA17: a job from before CW-11c can have a quote and locked final account priced with VAT and net-only invoices
+-- (2324 kept it to one mode). Its final invoice is net only while its account still carries VAT, so for a no-VAT invoice
+-- the check also accepts an account whose net is the invoice's net exactly and whose total is that net plus its VAT,
+-- but only on a job none of whose accepted quotes carries CW-11c's "no VAT" mark (a CW-11c no-VAT job's account has tax 0).
+-- Every other difference is still refused. Which jobs may be net only stays 2324's and the gate's rule, not this one.
 -- On main's databases nothing happens.
 -- v2-after: 2324_v2_no_vat_invoices
 BEGIN;
@@ -16,7 +21,9 @@ DECLARE
   total_check constant text := E' IF p_kind=''final'' AND ROW(net,tax,gross) IS DISTINCT FROM ROW(final_row.net_pence,final_row.tax_pence,final_row.total_pence) THEN RAISE EXCEPTION ''FINAL_ACCOUNT_TOTAL_MISMATCH''; END IF;';
   no_vat constant text := E' IF app.v2_invoice_no_vat(p_tenant,p_job,p_command) THEN tax:=0; gross:=net; END IF;';
   after_check constant text := total_check || E'\n' || no_vat;
-  before_check constant text := no_vat || E'\n' || total_check;
+  -- The check after the move: the same, except that a no-VAT invoice also matches a pre-CW-11c account priced with VAT.
+  moved_check constant text := E' IF p_kind=''final'' AND ROW(net,tax,gross) IS DISTINCT FROM ROW(final_row.net_pence,final_row.tax_pence,final_row.total_pence) AND NOT (tax=0 AND gross=net AND net=final_row.net_pence AND final_row.total_pence=final_row.net_pence+final_row.tax_pence AND app.v2_invoice_no_vat(p_tenant,p_job,p_command) AND NOT EXISTS (SELECT FROM app.quote_acceptance qa JOIN app.quote_document_version qd ON (qd.tenant_id,qd.job_id,qd.id)=(qa.tenant_id,qa.job_id,qa.document_id) WHERE (qa.tenant_id,qa.job_id)=(p_tenant,p_job) AND COALESCE((qd.snapshot->>''noVat'')::boolean,false))) THEN RAISE EXCEPTION ''FINAL_ACCOUNT_TOTAL_MISMATCH''; END IF;';
+  before_check constant text := no_vat || E'\n' || moved_check;
 BEGIN
   -- Only the V2 bootstrap's administrator pass applies it, after 2324.
   IF current_database() <> 'jobguard_v2_local' OR NOT EXISTS (
