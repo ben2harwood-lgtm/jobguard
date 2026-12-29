@@ -12,14 +12,23 @@ export type PilotFridayView = { friday: null | { version: "pilot-customer-friday
 const day = (iso: string) => new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/London" }).format(new Date(iso));
 const empty = { thisWeek: "No work this week.", nextWeek: "Nothing planned for next week yet." };
 
+/** Outside review BA13-5: only a refusal means the link has ended; an outage or a dropped connection asks for a reload. */
+export const FRIDAY_READ_FAILED = "We couldn't load this update just now. Check your connection, then reload this page.";
+export function pilotFridayReadProblem(status: number | null): string {
+  return status !== null && [401, 403, 404, 409].includes(status) ? EXPIRED : FRIDAY_READ_FAILED;
+}
+
 export default function PilotCustomerFriday() {
   const [view, setView] = useState<PilotFridayView>(), [problem, setProblem] = useState<string>();
   useEffect(() => {
     const jobId = new URLSearchParams(window.location.search).get("job");
     fetch("/api/customer-portal/friday", { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
       body: JSON.stringify({ version: "customer-friday-read.v1", jobId }) })
-      .then(async response => { if (!response.ok) throw new Error(); setView(await response.json() as PilotFridayView); })
-      .catch(() => setProblem(EXPIRED));
+      .then(async response => {
+        if (!response.ok) throw Object.assign(new Error(), { status: response.status });
+        setView(await response.json() as PilotFridayView);
+      })
+      .catch((error: { status?: number }) => setProblem(pilotFridayReadProblem(error?.status ?? null)));
   }, []);
   const f = view?.friday;
   return <main className={styles.page}>

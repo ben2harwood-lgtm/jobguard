@@ -1,7 +1,7 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import PilotCustomerFriday from "./pilot-friday";
+import PilotCustomerFriday, { FRIDAY_READ_FAILED, pilotFridayReadProblem } from "./pilot-friday";
 import { EXPIRED } from "../quote/pilot-quote";
 
 const hooks = vi.hoisted(() => ({
@@ -22,8 +22,8 @@ beforeEach(() => { hooks.cursor = 0; hooks.cells = []; hooks.effects = []; vi.st
 afterEach(() => vi.unstubAllGlobals());
 const render = () => { hooks.cursor = 0; return renderToStaticMarkup(<>{PilotCustomerFriday()}</>); };
 const settle = () => new Promise<void>(resolve => setImmediate(resolve));
-async function mount(response: { ok: boolean; json?: () => Promise<unknown> }) {
-  vi.stubGlobal("fetch", vi.fn(async () => response));
+async function mount(response: { ok: boolean; status?: number; json?: () => Promise<unknown> } | Error) {
+  vi.stubGlobal("fetch", vi.fn(async () => { if (response instanceof Error) throw response; return response; }));
   render(); hooks.effects.splice(0).forEach(effect => effect()); await settle(); return render();
 }
 const friday = { version: "pilot-customer-friday.v1", jobTitle: "Pilot bathroom", firmName: "Bramble Pilot Builders", week: "2026-12-21",
@@ -41,7 +41,18 @@ it("CW-47 Friday: shows the firm, the job, the week and the two lists, read only
 });
 
 it("a refused, withdrawn or non-Friday link says ask for a new one", async () => {
-  expect(await mount({ ok: false })).toContain(EXPIRED);
+  expect(await mount({ ok: false, status: 403 })).toContain(EXPIRED);
   hooks.cells = []; hooks.effects = [];
   expect(await mount({ ok: true, json: async () => ({ friday: null }) })).toContain(EXPIRED);
+});
+
+it("outside review BA13-5: an outage or a dropped connection asks for a reload, never says the link has ended", async () => {
+  expect([401, 403, 404, 409].map(pilotFridayReadProblem)).toEqual([EXPIRED, EXPIRED, EXPIRED, EXPIRED]);
+  expect([500, 503, null].map(pilotFridayReadProblem)).toEqual([FRIDAY_READ_FAILED, FRIDAY_READ_FAILED, FRIDAY_READ_FAILED]);
+  for (const response of [{ ok: false, status: 503 }, new TypeError("offline"), { ok: true, json: async () => { throw new SyntaxError("bad"); } }]) {
+    hooks.cells = []; hooks.effects = [];
+    const html = await mount(response);
+    expect(html).toContain(FRIDAY_READ_FAILED.replace("'", "&#x27;"));
+    expect(html).not.toContain("expired");
+  }
 });

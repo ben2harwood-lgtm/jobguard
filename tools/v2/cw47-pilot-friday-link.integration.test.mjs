@@ -56,12 +56,12 @@ test("CW-47 2364 real PostgreSQL: a Friday update goes to the saved customer or 
     for (const name of ["2142_v2_friday_update.sql", "2364_v2_pilot_friday_link.sql"]) {
       await client.query(await readFile(new URL(`../../packages/db/migrations/${name}`, import.meta.url), "utf8"));
     }
-    assert.ok((await client.query("SELECT to_regprocedure('app.v2_pilot_issue_friday_link(uuid,uuid,uuid,text,text,text,uuid)') AS f")).rows[0].f, "2364 applied");
+    assert.ok((await client.query("SELECT to_regprocedure('app.v2_pilot_issue_friday_link(uuid,uuid,uuid,text,text,text,uuid,text,uuid,uuid)') AS f")).rows[0].f, "2364 applied");
 
     await t.test("catalog: the recipient rule is replaced, the guard is on, runtime may call the issuer and the builder's read, only the identity role reads the customer's update", async () => {
       const execute = async (fn, role) => (await client.query("SELECT has_function_privilege($1,$2,'EXECUTE') AS ok", [role, fn])).rows[0].ok;
       const owner = async fn => (await client.query("SELECT pg_get_userbyid(proowner) AS o FROM pg_proc WHERE oid=$1::regprocedure", [fn])).rows[0].o;
-      const issuer = "app.v2_pilot_issue_friday_link(uuid,uuid,uuid,text,text,text,uuid)", state = "app.v2_pilot_friday_link_state(uuid,uuid,text)";
+      const issuer = "app.v2_pilot_issue_friday_link(uuid,uuid,uuid,text,text,text,uuid,text,uuid,uuid)", state = "app.v2_pilot_friday_link_state(uuid,uuid,text)";
       const read = "identity.v2_pilot_customer_friday(uuid,uuid,uuid,text)";
       assert.equal(await execute(issuer, "jobguard_runtime"), true);
       assert.equal(await execute(state, "jobguard_runtime"), true);
@@ -85,7 +85,7 @@ test("CW-47 2364 real PostgreSQL: a Friday update goes to the saved customer or 
     await t.test("rehearsal and unbound requests are refused before anything is read", async () => {
       const t1 = "11111111-1111-4111-8111-111111111111", job = "5cc8d134-3b1f-41be-91f2-0f5b2a70cb6d", x = "6dd8d134-3b1f-41be-91f2-0f5b2a70cb6d";
       await rolledBack(client, {}, async () => {
-        assert.match(await refused(client, "SELECT app.v2_pilot_issue_friday_link($1,$2,$3,$4,$5,$6,$7)", [t1, job, job, "d".repeat(64), "e".repeat(64), "x", x]), /REQUEST_BINDING_REFUSED/u);
+        assert.match(await refused(client, "SELECT app.v2_pilot_issue_friday_link($1,$2,$3,$4,$5,$6,$7,'sam@example.com',$7,NULL)", [t1, job, job, "d".repeat(64), "e".repeat(64), "x", x]), /REQUEST_BINDING_REFUSED/u);
         assert.match(await refused(client, "SELECT app.v2_pilot_friday_link_state($1,$2,$3)", [t1, job, "d".repeat(64)]), /REQUEST_BINDING_REFUSED/u);
         assert.match(await refused(client, "SELECT identity.v2_pilot_customer_friday($1,$2,$3,$4)", [t1, job, job, "d".repeat(64)]), /CUSTOMER_REFUSED/u);
         assert.match(await refused(client, "SELECT identity.v2_pilot_customer_friday($1,$2,$3,$4)", ["22222222-2222-4222-8222-222222222222", job, job, "d".repeat(64)]), /CUSTOMER_REFUSED/u);
@@ -122,20 +122,22 @@ test("CW-47 2364 real PostgreSQL: a Friday update goes to the saved customer or 
       await client.query("INSERT INTO app.job_party_current(tenant_id,job_id,binding_id) VALUES ($1,$2,$3)", [t1, firmA.job, binding]);
     };
     /** One sent update and one emailed link to it on firm A's job; optionally withdrawn. */
-    const sent = async ({ ago = "1 hour", withdrawn = false } = {}) => {
+    const sent = async ({ ago = "1 hour", withdrawn = false, linked = true } = {}) => {
       const command = id(next++), grant = id(next++), outboxId = id(next++);
       const sequence = next++;
       await client.query(`INSERT INTO app.v2_friday_update(tenant_id,job_id,command_id,week,sequence,content_version,action,content,content_hash,recipient,actor_membership_id,request_hash,client_created_at,sent_at,sent_by,catcher_message)
         VALUES ($1,$2,$3,'2026-12-21',$4,$4,'send','{"schema":"friday-content.v1","thisWeek":["Tiled"],"nextWeek":[],"photos":[]}',repeat('c',64),'sam.lee@example.com',$5,repeat('c',64),now(),now(),$5,'Tiled')`,
         [t1, firmA.job, command, sequence, firmA.member]);
+      if (!linked) return { command };
       await client.query(`INSERT INTO app.action_outbox(id,tenant_id,authorization_id,adapter,provider_effect_key,action_type,content_hash,immutable_content,
-        aggregate_revision,policy_version,authorization_expires_at,status) VALUES ($1,$2,$3,'brevo_customer_link',$4,'customer_portal.signin.send',repeat('c',64),'{}',1,'customer-link.pilot.v1',now()+interval '1 day','succeeded')`,
+        aggregate_revision,policy_version,authorization_expires_at,status,recipient) VALUES ($1,$2,$3,'brevo_customer_link',$4,'customer_portal.signin.send',repeat('c',64),'{}',1,'customer-link.pilot.v1',now()+interval '1 day','succeeded','sam.lee@example.com')`,
         [outboxId, t1, id(next++), `probe-${outboxId}`]);
       await client.query(`INSERT INTO app.customer_portal_grant(tenant_id,id,company_id,job_id,customer_id,party_binding_id,customer_revision_id,token_digest,
         issuer_membership_id,outbox_id,issued_at,expires_at,revoked_at) VALUES ($1,$2,$3,$4,$3,$3,$3,$5,$6,$7,now()-$8::interval,now()-$8::interval+interval '30 days',
         CASE WHEN $9 THEN now() END)`, [t1, grant, id(9), firmA.job, grant.replaceAll("-", "").repeat(2), firmA.member, outboxId, ago, withdrawn]);
-      await client.query("INSERT INTO app.v2_pilot_friday_link(tenant_id,grant_id,job_id,command_id,week,content_hash) VALUES ($1,$2,$3,$4,'2026-12-21',repeat('c',64))",
-        [t1, grant, firmA.job, command]);
+      // The first send's id is the update's own command id.
+      await client.query(`INSERT INTO app.v2_pilot_friday_link(tenant_id,grant_id,job_id,command_id,week,content_hash,send_id,firm_digest)
+        VALUES ($1,$2,$3,$4,'2026-12-21',repeat('c',64),$4,$5)`, [t1, grant, firmA.job, command, firmA.digest]);
       return { command, grant };
     };
 
@@ -176,7 +178,7 @@ test("CW-47 2364 real PostgreSQL: a Friday update goes to the saved customer or 
         await client.query("SAVEPOINT issue");
         try {
           const customer = (await client.query("SELECT b.customer_id FROM app.job_party_current c JOIN app.job_party_binding b ON b.id=c.binding_id WHERE c.job_id=$1", [firmA.job])).rows[0].customer_id;
-          await client.query("SELECT app.v2_pilot_issue_friday_link($1,$2,$3,$4,$5,$6,$7)", [t1, firmA.job, customer, firmA.digest, "f".repeat(64),
+          await client.query("SELECT app.v2_pilot_issue_friday_link($1,$2,$3,$4,$5,$6,$7,'Sam.Lee@example.com',$7,NULL)", [t1, firmA.job, customer, firmA.digest, "f".repeat(64),
             `customer-friday-signin-reference.v1:${t1}/${firmA.job}/${customer}/${command}/${"n".repeat(43)}`, command]);
           await client.query("RELEASE SAVEPOINT issue");
           return "issued";
@@ -203,6 +205,67 @@ test("CW-47 2364 real PostgreSQL: a Friday update goes to the saved customer or 
         assert.equal((await client.query("SELECT revoked_at FROM app.customer_portal_grant WHERE id=$1", [newer.grant])).rows[0].revoked_at, null);
         // Positive control: the newest update passes the same check and stops at its own live link.
         assert.match(await issue(newer.command), /FRIDAY_LINK_ALREADY_SENT/u);
+      });
+    });
+
+    // Outside review BA13 (as 2391 for the quote): the address the builder confirmed is checked under the binding lock;
+    // the original request replayed after a withdrawal and past the minute sends nothing; a new link is its own send naming
+    // the ended link. The real issuer runs to a new link (main's grant-currency and audit helpers answer as for a real job).
+    await t.test("outside review BA13: a changed address or a replayed Send sends nothing; a new link names the ended one", async () => {
+      const customerOf = async () => (await client.query("SELECT b.customer_id FROM app.job_party_current c JOIN app.job_party_binding b ON b.id=c.binding_id WHERE c.job_id=$1", [firmA.job])).rows[0].customer_id;
+      const issue = async ({ command, expected = "sam.lee@example.com", send = command, replaces = null }) => {
+        await client.query("SELECT set_config('probe.actor',$1,true)", [firmA.member]);
+        await client.query("SAVEPOINT issue");
+        try {
+          const customer = await customerOf();
+          await client.query("SELECT app.v2_pilot_issue_friday_link($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)", [t1, firmA.job, customer, firmA.digest, "f".repeat(64),
+            `customer-friday-signin-reference.v1:${t1}/${firmA.job}/${customer}/${command}/${"n".repeat(43)}`, command, expected, send, replaces]);
+          await client.query("RELEASE SAVEPOINT issue");
+          return "issued";
+        } catch (error) { await client.query("ROLLBACK TO SAVEPOINT issue"); return error.message; }
+      };
+      const written = async () => (await client.query(`SELECT (SELECT count(*) FROM app.customer_portal_grant)::int AS grants,
+        (SELECT count(*) FROM app.action_outbox)::int AS outbox, (SELECT count(*) FROM app.v2_pilot_friday_link)::int AS links`)).rows[0];
+      await rolledBack(client, {}, async () => {
+        await stubs();
+        await client.query(`CREATE OR REPLACE FUNCTION app.authenticate_practice_session(digest text, requested_tenant uuid DEFAULT '11111111-1111-4111-8111-111111111111'::uuid)
+          RETURNS TABLE(tenant_id uuid, membership_id uuid, identity_user_id uuid) LANGUAGE sql STABLE AS $$
+          SELECT requested_tenant, CASE digest WHEN '${firmA.digest}' THEN '${firmA.member}'::uuid END, '${id(41)}'::uuid $$`);
+        await client.query("INSERT INTO app.membership(tenant_id,id,account_id,identity_user_id,role) VALUES ($1,$2,$3,$4,'owner')", [t1, firmA.member, id(43), id(41)]);
+        await client.query("UPDATE app.job SET status='live', provenance='system_generated_quote' WHERE tenant_id=$1 AND id=$2", [t1, firmA.job]);
+        await client.query("CREATE OR REPLACE FUNCTION app.customer_portal_current(g app.customer_portal_grant) RETURNS boolean LANGUAGE sql AS $$ SELECT g.revoked_at IS NULL $$");
+        await client.query("CREATE OR REPLACE FUNCTION app.customer_portal_audit(t uuid,subject uuid,kind text) RETURNS void LANGUAGE sql AS $$ SELECT $$");
+        // The update was sent and its link emailed ten minutes ago (past the minute), then withdrawn.
+        const first = await sent({ ago: "10 minutes", withdrawn: true });
+        await client.query("SET LOCAL session_replication_role = origin");
+        const before = await written();
+        // BA13-1: the builder confirmed another address than the one now saved: nothing is written.
+        assert.match(await issue({ command: first.command, expected: "old.address@example.com", send: id(800), replaces: first.grant }), /FRIDAY_CHANGED/u);
+        assert.match(await issue({ command: first.command, expected: null, send: id(800), replaces: first.grant }), /FRIDAY_CHANGED/u);
+        // BA13-2: the original request replayed (its send id is the update's command id): refused before any write.
+        assert.match(await issue({ command: first.command }), /FRIDAY_LINK_ALREADY_SENT/u);
+        // A new send id that names nothing: the update's link ended, so nothing is sent.
+        assert.match(await issue({ command: first.command, send: id(801) }), /FRIDAY_LINK_ENDED/u);
+        // Naming some other link: refused.
+        assert.match(await issue({ command: first.command, send: id(801), replaces: id(999) }), /FRIDAY_CHANGED/u);
+        assert.deepEqual(await written(), before, "every refusal above writes no grant, outbox row or link");
+        // The builder's "Send a new link": its own send id, naming the ended link. (Fixture rows have no real account, so
+        // this one write runs with foreign keys off; the issuer's checks and writes are unchanged.)
+        await client.query("SET LOCAL session_replication_role = replica");
+        assert.equal(await issue({ command: first.command, send: id(802), replaces: first.grant }), "issued");
+        await client.query("SET LOCAL session_replication_role = origin");
+        const after = await written();
+        assert.deepEqual(after, { grants: before.grants + 1, outbox: before.outbox + 1, links: before.links + 1 });
+        assert.deepEqual((await client.query("SELECT send_id::text AS s, replaces_grant_id::text AS r, firm_digest AS f FROM app.v2_pilot_friday_link WHERE send_id=$1", [id(802)])).rows,
+          [{ s: id(802), r: first.grant, f: firmA.digest }]);
+        assert.equal((await client.query("SELECT recipient FROM app.action_outbox o JOIN app.customer_portal_grant g ON g.outbox_id=o.id JOIN app.v2_pilot_friday_link l ON l.grant_id=g.id WHERE l.send_id=$1", [id(802)])).rows[0].recipient, "sam.lee@example.com");
+        // That new link's request replayed, or the same send id for another update: nothing more.
+        assert.match(await issue({ command: first.command, send: id(802), replaces: first.grant }), /FRIDAY_LINK_ALREADY_SENT/u);
+        await client.query("SET LOCAL session_replication_role = replica");
+        const other = await sent({ ago: "5 minutes", linked: false });
+        await client.query("SET LOCAL session_replication_role = origin");
+        assert.match(await issue({ command: other.command, send: id(802) }), /COMMAND_CONFLICT/u);
+        assert.deepEqual(await written(), after, "nothing more was written");
       });
     });
 

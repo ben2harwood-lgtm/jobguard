@@ -16,7 +16,9 @@ const fields = { schema: z.literal("friday-command.v1"), commandId: z.uuid(), we
 export const fridayCommandV1 = z.discriminatedUnion("action", [
   z.strictObject({ ...fields, action: z.literal("prepare") }),
   z.strictObject({ ...fields, action: z.literal("edit"), content: fridayContentV1 }),
-  z.strictObject({ ...fields, action: z.literal("send"), contentHash: z.string().regex(/^[a-f0-9]{64}$/u) }),
+  // Outside review BA13-1: the address the builder confirmed (required in the pilot, where the update goes to a real customer).
+  z.strictObject({ ...fields, action: z.literal("send"), contentHash: z.string().regex(/^[a-f0-9]{64}$/u),
+    expectedRecipient: z.string().trim().min(3).max(320).optional() }),
 ]);
 export type FridayContent = z.infer<typeof fridayContentV1>;
 export type FridayCommand = z.infer<typeof fridayCommandV1>;

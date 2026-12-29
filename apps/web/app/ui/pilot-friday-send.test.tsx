@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, it } from "vitest";
 import { pilotFridayLinkWords, pilotFridayNeedsLink, pilotFridayCanReplace } from "./pilot-friday-send";
 
@@ -51,4 +53,20 @@ it("outside review A9.11: an ended link that was never confirmed says it has end
   const now = Date.parse("2026-12-28T10:00:00Z");
   expect(pilotFridayLinkWords(ended, update, now)).toBe("The link has ended. You can send your customer a new link below.");
   expect(pilotFridayCanReplace(ended, update, now)).toBe(true);
+});
+
+it("outside review BA13-3: an email still on its way is never reported as emailed", () => {
+  expect(pilotFridayLinkWords({ ...link, delivery: "sending" }, sent, now)).toBe("Sending the email to your customer. Reload in a moment to check it left.");
+});
+
+it("outside review BA13-1/2: every send carries the shown address; a new link is its own send naming the ended link", () => {
+  const source = readFileSync(join(process.cwd(), "app/ui/pilot-friday-send.tsx"), "utf8");
+  expect(source).toContain(`body: JSON.stringify({ version: "pilot-friday-link.v1", commandId, expectedRecipient,`);
+  expect(source).toContain(`...(replace ? { sendId: replace.sendId, replacesLinkId: replace.linkId } : {})`);
+  expect(source).toContain(`replaceSendId.current ??= crypto.randomUUID();`);
+  expect(source).toContain(`onClick={() => void replace(last.linkId)}>Send a new link to`);
+  expect(source).toContain(`const commandId = await send(to);`);
+  const screen = readFileSync(join(process.cwd(), "app/(designed)/jobs/[id]/friday-update/screen.tsx"), "utf8");
+  expect(screen).toContain(`send={async to => (await run("send", to))?.commandId ?? null}`);
+  expect(screen).toContain(`...(expectedRecipient ? { expectedRecipient } : {})`);
 });

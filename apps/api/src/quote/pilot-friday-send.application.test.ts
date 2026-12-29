@@ -33,7 +33,8 @@ vi.mock("../practice-access.js", () => ({ PracticeAccess: class { async job() { 
 const { PilotFridaySendApplication, fridayReference } = await import("./pilot-friday-send.application.js");
 const { pilotQuoteSendFailure } = await import("./pilot-quote-send.application.js");
 const job = "5cc8d134-3b1f-41be-91f2-0f5b2a70cb6d";
-const command = { version: "pilot-friday-link.v1", commandId };
+const command = { version: "pilot-friday-link.v1", commandId, expectedRecipient: "sam@example.com" };
+const newSend = "5a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d", endedLink = "6b2c3d4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e";
 const saved = { customer: { customerId: "c1", name: "Sam Lee", email: "sam@example.com" }, firm: { name: "Lee & Sons", email: "office@lee.example.com" } };
 const email = () => ({ deliver: vi.fn(async () => ({ kind: "succeeded" as const, providerReference: "brevo:friday" })) });
 const app = (mail: { deliver: ReturnType<typeof vi.fn> } = email(), origin = "https://pilot.completeworkshq.co.uk") =>
@@ -61,7 +62,7 @@ describe("CW-47 pilot Friday update send", () => {
     expect(mail.deliver).toHaveBeenCalledWith(expect.objectContaining({ category: "friday_link", to: "sam@example.com", customerName: "Sam Lee",
       firmName: "Lee & Sons", replyTo: "office@lee.example.com", reference: "week of 21 December 2026",
       link: "https://pilot.completeworkshq.co.uk/customer/sign-in#t/j/c/SECRET/friday" }));
-    expect(h.issued[0]).toMatchObject({ jobId: job, customerId: "c1", commandId,
+    expect(h.issued[0]).toMatchObject({ jobId: job, customerId: "c1", commandId, expectedRecipient: "sam@example.com", sendId: commandId, replacesLinkId: null,
       reference: expect.stringMatching(new RegExp(`^customer-friday-signin-reference\\.v1:t/[^/]+/c1/${commandId}/[A-Za-z0-9_-]{43}$`, "u")) });
   });
 
@@ -127,4 +128,41 @@ it("outside review P2: a repeat on a link whose email was never confirmed says s
   await expect(app().app.send(job, command)).resolves.toMatchObject({ outcome: "already_sent", confirmed: false });
   h.last = { linkId, commandId, week: "2026-12-21", delivery: "sent" };
   await expect(app().app.send(job, command)).resolves.toMatchObject({ outcome: "already_sent", confirmed: true });
+});
+
+// Outside review BA13: the confirmed address travels with the send; a new link is its own send naming the ended link.
+it("outside review BA13-1: an address changed after the panel opened sends nothing", async () => {
+  const { app: send, mail } = app();
+  await expect(send.send(job, { ...command, expectedRecipient: "old@example.com" })).rejects.toMatchObject({ code: "FRIDAY_CHANGED" });
+  const { expectedRecipient: _omit, ...bare } = command;
+  await expect(send.send(job, bare)).rejects.toMatchObject({ code: "INVALID_PILOT_SEND" });
+  expect(h.calls).not.toContain("issueLink"); expect(mail.deliver).not.toHaveBeenCalled();
+  // Any case: the database compares the same address under its own lock.
+  await send.send(job, { ...command, expectedRecipient: "Sam@Example.com" });
+  expect(h.issued.at(-1)).toMatchObject({ expectedRecipient: "Sam@Example.com" });
+});
+
+it("outside review BA13-2: a new link carries its own send id and the ended link; replays and ended links send no email", async () => {
+  await app().app.send(job, { ...command, sendId: newSend, replacesLinkId: endedLink });
+  expect(h.issued.at(-1)).toMatchObject({ commandId, sendId: newSend, replacesLinkId: endedLink });
+  await expect(app().app.send(job, { ...command, replacesLinkId: endedLink })).rejects.toMatchObject({ code: "INVALID_PILOT_SEND" });
+  await expect(app().app.send(job, { ...command, sendId: commandId, replacesLinkId: endedLink })).rejects.toMatchObject({ code: "INVALID_PILOT_SEND" });
+  for (const [error, expected] of [["FRIDAY_LINK_ALREADY_SENT", null], ["FRIDAY_LINK_ENDED", 409], ["COMMAND_CONFLICT", 409]] as const) {
+    const mail = email();
+    h.issueError = new Error(error);
+    const run = app(mail).app.send(job, command);
+    if (expected === null) await expect(run).resolves.toMatchObject({ outcome: "already_sent" });
+    else expect(await run.catch(caught => pilotQuoteSendFailure(caught))).toEqual({ status: 409, code: error });
+    expect(mail.deliver).not.toHaveBeenCalled();
+  }
+});
+
+it("outside review BA13-1: the update's own Send may carry the confirmed address (required in the pilot by the repository)", async () => {
+  const { fridayCommandV1 } = await vi.importActual<typeof import("@jobguard/db")>("@jobguard/db");
+  const base = { schema: "friday-command.v1", week: "2026-12-21", commandId, expectedVersion: 1, clientCreatedAt: "2026-12-22T10:00:00Z" };
+  const hash = "c".repeat(64);
+  expect(fridayCommandV1.safeParse({ ...base, action: "send", contentHash: hash, expectedRecipient: "sam@example.com" }).success).toBe(true);
+  expect(fridayCommandV1.safeParse({ ...base, action: "send", contentHash: hash }).success).toBe(true);
+  expect(fridayCommandV1.safeParse({ ...base, action: "prepare", expectedRecipient: "sam@example.com" }).success).toBe(false);
+  expect(fridayCommandV1.safeParse({ ...base, action: "send", contentHash: hash, expectedRecipient: "x".repeat(321) }).success).toBe(false);
 });

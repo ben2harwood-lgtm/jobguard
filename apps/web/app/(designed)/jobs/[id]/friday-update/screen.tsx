@@ -104,12 +104,12 @@ export function FridayUpdateScreen({ jobId }: { jobId: string }) {
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Mark unavailable. Retry the same switch."); }
     finally { setBusy(false); }
   }
-  async function run(action: "prepare" | "edit" | "send"): Promise<FridaySnapshot | null> {
+  async function run(action: "prepare" | "edit" | "send", expectedRecipient?: string): Promise<FridaySnapshot | null> {
     setBusy(true); setError("");
     const base = { schema: "friday-command.v1" as const, commandId: crypto.randomUUID(), week,
       expectedVersion: snapshot?.sequence ?? 0, clientCreatedAt: new Date().toISOString() };
     const command: FridayCommand = action === "edit" ? { ...base, action, content: draft }
-      : action === "send" ? { ...base, action, contentHash: snapshot!.contentHash } : { ...base, action };
+      : action === "send" ? { ...base, action, contentHash: snapshot!.contentHash, ...(expectedRecipient ? { expectedRecipient } : {}) } : { ...base, action };
     // Keep the same identity after a transport error, including an unknown outcome.
     const input = fridayCommandToSend(pending.current, command);
     pending.current = input;
@@ -177,7 +177,7 @@ export function FridayUpdateScreen({ jobId }: { jobId: string }) {
             </div>
             {marksChanged && !snapshot.sentAt && <p role="status">Prepare again to apply your diary marks before sending.</p>}
             {pilot && <PilotFridaySend jobId={jobId} week={week} sent={snapshot.sentAt ? { commandId: snapshot.commandId, sentAt: snapshot.sentAt } : null}
-              disabled={busy || editing || marksChanged || otherPending("send")} send={async () => (await run("send"))?.commandId ?? null}/>}
+              disabled={busy || editing || marksChanged || otherPending("send")} send={async to => (await run("send", to))?.commandId ?? null}/>}
             {snapshot.sentAt && !pilot && <p role="status">Version {snapshot.contentVersion} sent to the practice inbox. Sending this version again adds nothing.</p>}
           </>}
         </div>

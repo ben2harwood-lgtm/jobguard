@@ -60,6 +60,10 @@ export class FridayUpdateRepository {
       if (command.action !== "prepare" && !prior) throw new FridayUpdateError("FRIDAY_PREPARE_REQUIRED");
       if (command.action === "send" && (prior!.sentAt || prior!.contentHash !== command.contentHash || prior!.recipient !== recipient))
         throw new FridayUpdateError("FRIDAY_STALE");
+      // Outside review BA13-1: in the pilot the update is recorded only to the address the builder confirmed, read under
+      // the job's lock (so a customer email changed after the panel opened sends nothing).
+      if (command.action === "send" && pilot && (command.expectedRecipient === undefined
+        || command.expectedRecipient.toLowerCase() !== recipient.toLowerCase())) throw new FridayUpdateError("FRIDAY_STALE");
       // DV1 pre-review P1: a note unticked after this week's latest Prepare may still be in the draft (an edit does not
       // re-read the marks), so it is never sent: the builder prepares again first. Both reads are under the job's lock.
       if (command.action === "send" && (await client.query(`SELECT 1 FROM app.v2_diary_share s

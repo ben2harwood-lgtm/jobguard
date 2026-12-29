@@ -13,7 +13,14 @@ import { PilotQuoteSendError, type PilotQuoteSendDeps } from "./pilot-quote-send
  * and sends nothing; the link lasts 30 days and ends when the builder withdraws it or sends a newer update.
  * Everywhere else this refuses PILOT_SEND_UNAVAILABLE and sends nothing.
  */
-export const pilotFridayLinkCommandV1 = z.object({ version: z.literal("pilot-friday-link.v1"), commandId: z.guid() }).strict();
+/**
+ * Outside review BA13: the address the builder confirmed travels with the send and is checked under the database's lock.
+ * The first send's id is the update's own command id (sendId omitted); "Send a new link" carries a NEW send id and names the
+ * ended link it replaces, so an old request replayed after a withdrawal never sends again.
+ */
+export const pilotFridayLinkCommandV1 = z.object({ version: z.literal("pilot-friday-link.v1"), commandId: z.guid(),
+  expectedRecipient: z.string().trim().min(3).max(320), sendId: z.guid().optional(), replacesLinkId: z.guid().optional() }).strict()
+  .refine(input => !input.replacesLinkId || (!!input.sendId && input.sendId !== input.commandId), "A new link needs its own send id");
 export const pilotFridayWithdrawCommandV1 = z.object({ version: z.literal("pilot-friday-withdraw.v1"), linkId: z.guid() }).strict();
 
 const LINK_PLACEHOLDER = "https://link-made-when-you-tap-send";
@@ -63,6 +70,7 @@ export class PilotFridaySendApplication {
     if (!customer || !realAddress(customer.email)) throw new PilotQuoteSendError("CUSTOMER_EMAIL_REQUIRED");
     if (!realAddress(firm.email)) throw new PilotQuoteSendError("FIRM_DETAILS_REQUIRED");
     const recipient = customer.email;
+    if (input.data.expectedRecipient.toLowerCase() !== recipient.toLowerCase()) throw new PilotQuoteSendError("FRIDAY_CHANGED");
     const update = await this.repository.sentUpdate(auth.context, jobId, input.data.commandId);
     if (!update || update.recipient !== recipient) throw new PilotQuoteSendError("FRIDAY_CHANGED");
 
@@ -74,11 +82,14 @@ export class PilotFridaySendApplication {
     try {
       issued = await this.repository.issueLink(auth.context, { jobId, customerId: customer.customerId, sessionDigest: auth.digest,
         linkDigest: this.deps.digest(`customer-link:${secret}`), reference: `customer-friday-signin-reference.v1:${prefix}/${input.data.commandId}/${nonce}`,
-        issuerCredential: createHash("sha256").update(this.sessionId!).digest("hex"), commandId: input.data.commandId });
+        issuerCredential: createHash("sha256").update(this.sessionId!).digest("hex"), commandId: input.data.commandId,
+        expectedRecipient: input.data.expectedRecipient, sendId: input.data.sendId ?? input.data.commandId,
+        replacesLinkId: input.data.replacesLinkId ?? null });
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
       if (message === "FRIDAY_LINK_ALREADY_SENT") return this.result(auth, jobId, "already_sent", recipient);
-      if (message === "CUSTOMER_LINK_RATE_LIMITED" || message === "PILOT_SEND_UNAVAILABLE" || message === "FRIDAY_CHANGED") throw new PilotQuoteSendError(message);
+      if (message === "CUSTOMER_LINK_RATE_LIMITED" || message === "PILOT_SEND_UNAVAILABLE" || message === "FRIDAY_CHANGED"
+        || message === "FRIDAY_LINK_ENDED") throw new PilotQuoteSendError(message);
       throw error;
     }
     const adapter: OutboundAdapter = {

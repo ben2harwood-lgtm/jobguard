@@ -32,14 +32,25 @@ export class V2PilotFridaySendRepository {
       [context.tenantId, jobId, commandId])).rows[0] ?? null);
   }
 
-  /** Migration 2364's issuer: one live link per sent update, 30 days, bound to the issuing builder. */
+  /**
+   * Migration 2364's issuer: one live link per sent update, 30 days, bound to the issuing builder. Outside review BA13:
+   * only to the address the builder confirmed; one link per send id (the first send's id is the update's command id), and
+   * an update whose link ended gets a new one only by a new send id naming that ended link.
+   */
   async issueLink(context: VerifiedTenantContext, input: { jobId: string; customerId: string; sessionDigest: string; linkDigest: string;
-    reference: string; issuerCredential: string; commandId: string }) {
+    reference: string; issuerCredential: string; commandId: string; expectedRecipient: string; sendId: string; replacesLinkId: string | null }) {
     return withTenant(this.pool, context, async db => {
       await db.$client.query("SELECT set_config('app.v2_link_issuer_credential',$1,true)", [input.issuerCredential]);
-      const outboxId = (await db.$client.query<{ id: string }>("SELECT app.v2_pilot_issue_friday_link($1,$2,$3,$4,$5,$6,$7) AS id",
-        [context.tenantId, input.jobId, input.customerId, input.sessionDigest, input.linkDigest, input.reference, input.commandId])).rows[0]!.id;
+      const outboxId = (await db.$client.query<{ id: string }>("SELECT app.v2_pilot_issue_friday_link($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) AS id",
+        [context.tenantId, input.jobId, input.customerId, input.sessionDigest, input.linkDigest, input.reference, input.commandId,
+          input.expectedRecipient, input.sendId, input.replacesLinkId])).rows[0]!.id;
       return { outboxId };
+    }).catch(error => {
+      // Requests with one send id queue on 2364's per-firm send lock, so this is only a backstop: the firm's unique send id
+      // refused a second link and nothing was kept or sent.
+      if ((error as { code?: string })?.code === "23505"
+        && (error as { constraint?: string }).constraint === "v2_pilot_friday_link_firm_send") throw new Error("COMMAND_CONFLICT");
+      throw error;
     });
   }
 }
