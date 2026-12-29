@@ -4780,6 +4780,25 @@ test("F8: non-live jobs refuse attendance through the application and HTTP witho
   }
 });
 
+test("F8: an exact attendance replay after invoicing is refused without another tap or audit event", async () => {
+  const { jobId, sessionId } = await pxLiveJob();
+  const attendance = attendanceApp(sessionId);
+  const command = tapCommand(await londonToday());
+  const counts = async () => ({
+    taps: (await admin.query(`SELECT 1 FROM ${attendanceTable} WHERE job_id = $1`, [jobId])).rowCount,
+    events: (await attendanceEvents(jobId)).length,
+  });
+  assert.equal((await attendance.record(jobId, command)).revision, 1);
+  const before = await counts();
+  assert.deepEqual(before, { taps: 1, events: 1 });
+
+  const { rows: [job] } = await admin.query(`SELECT (app.transition_job(tenant_id, id, revision,
+    'invoiced', 'issue_invoice')).status FROM app.job WHERE tenant_id = $1 AND id = $2`, [DEMO_TENANT_ID, jobId]);
+  assert.equal(job.status, "invoiced");
+  await assert.rejects(attendance.record(jobId, command), { code: "SITE_ATTENDANCE_JOB_NOT_LIVE" });
+  assert.deepEqual(await counts(), before);
+});
+
 // V2-C6 (Q70): the builder adds a line to a priced quote before it is sent. The line is a new confirmed
 // scope item with no price; it reaches the quote at the next draft save, so totals change only by its price.
 const addLine = (description = "Skip or waste removal", changes = {}) => ({ version: "v2-quote-add-line.v1", commandId: randomUUID(),
