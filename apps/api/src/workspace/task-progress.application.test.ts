@@ -17,10 +17,10 @@ describe("V2-F1 task progress application (fake repository)", () => {
   });
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
-  it("reads the job's progress as a versioned view for that job", async () => {
-    vi.spyOn(TaskProgressRepository.prototype, "read").mockResolvedValue([]);
+  it.each([null, "locked", "invoiced"] as const)("reads a versioned progress view with closed reason %s", async closedReason => {
+    vi.spyOn(TaskProgressRepository.prototype, "view").mockResolvedValue({ progress: [], closedReason });
     await expect(new TaskProgressApplication({} as Pool, "session").read(job))
-      .resolves.toEqual({ version: "v2-task-progress-view.v1", jobId: job, progress: [] });
+      .resolves.toEqual({ version: "v2-task-progress-view.v1", jobId: job, progress: [], closedReason });
   });
   it("records with the session's own credential, and needs a session", async () => {
     const record = vi.spyOn(TaskProgressRepository.prototype, "record").mockResolvedValue({} as never);

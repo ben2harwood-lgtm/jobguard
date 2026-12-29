@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-progress-after-lock": {
+      "branches": [
+        "codex/sandbox/cdx-l3-progress-after-lock"
+      ],
+      "allow": [
+        "apps/api/src/workspace/task-progress.application.test.ts",
+        "apps/api/src/workspace/task-progress.application.ts",
+        "apps/web/app/(designed)/jobs/[id]/work/task-progress.tsx",
+        "packages/db/src/v2-task-progress-repository.test.ts",
+        "packages/db/src/v2-task-progress-repository.ts",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/task-progress.browser.test.mjs"
+      ]
+    }
+  }
+}

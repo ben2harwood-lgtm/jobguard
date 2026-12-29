@@ -6,6 +6,7 @@ import { JOB_SAVED_EVENT } from "../../../../ui/job-page-fetch";
 import { PLAN_SAVED_EVENT } from "./work-plan";
 
 // V2-F1: the routes' JSON, as this card reads it. Client code keeps server packages out.
+type ClosedReason = "locked" | "invoiced" | null;
 type Kind = "done" | "blocked" | "changed";
 type Progress = { commandId: string; scopeItemId: string; taskKey: string; version: number; kind: Kind; note: string };
 type PlanTask = { scopeItemId: string; key: string; title: string; scheduledDate?: string | null };
@@ -15,9 +16,10 @@ const text = (value: unknown): value is string => typeof value === "string";
 const kinds = new Set<unknown>(["done", "blocked", "changed"]);
 
 /** Only a versioned progress reply for the job asked about is shown. */
-export function isProgressView(value: unknown, jobId: string): value is { progress: Progress[] } {
-  const view = value as { version?: unknown; jobId?: unknown; progress?: unknown } | null;
+export function isProgressView(value: unknown, jobId: string): value is { progress: Progress[]; closedReason?: ClosedReason } {
+  const view = value as { version?: unknown; jobId?: unknown; progress?: unknown; closedReason?: unknown } | null;
   return view?.version === "v2-task-progress-view.v1" && view.jobId === jobId && Array.isArray(view.progress)
+    && (view.closedReason == null || view.closedReason === "locked" || view.closedReason === "invoiced")
     && (view.progress as Progress[]).every(row => row && text(row.commandId) && text(row.scopeItemId) && text(row.taskKey)
       && Number.isInteger(row.version) && kinds.has(row.kind) && text(row.note));
 }
@@ -74,6 +76,7 @@ export function TaskProgress({ jobId }: { jobId: string }) {
   const jobPath = `/api/v2-backend/jobs/${encodeURIComponent(jobId)}`;
   const [plan, setPlan] = useState<Plan | null>(null);
   const [progress, setProgress] = useState<Progress[]>([]);
+  const [closedReason, setClosedReason] = useState<ClosedReason>(null);
   const [problem, setProblem] = useState<string | null>(null);
   // The form keeps the revision and version it was opened on: a refresh while it is open never changes what it sends.
   const [open, setOpen] = useState<{ id: string; kind: Kind } & Base | null>(null);
@@ -92,6 +95,7 @@ export function TaskProgress({ jobId }: { jobId: string }) {
         if (!isProgressView(progressBody, jobId)) { setProblem("Progress could not open. Nothing was changed. Reload the page to try again."); return; }
         setPlan(isPlan(planBody) ? planBody : null);
         setProgress(progressBody.progress);
+        setClosedReason(progressBody.closedReason ?? null);
         // A save whose reply was lost shows up here: it landed, so the next press is a new command.
         if (pending.current && !reconcile(pending.current, progressBody.progress)) {
           pending.current = null;
@@ -131,6 +135,10 @@ export function TaskProgress({ jobId }: { jobId: string }) {
       } else {
         // Refused: nothing was saved. The form closes, so the next press opens on the list as read again.
         if (response.status === 409) { pending.current = null; setOpen(null); }
+        if (body?.code === "POST_LOCK_WORK_REQUIRES_LINKED_JOB") {
+          setClosedReason("locked");
+          return;
+        }
         setProblem(MESSAGES[body?.code ?? ""] ?? "Progress could not be saved. Nothing was recorded. Try again.");
       }
     } catch {
@@ -145,8 +153,13 @@ export function TaskProgress({ jobId }: { jobId: string }) {
   const latest = latestByTask(progress);
   return <Card title="Progress on site" sub="What happened to each planned task" id="task-progress">
     <div className="card-body" data-testid="task-progress">
-      {problem && <div role="alert"><Note tone="warning">{problem}</Note></div>}
-      <p>Recording progress never marks proof, completion or payment. Tomorrow&apos;s check counts a task marked Done as finished.</p>
+      {closedReason ? <p role="status">
+        {closedReason === "invoiced" ? "This job has been invoiced." : "The final account is locked."}
+        {" "}Progress is closed. Start a linked job for new site work.
+      </p> : <>
+        {problem && <div role="alert"><Note tone="warning">{problem}</Note></div>}
+        <p>Recording progress never marks proof, completion or payment. Tomorrow&apos;s check counts a task marked Done as finished.</p>
+      </>}
       {plan && <ul className="list">
         {plan.tasks.map(task => {
           const id = `${task.scopeItemId}/${task.key}`;
@@ -155,7 +168,7 @@ export function TaskProgress({ jobId }: { jobId: string }) {
           return <li key={id} data-testid="task-progress-row">
             <div><strong>{task.title}</strong> {row && <span data-testid="task-progress-status"><Tag tone={BADGE[row.kind][0]}>{BADGE[row.kind][1]}</Tag></span>}</div>
             {row?.note && <p>{row.note}</p>}
-            {open?.id === id
+            {!closedReason && (open?.id === id
               ? <form onSubmit={event => { event.preventDefault(); void record(task, open.kind, String(new FormData(event.currentTarget).get("note") ?? ""), open); }}>
                 <label>{open.kind === "blocked" ? "What is blocking it?" : "What changed?"}
                   <textarea name="note" required maxLength={2000} rows={2}/></label>
@@ -171,7 +184,7 @@ export function TaskProgress({ jobId }: { jobId: string }) {
                   aria-label={`Mark ${task.title} blocked`}>Blocked</button>
                 <button type="button" className="btn small" disabled={busy} onClick={() => setOpen({ id, kind: "changed", quoteRevisionId: plan.quoteRevisionId, expectedVersion: next })}
                   aria-label={`Mark ${task.title} changed`}>Changed</button>
-              </div>}
+              </div>)}
           </li>;
         })}
       </ul>}
