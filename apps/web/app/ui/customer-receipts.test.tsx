@@ -217,6 +217,27 @@ it("pilot: undoing a payment offers the new balance in the amount box", async ()
  expect(nodes(render()).find(n => n.props["data-testid"] === "pilot-receipt-amount")!.props.value).toBe("500.00");
 });
 
+// Codex BA20 P1: an amount the builder typed is theirs. A balance change (here an undo of an earlier payment) offers the
+// new balance only while the box still holds the amount offered before; a typed part payment is kept as typed.
+it("pilot: a typed part payment survives an undo that changes the balance; an untouched box follows the balance", async () => {
+ props = { ...props, pilot: true } as typeof props;
+ const undone = { id: jobId, reason: "Recorded by mistake", reversedAt: "2026-11-14T10:00:00Z" };
+ const second = { ...receipt(5000), id: invoiceId, reference: "Cash" };
+ fetch.mockResolvedValueOnce(response({ ...saved(25000), receipts: [receipt(20000), second] })); render(); await tick();
+ const field = (id: string) => nodes(render()).find(n => n.props["data-testid"] === id)!.props.value;
+ expect(field("pilot-receipt-amount")).toBe("250.00");
+ type("100.00", "pilot-receipt-amount"); type("BACS 1234", "pilot-receipt-reference");
+ fetch.mockResolvedValueOnce(response({ ...saved(45000), receipts: [{ ...receipt(20000), reversal: undone }, second] }));
+ click("Undo this payment"); click("Confirm undo"); await tick(); render();
+ expect(field("pilot-receipt-amount")).toBe("100.00");
+ expect(field("pilot-receipt-reference")).toBe("BACS 1234");
+ // Typed back to the amount on offer, the box is untouched again and follows the next balance.
+ type("450.00", "pilot-receipt-amount");
+ fetch.mockResolvedValueOnce(response({ ...saved(50000), receipts: [{ ...receipt(20000), reversal: undone }, { ...second, reversal: undone }] }));
+ click("Undo this payment"); click("Confirm undo"); await tick(); render();
+ expect(field("pilot-receipt-amount")).toBe("500.00");
+});
+
 // Demo walk 23 Dec (coordinator): a second tap after a saved payment must never record it twice, and an overpayment is
 // confirmed, not taken silently.
 const posts = () => fetch.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "POST").map(([, init]) => JSON.parse(String((init as RequestInit).body)));

@@ -78,9 +78,21 @@ async function store(client: Client, tenantId: string, jobId: string, invoiceId:
   return document;
 }
 
+/** Codex BA18: a replayed issue keeps the copy it already froze, before anything is rebuilt from today's details (a firm
+ *  address or payer email removed since must not make a replay look as if nothing was issued). */
+async function kept(client: Client, tenantId: string, jobId: string, invoiceId: string): Promise<PilotInvoiceDocument | null> {
+  const { rows: [row] } = await client.query<{ document: unknown }>(`SELECT document FROM app.v2_pilot_invoice_document
+    WHERE (tenant_id, job_id, invoice_id) = ($1, $2, $3)`, [tenantId, jobId, invoiceId]);
+  if (!row) return null;
+  const parsed = pilotInvoiceDocumentV1.safeParse(row.document);
+  return parsed.success ? parsed.data : null;
+}
+
 /** A deposit or stage invoice, inside the transaction that issued it. */
 export async function freezePilotStageInvoice(db: TenantTransaction, tenantId: string, jobId: string, stageInvoiceId: string,
   billing?: PilotBillingAddress) {
+  const frozen = await kept(db.$client, tenantId, jobId, stageInvoiceId);
+  if (frozen) return frozen;
   const { rows: [stage] } = await db.$client.query<{ number: string; issued_on: string; vat_number: string | null; net: string; tax: string;
     total: string; stage_index: number; label: string | null; trigger: string | null }>(`
     SELECT s.invoice_number AS number, to_char(s.issued_on, 'YYYY-MM-DD') AS issued_on, s.vat_number, s.net_pence::text AS net,
@@ -106,6 +118,8 @@ export async function freezePilotStageInvoice(db: TenantTransaction, tenantId: s
 export async function freezePilotFinalInvoice(db: TenantTransaction, tenantId: string, jobId: string, invoiceId: string,
   vatNumber: string | null, billing?: PilotBillingAddress) {
   const { $client: client } = db;
+  const frozen = await kept(client, tenantId, jobId, invoiceId);
+  if (frozen) return frozen;
   const { rows: [invoice] } = await client.query<{ number: string; issued_on: string; supply: string | null; net: string; tax: string;
     total: string; revision: string }>(`
     SELECT i.invoice_number AS number, to_char(i.issued_on, 'YYYY-MM-DD') AS issued_on,
