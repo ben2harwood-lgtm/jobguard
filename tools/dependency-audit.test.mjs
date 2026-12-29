@@ -97,6 +97,11 @@ test("allowlist contains exactly the approved, dated exceptions", () => {
     pathPrefix: "apps__api>@nestjs/cli>",
     reason: "fix 11.0.10 is inside the 14-day release-age rule until 14 Dec; build/dev tooling only: the audit reports the apps/api @nestjs/cli path, and the same minimatch 11.0.9 copy is also reached through glob under react-native and OpenNext, which are dev/build tooling too and never shipped at runtime; any other path reported fails the scan; bump due 14 Dec 2026; Ben full-autonomy 30 Nov 2026",
     expires: "2026-12-16",
+  }, {
+    advisory: "GHSA-4f24-j528-49r3", module: "node-forge", severity: "low", patched: ">=1.5.0",
+    pathPrefix: "apps__mobile>expo>@expo/cli>",
+    reason: "fix 1.5.0 (published 27 Dec 2026) is inside the 14-day release-age rule until 10 Jan; low severity; Expo CLI mobile dev tooling only (the one reviewed copy under @expo/cli, used for local dev-server certificates, never shipped at runtime); any other path reported fails the scan; bump due 11 Jan 2027; coordinator 28 Dec 2026",
+    expires: "2027-01-11",
   }, ...TAR_IDS.map(([advisory, severity, patched]) => ({
     advisory, module: "tar", severity, patched, pathPrefix: "apps__mobile>expo>@expo/cli>",
     reason: "the only fix, tar 8, breaks Expo CLI 54 prebuild (tar 8 extract needs input or file; mobile build failed on #1447, 15 Dec); Expo CLI mobile dev tooling only (the one reviewed copy under @expo/cli); re-check when Expo ships a CLI on tar 8; Ben full-autonomy 30 Nov 2026",
@@ -281,4 +286,24 @@ test("all twenty-three tar advisories apply together with the others, and an unl
   const extra = { ...tarAll()[0], github_advisory_id: "GHSA-new-new-new1" };
   assert.equal(assessFindings([...all, extra], crossSpawnDate()).code, 1);
   assert.equal(assessFindings(all, new Date("2026-12-15T00:00:00Z")).code, 1);
+});
+
+// 28 Dec: node-forge's fix appeared on 27 Dec, inside the 14-day release age; the unlisted finding also made every tar
+// exception drop, so dependency-review failed on plain v2/main.
+const forge = () => ({
+  github_advisory_id: "GHSA-4f24-j528-49r3", module_name: "node-forge", severity: "low", patched_versions: ">=1.5.0",
+  findings: [{ version: "1.4.4", paths: ["apps__mobile>expo>@expo/cli>node-forge"] }],
+});
+test("node-forge exception applies with every tar advisory, stays on the @expo/cli path and expires after 11 Jan", () => {
+  const forgeDay = new Date("2026-12-28T19:00:00Z");
+  const result = assessFindings([forge(), ...tarAll()], forgeDay);
+  assert.equal(result.code, 0);
+  assert.match(result.message, /24 named exceptions applied/u);
+  assert.match(result.message, /GHSA-4f24-j528-49r3 \(node-forge, low\)/u);
+  assert.equal(assessFindings([forge()], new Date("2027-01-11T23:59:59Z")).code, 0);
+  assert.equal(assessFindings([forge()], new Date("2027-01-12T00:00:00Z")).code, 1);
+  const elsewhere = forge(); elsewhere.findings[0].paths.push("apps__api>something>node-forge");
+  assert.equal(assessFindings([elsewhere], forgeDay).code, 1);
+  assert.equal(assessFindings([{ ...forge(), severity: "high" }], forgeDay).code, 1);
+  assert.equal(assessFindings([{ ...forge(), patched_versions: ">=1.5.1" }], forgeDay).code, 1);
 });

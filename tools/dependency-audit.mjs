@@ -70,6 +70,15 @@ export const AUDIT_EXCEPTIONS = Object.freeze([Object.freeze({
   pathPrefix: "apps__api>@nestjs/cli>",
   reason: "fix 11.0.10 is inside the 14-day release-age rule until 14 Dec; build/dev tooling only: the audit reports the apps/api @nestjs/cli path, and the same minimatch 11.0.9 copy is also reached through glob under react-native and OpenNext, which are dev/build tooling too and never shipped at runtime; any other path reported fails the scan; bump due 14 Dec 2026; Ben full-autonomy 30 Nov 2026",
   expires: "2026-12-16",
+}), Object.freeze({
+  advisory: "GHSA-4f24-j528-49r3",
+  module: "node-forge",
+  severity: "low",
+  // The fix (1.5.0, published 27 Dec 2026) is still inside the 14-day minimumReleaseAge until 10 Jan.
+  patched: ">=1.5.0",
+  pathPrefix: "apps__mobile>expo>@expo/cli>",
+  reason: "fix 1.5.0 (published 27 Dec 2026) is inside the 14-day release-age rule until 10 Jan; low severity; Expo CLI mobile dev tooling only (the one reviewed copy under @expo/cli, used for local dev-server certificates, never shipped at runtime); any other path reported fails the scan; bump due 11 Jan 2027; coordinator 28 Dec 2026",
+  expires: "2027-01-11",
 }), ...TAR_ADVISORIES.map(tarException)]);
 
 function applicableExceptions(report, counts, now) {
