@@ -12,7 +12,7 @@ export const enterprisePilotEvidenceV1 = z.object({ version: z.literal("enterpri
   signedPilot: z.object({ termsHash: hash, agreementVersionId: z.guid(), evidenceHash: hash }).strict(),
   signedDpaHash: hash, contractSetHash: hash, solicitorReview: approval, founderPilotApproval: approval,
   g1EvidenceHash: hash, d12: decision("D12", "third_party_data_protection_policy_v4"),
-  d16: decision("D16", "enterprise_site_capture_policy_v1"),
+  d16: decision("D16", "enterprise_recovery_share_policy_v2"),
 }).strict().refine(v => v.signedPilot.termsHash === v.termsHash && v.signedPilot.agreementVersionId === v.agreementVersionId &&
   v.founderPilotApproval.evidenceHash === v.termsHash && v.solicitorReview.evidenceHash === v.contractSetHash,
 "Pilot review and signature must bind the exact terms/version and contract set");

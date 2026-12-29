@@ -217,7 +217,7 @@ JobGuard builds in the simple loop recorded in `~/.local/share/full-steam/SIMPLE
 - No money from merchants or suppliers (connector fees, rebates, commissions), lenders, lead platforms or the builder's customers. Insurer and professional-body commissions only under an approved D15, never in the pilot.
 - No fee, credit, signal or feature depends on which merchant a builder uses.
 - No fee is measured on a tax outcome (VAT, CIS, bad-debt relief).
-- No change to the small-builder 10% rate by automatic minimums or bands; optional services are separate, builder-chosen charges. Contractor rates, minimums or bands exist only as negotiated terms recorded per agreement version under D16, and the fee engine refuses them until D16 defines their formula.
+- No change to the small-builder 10% rate by automatic minimums or bands; optional services are separate, builder-chosen charges. The contractor licence, starting level, share rate and cap exist only as terms recorded per agreement version under D16; minimums and volume bands stay refused until D16 defines their formula.
 - No paid disclosure of findings held for the Final Check.
 - The builder's customers' payments always go to the builder's own provider account; JobGuard never holds them.
 
