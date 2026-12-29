@@ -3,7 +3,11 @@
   "lanes": {
     "v2-registry-scan-v2-backend": {
       "branches": ["codex/sandbox/cdx-q12-route-scan-v2-backend"],
-      "allow": ["apps/api/src/watchdog-registry.test.ts"]
+      "allow": [
+        "apps/api/src/watchdog-registry.test.ts",
+        "packages/core/src/watchdog.ts",
+        "packages/db/test/command-replay-contract.integration.test.ts"
+      ]
     }
   }
 }
