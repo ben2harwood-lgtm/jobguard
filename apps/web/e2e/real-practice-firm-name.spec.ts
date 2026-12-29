@@ -28,6 +28,7 @@ test("blank firm saves its name and issues an ordinary-words quote", async ({ pa
  await page.getByLabel("Work details").fill("Practice decorating. Protect room £200.00. Prepare walls £200.00. Paint walls £200.00. Finish trim £200.00. Clean site £100.00. Replace shelves");
  await click(page,"Make my draft"); await click(page,"Check and edit my draft");
  await click(page,"Save customer and site");
+ await expect(page.getByTestId("party-customer")).toHaveText("Practice Customer");
  for (const item of ["Protect room","Prepare walls","Paint walls","Finish trim","Clean site"]) await click(page,`Accept ${item}`);
  await click(page,"Dismiss Replace shelves");
  await page.getByLabel("Dismissal reason Replace shelves").fill("Not in this fictional job");
