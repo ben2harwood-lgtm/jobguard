@@ -31,3 +31,10 @@ it("outside review: while it isn't yet known whether the draft was issued, Withd
   expect(html).toMatch(/<button type="button" disabled="">Withdraw draft<\/button>/u);
   expect(html).toContain("Checking whether this draft has been issued");
 });
+
+// Codex BK4: when the issued check failed, Withdraw stays off and the card says why; it isn't treated as not issued.
+it("a draft whose issued check failed can't be withdrawn and says it couldn't check", () => {
+  const html = renderToStaticMarkup(<StageDraftCard stageLabel="Deposit" draft={draft} busy={false} unchecked onWithdraw={() => undefined}/>);
+  expect(html).toMatch(/<button type="button" disabled="">Withdraw draft<\/button>/u);
+  expect(html).toContain("We couldn&#x27;t check whether this draft has been issued, so it can&#x27;t be withdrawn yet.");
+});
