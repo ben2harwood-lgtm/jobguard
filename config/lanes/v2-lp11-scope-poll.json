@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-lp11-scope-poll": {
+      "branches": ["claude/project-thread-dhtmmg-lp11-poll"],
+      "note": "Test-only: the LP11-SCOPE-DEADLOCK 'expired row nobody holds' seed test opens a worker scope again for up to 5 s, because the suite's live worker can hold the expired row for the length of one claim (SKIP LOCKED, as 2145 intends). A row that never goes still fails.",
+      "allow": ["tools/v2/seed.integration.test.mjs"]
+    }
+  }
+}

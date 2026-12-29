@@ -1,6 +1,8 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import styles from "./practice-receipts.module.css";
+import { AddCrewHere } from "../(designed)/crew/add-crew-here";
+import { CREW_SAVED_EVENT } from "../(designed)/crew/crew-contacts";
 import { ATTENDANCE_COPY, attendancePeople, attendanceRefusal, currentTap, siteAttendanceScreenV1, tapCommand, weekSummary,
   type AttendanceCommand, type AttendancePerson, type SiteAttendanceScreen } from "./v2-site-attendance-model";
 
@@ -23,6 +25,12 @@ export function SiteAttendanceCard({ jobId }: { jobId: string }) {
     finally { setBusy(false); }
   }, [path]);
   useEffect(() => { void load(); }, [load]);
+  // CW-16: someone added from this card (or anywhere on the screen) can be tapped straight away.
+  useEffect(() => {
+    const added = () => void load();
+    window.addEventListener(CREW_SAVED_EVENT, added);
+    return () => window.removeEventListener(CREW_SAVED_EVENT, added);
+  }, [load]);
 
   const send = async (command: AttendanceCommand) => {
     setBusy(true); setError(null); pending.current = command;
@@ -51,7 +59,7 @@ export function SiteAttendanceCard({ jobId }: { jobId: string }) {
             onClick={() => tap(person, !onSite)}>{onSite ? `${person.label === "Me" ? "I'm" : "Marked"} on site · Undo` : "On site"}</button>
         </li>;
       })}</ul>
-      {screen.crew.length === 0 && <p>Add crew records to your firm to tap them here.</p>}
+      {screen.crew.length === 0 && <><p>Add your crew to tap them here.</p><AddCrewHere/></>}
       <h3>Last 7 days</h3>
       <ol data-testid="site-attendance-week">{weekSummary(screen).map(day =>
         <li key={day.day} data-day={day.day}><strong>{day.label}</strong>: {day.names.length ? day.names.join(", ") : "Nobody recorded"}</li>)}</ol>

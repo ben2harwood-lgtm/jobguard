@@ -16,9 +16,9 @@ async function prepare(page: Page) {
   const form = page.locator(".variation-entry");
   await form.getByLabel("Description", { exact: true }).fill("Recovery test extra preparation");
   await form.getByLabel("Variation price (£, optional)").fill("125.00");
-  await click(page, "Add proposed variation");
+  await click(page, "Add extra");
   await expect(form.getByLabel("Description", { exact: true })).toHaveValue("");
-  await click(page, "Approve exact revision");
+  await click(page, "Approve this price");
   await expect(page.getByTestId("approved-additions")).toHaveText("£125.00");
   const snapshot = await read(page, jobId);
   expect(snapshot.approvedExtras.pence).toBe(12500);

@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-c3": {
+      "branches": ["codex/sandbox/cdx-c3"],
+      "note": "C3: serialize panel reads and refresh readiness once after a save. No new web workflow.",
+      "allow": [
+        "apps/web/app/ui/page-refresh.ts",
+        "apps/web/app/ui/page-refresh.test.ts",
+        "apps/web/app/ui/readiness.tsx",
+        "apps/web/app/ui/things-to-check.tsx"
+      ]
+    }
+  }
+}

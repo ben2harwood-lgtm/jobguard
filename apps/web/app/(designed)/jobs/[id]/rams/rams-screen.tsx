@@ -16,7 +16,7 @@ const problem: Record<string, string> = {
 
 type RamsDraft = Screen["drafts"][number];
 
-export function RamsScreen({ jobId }: { jobId: string }) {
+export function RamsScreen({ jobId, pilot = false }: { jobId: string; pilot?: boolean }) {
   const [screen, setScreen] = useState<Screen | null>(null);
   const [csrfToken, setCsrfToken] = useState("");
   const [selected, setSelected] = useState<number | null>(null);
@@ -30,7 +30,7 @@ export function RamsScreen({ jobId }: { jobId: string }) {
   const path = `/api/jobs/${jobId}/rams`;
   const load = useCallback(async () => {
     const response = await fetch(path, { cache: "no-store" });
-    if (!response.ok) throw new Error("The safety draft could not be loaded. Your saved versions are unchanged.");
+    if (!response.ok) throw new Error("The safety draft could not be loaded. Your saved versions are unchanged. Reload the page to try again.");
     const data: Screen = await response.json();
     const session = await fetch("/api/auth/session", { cache: "no-store" });
     if (!session.ok) throw new Error("Sign in again to edit this safety draft.");
@@ -71,8 +71,8 @@ export function RamsScreen({ jobId }: { jobId: string }) {
   return <DesignedJob jobId={jobId} tab="work">
     <div className="rams-page">
       <h1>RAMS draft</h1>
-      <p>Practice sandbox — synthetic data; nothing is sent or charged</p>
-      <p>Use only the fictional job and fictional contacts supplied for this practice.</p>
+      {!pilot && <><p>Practice sandbox — synthetic data; nothing is sent or charged</p>
+        <p>Use only the fictional job and fictional contacts supplied for this practice.</p></>}
       {error && <div role="alert" tabIndex={-1} ref={alert}><Note tone="warning">{error}</Note></div>}
       <div className="rams-controls">
         <button className="btn" disabled={busy} onClick={() => { void load().then(() => { setSelected(null); setEditor(null); setChecked(false); setError(""); }).catch(error => setError(error.message)); }}>Reload draft</button>
@@ -87,7 +87,7 @@ export function RamsScreen({ jobId }: { jobId: string }) {
       {draft && <article id="rams-document">
         <h1>Risk assessment, method statement and construction phase plan</h1>
         <p className="rams-warning">{screen?.warning}</p>
-        <p>Practice sandbox — synthetic data; nothing is sent or charged</p>
+        {!pilot && <p>Practice sandbox — synthetic data; nothing is sent or charged</p>}
         <p>{(draft.job ?? screen?.job)?.title}</p>
         <p>{(draft.job ?? screen?.job)?.address}</p>
         <p>Version {draft.documentVersion} · <Tag>{draft.status === "signed" ? "Signed — read-only" : "Draft — check before use"}</Tag></p>

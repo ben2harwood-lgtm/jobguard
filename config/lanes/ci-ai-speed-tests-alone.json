@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "ci-ai-speed-tests-alone": {
+      "branches": [
+        "claude/project-thread-trp08u-ai-speed"
+      ],
+      "note": "CI: the AI package's timed tests (packages/ai/speed-tests.json) run in their own core-checks step, one file at a time, after the rest of the workspace tests, so a busy runner's other test files can't slow them past their limits. Every limit is unchanged; no reader source file changes.",
+      "test": "node --test tools/ai-speed-tests.test.mjs tools/ci-workflow.test.mjs",
+      "allow": [
+        ".github/workflows/ci.yml",
+        "packages/ai/speed-tests.json",
+        "packages/ai/vitest.config.ts",
+        "tools/ai-speed-tests.test.mjs",
+        "turbo.json"
+      ]
+    }
+  }
+}

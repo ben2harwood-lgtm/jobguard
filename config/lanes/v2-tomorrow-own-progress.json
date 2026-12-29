@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-tomorrow-own-progress": {
+      "branches": [
+        "claude/project-thread-jh4bou-tomorrow-own"
+      ],
+      "note": "F1 follow-up: tomorrow's check reads each task's own Done or Blocked (Done shows done and is never a swap partner; Blocked blocks) and labels each row with its quote room (read-only, from the stored V2-SQ-E layout). No migration. Base v2/main. Local V2 only.",
+      "allow": [
+        "packages/core/src/afternoon-check.ts",
+        "packages/core/src/afternoon-check.test.ts",
+        "packages/db/src/v2-quote-rooms.ts",
+        "packages/db/src/index.ts",
+        "apps/api/src/workspace/afternoon-check.application.ts",
+        "apps/api/src/workspace/afternoon-check.application.test.ts",
+        "apps/api/src/workspace/swap-tell.application.test.ts",
+        "apps/web/app/(designed)/jobs/[id]/work/afternoon-check.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/afternoon-check.test.tsx",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

@@ -283,6 +283,58 @@ describe("V2-B2C kill and resume an offline capture (synthetic adapters, practic
   expect(s.objects).toHaveLength(1);
  });
 
+ it("H1 OC-01: a key-store or file error that may pass is a retry, never \"can't be sent\"; a missing chunk still is", async () => {
+  const d = device(partition), s = server(jobId);
+  const first = run(d, s); first.signIn();
+  const flaky = await first.shoot(photo(2 * MEDIA_CHUNK_BYTES));
+  const next = run(d, s); next.signIn();
+  // The key store is briefly unavailable (a locked keychain, say): retry later, nothing is flagged.
+  const get = d.vault.get;
+  d.vault.get = async () => { throw new Error("keychain locked"); };
+  await expect(next.upload.transfer(flaky.mediaId)).rejects.toMatchObject({ code: "MEDIA_STORE_UNAVAILABLE" });
+  d.vault.get = get;
+  // A chunk that is on disk can't be read for a moment, then the file list itself fails: still a retry.
+  const read = d.files.read, list = d.files.list;
+  d.files.read = async () => { throw new Error("EIO"); };
+  await expect(next.upload.transfer(flaky.mediaId)).rejects.toMatchObject({ code: "MEDIA_STORE_UNAVAILABLE" });
+  d.files.list = async () => { throw new Error("EIO"); };
+  await expect(next.upload.transfer(flaky.mediaId)).rejects.toMatchObject({ code: "MEDIA_STORE_UNAVAILABLE" });
+  d.files.read = read; d.files.list = list;
+  expect((await next.media.views()).map(v => v.cannotSend)).toEqual([false]);
+  expect((await next.upload.transfer(flaky.mediaId))[0]).toMatchObject({ status: "verified" });
+  expect(s.objects).toHaveLength(1);
+  // A chunk that is really gone from disk is still "can't be sent".
+  const gone = await next.shoot(photo(2 * MEDIA_CHUNK_BYTES));
+  d.disk.delete(`media/${gone.mediaId}/1.enc`);
+  const rows = await next.upload.transfer(gone.mediaId);
+  expect(rows.find(row => row.uploadId === gone.mediaId)).toMatchObject({ cannotSend: true });
+ });
+
+ it("H1 OC-01: the 72-hour lease is checked before every request, so one that runs out mid-upload stops there and resumes", async () => {
+  const d = device(partition), s = server(jobId);
+  const first = run(d, s); first.signIn();
+  const { mediaId } = await first.shoot(photo(3 * MEDIA_CHUNK_BYTES));
+  let appended = 0;
+  const next = run(d, s, { wrap: async (raw, handle) => {
+   const reply = await handle(raw);
+   if ((raw as { action: string }).action === "append" && ++appended === 1) next.advance(OFFLINE_CAPTURE_WINDOW_MS);
+   return reply;
+  } });
+  next.signIn();
+  await expect(next.upload.transfer(mediaId)).rejects.toMatchObject({ code: "OFFLINE_LEASE_EXPIRED" });
+  expect(appends(next.calls)).toHaveLength(1);
+  expect(next.calls.some(call => call.action === "finalize")).toBe(false);
+  expect(d.data().captures[0]!.item.status).toBe("uploading");
+  expect(d.data().media[0]).toMatchObject({ state: "stored", mediaId });
+  next.signIn(); // a fresh server check
+  expect((await next.upload.transfer(mediaId))[0]).toMatchObject({ status: "verified" });
+  // Nothing is sent twice: each append starts where the one before ended, from 0 to the whole photo.
+  const sent = appends(next.calls);
+  sent.forEach((call, i) => expect(call.offset).toBe(i === 0 ? 0 : sent[i - 1]!.offset + sent[i - 1]!.bytes.length));
+  expect(sent.at(-1)!.offset + sent.at(-1)!.bytes.length).toBe(3 * MEDIA_CHUNK_BYTES);
+  expect(s.objects).toHaveLength(1);
+ });
+
  it("a resume under a session that now belongs to another firm is refused and the item stays pending, not moved", async () => {
   const d = device(partition), s = server(jobId);
   const first = run(d, s); first.signIn();

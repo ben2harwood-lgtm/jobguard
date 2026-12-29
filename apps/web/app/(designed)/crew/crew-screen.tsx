@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Card, Empty, Note, Screen, Shell } from "../designed-ui";
 import { AvailabilityEditor, availabilitySummary } from "./crew-availability";
 import { CrewAddForm, CrewProvider, useCrewContacts } from "./crew-contacts";
+import { CrewCostRates } from "./crew-cost-rates";
 import { CrewImport } from "./crew-import";
 
 // The calendar date in London, as the plan's days are.
@@ -34,6 +35,7 @@ export function CrewList({ pageSession }: { pageSession?: string | undefined } =
         </li>;
       })}
     </ul></div>}
+    <CrewCostRates/>
     <div className="card-body">
       <h3>Add someone</h3>
       <CrewAddForm/>

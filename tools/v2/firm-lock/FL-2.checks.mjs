@@ -349,6 +349,18 @@ export function register(helpers) {
     const unmatched = await mixedInvoice(helpers, context.firmA, crossAnchor, [crossAnchor, crossLine], "FL-2-CROSS-UNMATCHED",
       { matches: false });
     const same = await mixedInvoice(helpers, context.firmA, sameAnchor, [sameAnchor, sameLine], "FL-2-SAME");
+    // H1 FL-01 (2325): the unmatched cross-firm invoice again, with firm B's job id stored in capitals. The billing
+    // core writes ids in lower case, so the stored payload is changed by the seed admin with triggers off.
+    const upper = await mixedInvoice(helpers, context.firmA, crossAnchor, [crossAnchor, crossLine], "FL-2-CROSS-UPPER",
+      { matches: false });
+    await adminTransaction(admin, async client => {
+      const { rowCount } = await client.query(`UPDATE app.billing_fact SET payload=jsonb_set(payload,'{composition,lines}',
+        (SELECT jsonb_agg(CASE WHEN l->'match'->>'jobId'=$3 THEN jsonb_set(l,'{match,jobId}',to_jsonb(upper($3))) ELSE l END ORDER BY o)
+          FROM jsonb_array_elements(payload->'composition'->'lines') WITH ORDINALITY e(l,o)))
+        WHERE tenant_id=$1 AND id=$2 AND payload->'composition'->'lines' @> jsonb_build_array(jsonb_build_object('match',jsonb_build_object('jobId',$3::text)))`,
+      [context.firmA.tenantId, upper.fact, crossLine.jobId]);
+      assert.equal(rowCount, 1, "the capitalised fixture names firm B's job");
+    });
 
     const { rows: [own] } = await withTenant(runtime, context.firmA, db => db.$client.query(
       "SELECT j.id, app.current_actor() AS actor FROM app.job j JOIN app.job_activation_terms t ON (t.tenant_id,t.job_id)=(j.tenant_id,j.id) WHERE j.status='live' AND NOT EXISTS (SELECT FROM app.final_account_draft d WHERE (d.tenant_id,d.job_id)=(j.tenant_id,j.id)) AND NOT EXISTS (SELECT FROM app.fee_illustration_source f WHERE (f.tenant_id,f.job_id)=(j.tenant_id,j.id)) ORDER BY j.id LIMIT 1"));
@@ -362,7 +374,7 @@ export function register(helpers) {
     const moneyJob = await helpers.acceptedJob();
     await v1Activation(helpers, context.firmA, moneyJob);
     await moneyFixture(helpers, context.firmA, moneyJob);
-    return { context, fixtures, imported: imported.jobId, cross, unmatched, same, v3Job: own.id, moneyJob };
+    return { context, fixtures, imported: imported.jobId, cross, unmatched, same, upper, v3Job: own.id, moneyJob };
   })();
 
   test("FL-2: populated positive controls for every family, both practice firms use runtime", async () => {
@@ -635,6 +647,48 @@ export function register(helpers) {
     }
   });
 
+  // H1 FL-01 (2325; #1308 desktop Codex LATER): the invoice helper asks app.job's own rule, app.v2_job_hidden (2106),
+  // instead of a copy of its ownership CASE, so the two can't drift. A job id the rule matches in any letter case
+  // hides the invoice too (2189's copy compared text, so a capitalised id named no job and the invoice showed).
+  test("FL-2: a mixed-job invoice asks the job rule itself, whatever the id's letter case (2325)", async () => {
+    const { context, upper } = await prepare();
+    const helper = "app.v2_billing_invoice_visible(uuid,uuid,uuid,text,text)";
+    const { rows: [row] } = await admin.query(`SELECT pg_get_userbyid(proowner) AS owner,prosecdef,proacl::text AS acl,prosrc
+      FROM pg_proc WHERE oid=to_regprocedure($1)`, [helper]);
+    assert.ok(row, "the invoice helper is installed");
+    assert.match(row.prosrc, /app\.v2_job_hidden\(t, x\.job_id\)/u, "the helper asks the job rule");
+    assert.doesNotMatch(row.prosrc, /practice_session_digest|v2_firm_owns_imported_job|current_firm_profile_key/u,
+      "the helper keeps no copy of the job ownership rule");
+    assert.equal(row.owner, "jobguard_migration");
+    assert.equal(row.prosecdef, true);
+    const { rows: [rule] } = await admin.query(
+      "SELECT has_function_privilege('jobguard_runtime','app.v2_job_hidden(uuid,text)','EXECUTE') AS runtime, has_function_privilege('jobguard_migration','app.v2_job_hidden(uuid,text)','EXECUTE') AS owner");
+    assert.deepEqual(rule, { runtime: false, owner: true }, "runtime still can't ask the job rule (2320); the helper's owner can");
+    const rows = async scope => count(scope, "SELECT count(*)::int AS n FROM app.billing_fact WHERE id=$1", [upper.fact]);
+    assert.equal(await rows(null), 1, "the capitalised invoice is stored");
+    for (const [name, firm] of [["firm A", context.firmA], ["firm B", context.firmB], ["firm B's real company", context.firmBReal]]) {
+      assert.equal(await rows(firm), 0, `${name} reads an invoice naming firm B's job in capitals`);
+    }
+    // Upgrade: a database at 2189's helper (re-running 2189 restores its body) shows firm A the capitalised invoice;
+    // 2325 installed over that data hides it and gives the bootstrap's exact helper, and two more runs change nothing.
+    const source = async () => (await admin.query(`SELECT pg_get_userbyid(proowner) AS owner,prosecdef,provolatile,proconfig,
+      proacl::text,prosrc FROM pg_proc WHERE oid=to_regprocedure($1)`, [helper])).rows;
+    const installed = await source();
+    const m2325 = readFileSync(new URL("../migrations/2325_v2_billing_invoice_job_rule.sql", import.meta.url), "utf8");
+    try {
+      await admin.query(readFileSync(new URL("../migrations/2189_v2_firm_lock_money.sql", import.meta.url), "utf8"));
+      assert.match((await source())[0].prosrc, /practice_session_digest/u, "2189 restores its own copy of the rule");
+      assert.equal(await rows(context.firmA), 1, "before 2325, firm A reads the invoice naming firm B's job in capitals");
+    } finally {
+      await admin.query(m2325);
+    }
+    for (let i = 0; i < 3; i++) {
+      if (i) await admin.query(m2325);
+      assert.deepEqual(await source(), installed, "2325 over an upgraded database gives the bootstrap's helper");
+      assert.equal(await rows(context.firmA), 0, "after 2325, firm A reads none of it");
+    }
+  });
+
   test("FL-2: firm B cannot insert, update or delete firm A's final-account draft", async () => {
     const { context, moneyJob } = await prepare();
     const read = () => admin.query("SELECT to_jsonb(d) AS row FROM app.final_account_draft d WHERE tenant_id=$1 AND job_id=$2",
@@ -674,7 +728,11 @@ export function register(helpers) {
     });
     const rows = async () => Object.fromEntries(await Promise.all(tables.map(async table => [table, (await admin.query(
       `SELECT count(*)::int AS n,md5(coalesce(string_agg(t::text,'|' ORDER BY t::text),'')) AS digest FROM ${table} t`)).rows[0]])));
-    const migration = readFileSync(new URL("../migrations/2189_v2_firm_lock_money.sql", import.meta.url), "utf8");
+    const m2189 = readFileSync(new URL("../migrations/2189_v2_firm_lock_money.sql", import.meta.url), "utf8");
+    // H1 FL-01: 2325 replaces 2189's invoice helper, and the bootstrap runs it after 2189 every time.
+    const m2325 = readFileSync(new URL("../migrations/2325_v2_billing_invoice_job_rule.sql", import.meta.url), "utf8");
+    // Two statements, as the bootstrap runs them: 2189 ends in SET LOCAL ROLE, which would last into 2325 in one string.
+    const install = async () => { await admin.query(m2189); await admin.query(m2325); };
     const installed = await catalog(), stored = await rows();
     assert.equal(installed.policies.filter(row => row.polname === "v2_practice_firm").length, 34);
     assert.equal(installed.policies.filter(row => row.polname === "v2_practice_firm_invoice").length, 5);
@@ -706,14 +764,14 @@ export function register(helpers) {
       const open = (await firmBReads()).filter(([, n]) => n === 0).map(([table]) => table);
       assert.deepEqual(open, [], "without 2189, firm B reads firm A's rows on every populated table");
     } finally {
-      await admin.query(migration);
+      await install();
     }
     assert.deepEqual(await rows(), stored, "the first install changes no stored row");
     assert.deepEqual(await catalog(), installed, "the first install over data gives the bootstrap's exact catalog");
     const closed = (await firmBReads()).filter(([, n]) => n > 0).map(([table]) => table);
     assert.deepEqual(closed, [], "after 2189, firm B reads none of firm A's rows");
     for (let i = 0; i < 2; i++) {
-      await admin.query(migration);
+      await install();
       assert.deepEqual(await catalog(), installed);
       assert.deepEqual(await rows(), stored);
     }

@@ -50,6 +50,60 @@ describe("XM-7: work priced only by reference to another price", () => {
     expect(before.asks.filter(value => !value.includes("Base units"))).toEqual([]);
   });
 
+  // An extra on top of another room's price never becomes a whole price: the first room keeps its price, the second
+  // room keeps its own row with no price, and the builder is asked. Rows are asserted exactly, so a lost row fails
+  // (#1402 round 2 P2).
+  // #1367 after-merge desktop Codex (7636401406): "same price as" and a decimal amount.
+  // #1402 round 1 (7641983578): "more"/"on top" with an inclusion, a bare room name, "that".
+  // #1402 round 2 (7643508519): "extra with prep included", "add on", a typed "+".
+  const hall = ["Skim the hall", 29000] as const;
+  it.each([
+    ["Skim the hall for £290. Dining room same price as the hall but with coving so add £80.", "£80", [hall, ["Dining room same price as the hall but with coving so add", null]]],
+    ["Skim the hall for £290. Dining room like the hall but £80.50 extra.", "£80.50", [hall, ["Dining room like the hall but", null]]],
+    ["Skim the hall for two hundred and ninety pounds. Dining room the same cost as the hall, plus eighty quid for coving.", "eighty quid", [hall, ["Dining room the same cost as the hall, plus", null]]],
+    ["Skim the hall for £290. Dining room like the hall but £80 more with prep included.", "£80", [hall, ["Dining room like the hall but", null]]],
+    ["Skim the hall for £290. Dining room like the hall but £80 on top, prep included.", "£80", [hall, ["Dining room like the hall but", null]]],
+    ["Skim bedroom one for £290. Bedroom two same price as bedroom one plus £80.", "£80", [["Skim bedroom one", 29000], ["Bedroom two same price as bedroom one plus", null]]],
+    ["Skim the hall for £290. Dining room same price as that plus £80.", "£80", [hall, ["Dining room same price as that plus", null]]],
+    ["Skim the hall for £290. Dining room like the hall but £80 extra with prep included.", "£80", [hall, ["Dining room like the hall but", null]]],
+    ["Skim the hall for £290. Dining room like the hall but £80.50 extra with prep included.", "£80.50", [hall, ["Dining room like the hall but", null]]],
+    ["Skim the hall for £290. Dining room same price as the hall but add on £80.", "£80", [hall, ["Dining room same price as the hall but add on", null]]],
+    ["Skim the hall for £290. Dining room same price as the hall + £80.", "£80", [hall, ["Dining room same price as the hall +", null]]],
+    ["Skim the hall for £290. Dining room same price as the hall + £80.50.", "£80.50", [hall, ["Dining room same price as the hall +", null]]],
+    // #1402 round 3 (7644454660): a verb before "included", and a reference that isn't a known room name.
+    ["Skim the hall for £290. Dining room like the hall but £80 extra to have the coving included.", "£80", [hall, ["Dining room like the hall but", null]]],
+    ["Skim the hall for £290. Dining room like the hall but £80.50 extra to have the coving included.", "£80.50", [hall, ["Dining room like the hall but", null]]],
+    ["Skim downstairs for £290. Upstairs same price as downstairs plus £80.", "£80", [["Skim downstairs", 29000], ["Upstairs same price as downstairs plus", null]]],
+    ["Skim downstairs for £290. Upstairs same price as downstairs plus £80.50.", "£80.50", [["Skim downstairs", 29000], ["Upstairs same price as downstairs plus", null]]],
+    // #1402 round 4 (7645004818): a negated inclusion, and a second increment after the first.
+    ["Skim the hall for £290. Dining room like the hall but £80 extra because coving was not included.", "£80", [hall, ["Dining room like the hall but", null]]],
+    // Conservative rule: every amount in a comparing sentence with an adding word is asked about, never saved whole.
+    // That includes a separate job said in the same sentence (asked, not wrong); fewer questions is LATER tuning.
+    ["Skim the hall for £290. Dining room same price as the hall plus £80 for coving and fit a door for £120, more work to follow.", "£80",
+      [hall, ["Dining room same price as the hall plus", null], ["fit a door", null]]],
+  ] as const)("extra on top: %s", async (text, extra, rows) => {
+    const proposal = await extractCaptureFixture("xm7-source", text, "xm7-extra");
+    expect(proposal.lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual(rows);
+    expect(proposal.questions.some(item => item.question.value.includes(`Is “${extra}” extra on top of the other price`))).toBe(true);
+  });
+
+  // Conservative rule (#1402 round 4): even "extra coat included" beside a comparison is asked about, not kept whole,
+  // and a second increment keeps its comparison.
+  it.each([
+    ["Paint the lounge like the hall for £300, extra coat included.", ["£300"], [["Paint the lounge like the hall", null]]],
+    ["Paint the lounge like the hall for £300, extra coat of paint included.", ["£300"], [["Paint the lounge like the hall", null]]],
+    ["Skim the hall for £290. Dining room like the hall but £80 more and skim the lounge for £120 more.", ["£80", "£120"],
+      [hall, ["Dining room like the hall but", null], ["skim the lounge", null]]],
+    ["Skim the hall for £290. Dining room same price as the hall and fit a door for £120, more work to follow.", ["£120"],
+      [hall, ["Dining room same price as the hall", null], ["fit a door", null]]],
+  ] as const)("asked, never saved whole: %s", async (text, asked, rows) => {
+    const proposal = await extractCaptureFixture("xm7-source", text, "xm7-asked");
+    expect(proposal.lines.map(line => [line.description.value, line.unitPricePence.value])).toEqual(rows);
+    for (const amount of asked) {
+      expect(proposal.questions.some(item => item.question.value.includes(`Is “${amount}” extra on top of the other price`))).toBe(true);
+    }
+  });
+
   it("opens a price said as an extra on top of another room's price", async () => {
     const { rows } = await read("Hall skim two hundred and ninety pounds. Lounge same as the hall. Dining room like the hall but with coving so add eighty quid. Stairwell double the hall.");
     const proposal = await extractCaptureFixture("xm7-source", "Hall skim two hundred and ninety pounds. Dining room like the hall but with coving so add eighty quid.", "xm7");

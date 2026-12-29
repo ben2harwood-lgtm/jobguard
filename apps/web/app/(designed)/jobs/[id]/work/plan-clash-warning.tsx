@@ -8,7 +8,7 @@ type Clash = { jobTitle: string; scheduledDate: string };
 // DF-3: away says the task's crew member is off that day. An older reply without it shows no away warning.
 type Away = "day_off" | "not_working_day";
 type ClashView = { version: "v2-plan-clashes.v1"; jobId: string;
-  tasks: { scopeItemId: string; taskKey: string; scheduledDate: string; clashes: Clash[]; away?: Away }[] };
+  tasks: { scopeItemId: string; taskKey: string; scheduledDate: string; clashes: Clash[]; away?: Away; unchecked?: string[] }[] };
 type TaskRef = { scopeItemId: string; key: string; scheduledDate?: string | null | undefined };
 
 const text = (value: unknown) => typeof value === "string";
@@ -18,7 +18,8 @@ export function isClashView(value: unknown, jobId: string): value is ClashView {
   return view?.version === "v2-plan-clashes.v1" && view.jobId === jobId && Array.isArray(view.tasks)
     && view.tasks.every(row => row && text(row.scopeItemId) && text(row.taskKey) && text(row.scheduledDate)
       && Array.isArray(row.clashes) && row.clashes.every(clash => clash && text(clash.jobTitle) && text(clash.scheduledDate))
-      && (row.away === undefined || row.away === "day_off" || row.away === "not_working_day"));
+      && (row.away === undefined || row.away === "day_off" || row.away === "not_working_day")
+      && (row.unchecked === undefined || (Array.isArray(row.unchecked) && row.unchecked.every(text))));
 }
 
 /** One read of the check. Anything but an OK reply of the right shape, for this job, gives null. */
@@ -44,6 +45,13 @@ export function clashesFor(view: ClashView | null, task: TaskRef): Clash[] {
 export function awayFor(view: ClashView | null, task: TaskRef): Away | null {
   return rowFor(view, task)?.away ?? null;
 }
+
+/** H1 CL-08: other jobs booking this task's crew whose plan couldn't be read, only beside the day the check read. */
+export function uncheckedFor(view: ClashView | null, task: TaskRef): string[] {
+  return rowFor(view, task)?.unchecked ?? [];
+}
+export const uncheckedText = (titles: readonly string[]) =>
+  `Couldn't check ${titles.join(", ")} for a clash just now. Check that job before you confirm the day; you can still save this plan.`;
 
 export const awayText = (away: Away) => away === "day_off"
   ? "This crew member has that day off. Check before you confirm the day; you can still save this plan."
@@ -94,9 +102,11 @@ export function usePlanClashes(jobId: string, plan: object | null | undefined, r
 }
 
 /** A warning only. It never blocks an edit. The card picks each task's clashes at render time, for the day it shows. */
-export function PlanClashWarning({ clashes, away = null }: { clashes: readonly Clash[]; away?: Away | null }) {
+export function PlanClashWarning({ clashes, away = null, unchecked = [] }: { clashes: readonly Clash[]; away?: Away | null;
+  unchecked?: readonly string[] }) {
   return <>
     {!!clashes.length && <div role="note" data-testid="plan-clash-warning"><Note tone="warning">{clashText(clashes)}</Note></div>}
+    {!!unchecked.length && <div role="note" data-testid="plan-clash-unchecked"><Note tone="warning">{uncheckedText(unchecked)}</Note></div>}
     {away && <div role="note" data-testid="plan-away-warning"><Note tone="warning">{awayText(away)}</Note></div>}
   </>;
 }

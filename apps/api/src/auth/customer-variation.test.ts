@@ -62,6 +62,22 @@ describe("MON-5 exact customer extra approval", () => {
   await expect(controller.approve(command, {headers}, {setHeader:vi.fn()})).rejects.toMatchObject({status:409,response:failure});
   expect(f.query).toHaveBeenCalledTimes(4);
  });
+ it.each([
+  [{code:"P0001",message:"JOB_WORK_CLOSED"},{code:"JOB_WORK_CLOSED",message:"This extra can't be approved because the work on this job has been closed. Please contact your builder."}],
+  [{code:"40001",message:"VARIATION_JOB_BUSY"},{code:"VARIATION_JOB_BUSY",message:"Your builder is updating this job right now. Please try again in a minute."}],
+ ])("H1 EX-03: a closed-job or busy extras refusal is a plain 409, not a 503 (%o)", async (database, failure) => {
+  const f = fixture();
+  const refuse = () => f.query.mockResolvedValueOnce({rows:[{result:{jobId:job}}]}).mockRejectedValueOnce({...database,detail:"PRIVATE_SOURCE"});
+  refuse();
+  const response = await customerVariationHttp(() => f.app, "variation-approvals", new Request(`${origin}/api/customer-portal/variation-approvals`, {method:"POST",headers,body:JSON.stringify(command)}));
+  expect(response.status).toBe(409); expect(await response.json()).toEqual(failure);
+  refuse();
+  await expect(new CustomerVariationController(() => f.app).approve(command, {headers}, {setHeader:vi.fn()})).rejects.toMatchObject({status:409,response:failure});
+  // The same codes from anything but the database keep the generic answer.
+  f.query.mockResolvedValueOnce({rows:[{result:{jobId:job}}]}).mockRejectedValueOnce(new Error(database.message));
+  const other = await customerVariationHttp(() => f.app, "variation-approvals", new Request(`${origin}/api/customer-portal/variation-approvals`, {method:"POST",headers,body:JSON.stringify(command)}));
+  expect(other.status).toBe(503);
+ });
  it("routes customer mutations before the legacy cookie shortcut and refuses other builder paths",async()=>{
   const guard=new ApplicationAuthGuard(()=>{throw new Error("no member authority");});
   const ctx=(path:string)=>({switchToHttp:()=>({getRequest:()=>({path,method:"POST",headers})})}) as ExecutionContext;

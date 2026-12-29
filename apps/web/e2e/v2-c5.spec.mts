@@ -137,8 +137,13 @@ test("missing prompts show before sending, stay dismissed after reload and add n
     await capture(page, "prompts", width);
   }
 
+  // CW-35: "Not needed" offers Undo for 10 seconds, which brings the reminder back.
   await panel.getByRole("button", { name: "Not needed: Parking permit" }).click();
-  await expect(panel.getByRole("status")).toHaveText("Parking permit dismissed. It stays dismissed on this device.");
+  await expect(panel.getByTestId("undo-bar")).toContainText("Parking permit dismissed. It stays dismissed on this device.");
+  await panel.getByTestId("undo-bar").getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(panel.getByText("Parking permit", { exact: true })).toBeVisible();
+  await panel.getByRole("button", { name: "Not needed: Parking permit" }).click();
+  await expect(panel.getByTestId("undo-bar")).toContainText("Parking permit dismissed. It stays dismissed on this device.");
   await page.reload();
   await page.getByRole("button", { name: "Price the work" }).click();
   await expect(panel.getByText("Making good", { exact: true })).toBeVisible();

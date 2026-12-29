@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-withdraw-link": {
+      "branches": [
+        "claude/h1-withdraw-customer-link-1797060000"
+      ],
+      "note": "H1 pre-pilot CL-05 (Q99 follow-up): the local V2 quote screen gets a Withdraw customer link button that calls the existing DELETE /api/jobs/[id]/shadow-demo/customer-link, shown once the quote is sent (so also after a reload), one request per press and no retry. Main's screen is unchanged. No table, migration, money or route change.",
+      "allow": [
+        "apps/web/app/ui/quote-editor.tsx",
+        "apps/web/app/ui/quote-editor-reference.test.tsx",
+        "apps/web/app/ui/quote-editor-withdraw-link.test.tsx"
+      ]
+    }
+  }
+}

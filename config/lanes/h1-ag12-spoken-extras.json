@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "h1-ag12-spoken-extras": {
+      "branches": [
+        "claude/h1-ag12-spoken-extras-1797710000"
+      ],
+      "note": "H1 AG-12 (DK-06 + DK-07, #1375 desktop Codex 7638419892 + 7643302912): spoken extras. Use waits for the last on-device phrase after Stop; a refused replacement clears the untouched auto-filled description; hiding the extras panel keeps the dictation and its words and stops the microphone; the changed-words retry test asserts COMMAND_CONFLICT and the first words unchanged. UI and tests only; no migration.",
+      "allow": [
+        "apps/web/app/ui/local-dictation.tsx",
+        "apps/web/app/ui/local-dictation-last-phrase.test.tsx",
+        "apps/web/app/ui/job-variations.tsx",
+        "apps/web/app/ui/job-variations-dictation.test.tsx",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

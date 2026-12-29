@@ -30,7 +30,9 @@ const hooks = vi.hoisted(() => {
     },
   };
 });
-vi.mock("react", async original => ({ ...await original<typeof React>(), ...hooks }));
+vi.mock("react", async original => ({ ...await original<typeof React>(), ...hooks,
+  // QuoteEditor is called as a plain function here, so a context read gets its default value (CW-22 practice flag).
+  useContext: (context: React.Context<unknown>) => (context as unknown as { _currentValue: unknown })._currentValue }));
 
 type Element = React.ReactElement<Record<string, any>>;
 function elements(node: React.ReactNode): Element[] {

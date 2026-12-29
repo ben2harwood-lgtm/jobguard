@@ -1,0 +1,6 @@
+{
+  "migration": "2387_v2_fl4_recovery_firm_lock.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

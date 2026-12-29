@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { Pool } from "pg";
 import { E2E_ADMIN_DATABASE_URL } from "./global-setup";
 import { startWatchdogJob } from "./helpers/capture-journey";
+import { openAllLineMores } from "./helpers/line-more";
 
 // Explicit phone viewport, real controls and server persistence; no seeded catches or completion.
 test.setTimeout(720_000);
@@ -29,10 +30,15 @@ for (const scenario of [...scenarios.map(s=>({...s,paid:true})),{...scenarios[0]
     jobId = new URL(page.url()).pathname.split("/").at(-1)!;
     const quantities = page.getByRole("textbox", { name: /^Quantity /u });
     for (let i = 0; i < await quantities.count(); i++) await quantities.nth(i).fill("1");
+    await openAllLineMores(page);
     const units = page.getByRole("textbox", { name: /^Unit /u });
     for (let i = 0; i < await units.count(); i++) await units.nth(i).fill("item");
     const questions = page.getByRole("textbox", { name: /^Answer /u });
     for (let i = 0; i < await questions.count(); i++) await questions.nth(i).fill("Fictional decorating job, four days, £900 for the agreed work; builder removes waste.");
+    // The form suggests the customer and address from the note ("for Mr Example at 9 Notreal Road") once its read answers.
+    // Wait for that first: a suggestion drawn between fill()'s select and its insert appended the name ("Mr ExampleMr Example").
+    await expect(page.getByLabel("Customer name", { exact: true })).toHaveValue("Mr Example");
+    await expect(page.getByLabel("Premises address", { exact: true })).toHaveValue("9 Notreal Road");
     await page.getByLabel("Customer name", { exact: true }).fill("Mr Example");
     await page.getByLabel("Premises address", { exact: true }).fill("9 Notreal Road");
     await page.getByLabel("Town", { exact: true }).fill("Exampleton");
@@ -95,17 +101,17 @@ for (const scenario of [...scenarios.map(s=>({...s,paid:true})),{...scenarios[0]
     if (await terms.isEnabled()) await terms.click();
     await expect(panel).toHaveAttribute("aria-busy", "false");
     // Known stale account state belongs to REAL-OWN-JOB-TO-PAID.
-    if (!(await complete.isEnabled())) await click(page, "Rebuild from approved sources");
+    if (!(await complete.isEnabled())) await click(page, "Update with approved extras");
     await expect(complete).toBeEnabled(); await complete.click();
     await expect(panel.getByTestId("lock-state")).toHaveText("Final account completed");
-    await click(page, "Load the saved final check");
+    await click(page, "Check again");
     const checkPanel = page.getByTestId("final-check-reveal");
     await expect(checkPanel).toHaveAttribute("aria-busy", "false");
     const initial = await (await page.request.get(`/api/jobs/${jobId}/final-check`)).json();
     expect(initial.state).not.toBe("failed");
     if (initial.state !== "completed") await click(page, "Run the final check (practice)");
     await expect.poll(async () => {
-      await click(page, "Load the saved final check");
+      await click(page, "Check again");
       await expect(checkPanel).toHaveAttribute("aria-busy", "false");
       const saved = await (await page.request.get(`/api/jobs/${jobId}/final-check`)).json();
       expect(saved.state).not.toBe("failed");
@@ -113,7 +119,7 @@ for (const scenario of [...scenarios.map(s=>({...s,paid:true})),{...scenarios[0]
     }, { timeout: 180_000, intervals: [1000, 3000, 5000] }).toBe("completed");
     // Reopen the saved job after persisted completion.
     await page.goto(`/jobs/${jobId}#quote`);
-    await click(page, "Load the saved final check");
+    await click(page, "Check again");
     await expect(page.getByTestId("final-check-status")).toContainText("found 1 thing");
     const items = page.getByTestId("final-check-item");
     await expect(items).toHaveCount(1);
@@ -135,7 +141,7 @@ for (const scenario of [...scenarios.map(s=>({...s,paid:true})),{...scenarios[0]
     expect(new Set(saved.items[0].evidence.map((source: { id: string }) => source.id)).size).toBe(2);
     await page.reload();
     expect(await read()).toEqual(saved);
-    await click(page, "Load the saved final check");
+    await click(page, "Check again");
     const confirmation = page.waitForResponse(r => r.url().endsWith(`/api/jobs/${jobId}/final-check/catches`) && r.request().method() === "POST");
     await items.getByRole("button", { name: "Yes — this was extra work", exact: true }).click();
     const confirmedResponse = await confirmation;
@@ -156,14 +162,14 @@ for (const scenario of [...scenarios.map(s=>({...s,paid:true})),{...scenarios[0]
     await expect(extra).toBeVisible();
     await expect(extra).toContainText("Proposed price from the evidence");
     await expect(extra).toContainText(`£${(scenario.estimate/100).toFixed(2)}`);
-    await expect(extra.getByRole("button",{name:"Approve exact revision",exact:true})).toHaveCount(0);
+    await expect(extra.getByRole("button",{name:"Approve this price",exact:true})).toHaveCount(0);
     await page.reload();
     const editor=extra.getByRole("textbox",{name:`New price ${scenario.description}`,exact:true});
     await expect(editor).toHaveValue((scenario.estimate/100).toFixed(2));
     await editor.fill("175.00");
     // A successful unrelated save refreshes the mounted variation panel.
     await page.getByLabel("Variation price (£, optional)").fill("42.00");
-    await click(page,"Load the saved final check");
+    await click(page,"Check again");
     await page.evaluate(()=>window.dispatchEvent(new CustomEvent("job-saved",{detail:{jobId:location.pathname.split("/").at(-1)}})));
     await expect(editor).toHaveValue("175.00");
     await expect(page.getByLabel("Variation price (£, optional)")).toHaveValue("42.00");
@@ -202,13 +208,13 @@ for (const scenario of [...scenarios.map(s=>({...s,paid:true})),{...scenarios[0]
     await expect(page.getByTestId("lock-bound-invoices")).toContainText("still the locked account");
     await editor.fill((scenario.estimate/100).toFixed(2));
     await extra.getByRole("button",{name:"Save new proposed revision",exact:true}).click();
-    await expect(extra.getByRole("button",{name:"Approve exact revision",exact:true})).toBeVisible();
+    await expect(extra.getByRole("button",{name:"Approve this price",exact:true})).toBeVisible();
     await expect(supplement).toBeDisabled();
-    await extra.getByRole("button",{name:"Approve exact revision",exact:true}).click();
+    await extra.getByRole("button",{name:"Approve this price",exact:true}).click();
     await expect(extra).toContainText("Approved and saved");
     await expect(supplement).toBeDisabled();
     const rebuild=page.waitForResponse(r=>r.url().endsWith(`/api/jobs/${jobId}/final-account`)&&r.request().method()==="POST");
-    await click(page,"Rebuild from approved sources");
+    await click(page,"Update with approved extras");
     const built=await rebuild;expect(built.ok(),await built.text()).toBe(true);
     const descendant=await account();expect(descendant.id).not.toBe(locked.finalAccountRevisionId);
     expect(descendant.lines.filter((l:{kind:string})=>l.kind==="variation")).toHaveLength(1);

@@ -14,9 +14,11 @@ import { DatabaseSyntheticStorage, finalizeFailure, generatePracticePng, ProofAp
 export const V2_PROOF_STATEMENT_REFUSED = "On the practice V2 stack, record an electrical certificate photo instead.";
 
 export class V2ProofError extends Error {
-  constructor(readonly code: "V2_PROOF_STATEMENT_UNAVAILABLE" | "V2_PROOF_ACTION_UNAVAILABLE" | "V2_PROOF_UPLOAD_IN_PROGRESS") {
+  constructor(readonly code: "V2_PROOF_STATEMENT_UNAVAILABLE" | "V2_PROOF_ACTION_UNAVAILABLE" | "V2_PROOF_UPLOAD_IN_PROGRESS"
+    | "V2_PROOF_ALREADY_CHECKED") {
     super(code === "V2_PROOF_STATEMENT_UNAVAILABLE" ? V2_PROOF_STATEMENT_REFUSED
       : code === "V2_PROOF_UPLOAD_IN_PROGRESS" ? "An image is already being attached here. Check it, or wait until it runs out of time."
+      : code === "V2_PROOF_ALREADY_CHECKED" ? "This stage already has a checked file of the kind it needs, so nothing new was attached. The latest state is shown."
         : "Not on the practice V2 stack yet.");
   }
 }
@@ -46,7 +48,8 @@ const originalType = (sha256: string) => GENERATED.get(sha256.trim()) ?? "comple
  *   it, in the transaction that reads the earlier receipt, before that receipt is returned.
  * - Each write appends a `v2.proof.*` audit event naming that real membership. Main's proof services
  *   still require the practice tenant's own member, so they are given the shared practice membership,
- *   as everywhere else on the practice stack.
+ *   as everywhere else on the practice stack. Main's canonical proof.completed event names the real
+ *   membership too (H1 PR-01).
  * - "No electrical work" can't be answered here: main's statement writer runs only on the demo
  *   database, so V2 refuses it and asks for an electrical certificate photo.
  */
@@ -92,6 +95,11 @@ export class V2ProofApplication {
     const answered: { response?: unknown; recorded?: true } = {};
     const completing = async (db: TenantTransaction) => {
       await this.bound(db, editor);
+      // H1 PR-05 (AUTH-1 desktop Codex P2): a press that overlapped this one may have completed the same command while
+      // this transaction waited for the job's proof lock (beginUpload replays its upload and runs this again). Its answer
+      // is then the answer, and its audit event is the only one.
+      const earlier = await this.answered(db, spec);
+      if (earlier) { answered.response = earlier.response; answered.recorded = true; return; }
       await this.audit(db, editor, spec);
       answered.response = await this.records.recordIn(db, DEMO_TENANT_ID, { ...spec, response: await this.project(db, jobId) });
       answered.recorded = true;
@@ -129,13 +137,18 @@ export class V2ProofApplication {
     return withTenant(this.pool, context, async db => {
       await this.bound(db, editor);
       await requireActiveActor(db, context.tenantId, DEMO_MEMBERSHIP_ID);
-      const row = (await db.$client.query<{ job_id: string; action: string; request_hash: string; response: unknown }>(
-        "SELECT job_id,action,request_hash,response FROM app.proof_application_response WHERE tenant_id=$1 AND command_id=$2",
-        [context.tenantId, spec.commandId])).rows[0];
-      if (!row) return null;
-      if (row.job_id !== spec.jobId || row.action !== spec.action || row.request_hash.trim() !== spec.requestHash) throw new WatchdogError("IDEMPOTENCY_CONFLICT");
-      return { response: row.response };
+      return this.answered(db, spec);
     });
+  }
+
+  /** The answer already recorded for this command, read inside the transaction that would complete it. */
+  private async answered(db: TenantTransaction, spec: Spec) {
+    const row = (await db.$client.query<{ job_id: string; action: string; request_hash: string; response: unknown }>(
+      "SELECT job_id,action,request_hash,response FROM app.proof_application_response WHERE tenant_id=$1 AND command_id=$2",
+      [DEMO_TENANT_ID, spec.commandId])).rows[0];
+    if (!row) return null;
+    if (row.job_id !== spec.jobId || row.action !== spec.action || row.request_hash.trim() !== spec.requestHash) throw new WatchdogError("IDEMPOTENCY_CONFLICT");
+    return { response: row.response };
   }
 
   private audit(db: TenantTransaction, editor: string, spec: Spec) {
@@ -160,6 +173,16 @@ export class V2ProofApplication {
        AND id<>$4 AND state IN ('pending','quarantined') ORDER BY id FOR UPDATE`, [DEMO_TENANT_ID, jobId, scopeItemId, newUploadId])).rows;
     // #1386: a live upload of the wrong kind of file never blocks attaching the right one (it stays recorded as it is).
     if (open.some(row => !row.expired && originalType(row.expected_sha256) === requiredType)) throw new V2ProofError("V2_PROOF_UPLOAD_IN_PROGRESS");
+    // #1383 desktop Codex P2 (7707691418): a stale tab that still offers Attach after another tab replaced, checked and
+    // completed the stage must not hide that checked proof behind a new pending upload (which would also block the
+    // final-account lock). A checked, still-valid file of the required kind refuses a new attach, re-read here in the
+    // upload's own transaction; a checked file of the wrong kind still doesn't (#1386).
+    const checked = (await db.$client.query<{ expected_sha256: string }>(
+      `SELECT u.expected_sha256 FROM app.evidence_upload u JOIN app.evidence_object e ON (e.tenant_id,e.upload_id)=(u.tenant_id,u.id)
+       WHERE u.tenant_id=$1 AND u.job_id=$2 AND u.scope_item_id=$3 AND u.id<>$4 AND u.state='verified' AND e.kind='original'
+       AND NOT EXISTS (SELECT 1 FROM app.evidence_invalidation i WHERE (i.tenant_id,i.evidence_id)=(e.tenant_id,e.id))`,
+      [DEMO_TENANT_ID, jobId, scopeItemId, newUploadId])).rows;
+    if (checked.some(row => originalType(row.expected_sha256) === requiredType)) throw new V2ProofError("V2_PROOF_ALREADY_CHECKED");
     const expired = open.filter(row => row.expired);
     if (!expired.length) return [];
     await db.$client.query(`UPDATE app.evidence_upload SET state='rejected',rejection_code='expired_replaced'
@@ -181,12 +204,15 @@ export class V2ProofApplication {
     if (!scope) throw new ProofApplicationError("NOT_FOUND");
     // H1 PR-04/BL-05: an upload that was refused, or that ran past its expiry before its check finished, can never be
     // checked again, so the builder may attach a new image instead of being stuck behind it.
-    const upload = (await db.$client.query<{ id: string; state: string; object_version_id: string; evidence_id: string | null; expected_sha256: string; replaceable: boolean }>(
+    const uploads = (await db.$client.query<{ id: string; state: string; object_version_id: string; evidence_id: string | null; expected_sha256: string; replaceable: boolean }>(
       `SELECT u.id,u.state,COALESCE(u.object_version_id,s.object_version_id) object_version_id,e.id evidence_id,u.expected_sha256,
          (u.state='rejected' OR (u.state IN ('pending','quarantined') AND u.expires_at<=clock_timestamp())) replaceable FROM app.evidence_upload u
        LEFT JOIN app.synthetic_evidence_original s ON(s.tenant_id,s.upload_id)=(u.tenant_id,u.id)
        LEFT JOIN app.evidence_object e ON(e.tenant_id,e.upload_id)=(u.tenant_id,u.id)
-       WHERE u.tenant_id=$1 AND u.job_id=$2 AND u.scope_item_id=$3 ORDER BY u.created_at DESC LIMIT 1`, [DEMO_TENANT_ID, jobId, scope.id])).rows[0];
+       WHERE u.tenant_id=$1 AND u.job_id=$2 AND u.scope_item_id=$3 ORDER BY u.created_at DESC`, [DEMO_TENANT_ID, jobId, scope.id])).rows;
+    // H1 PR-05: the newest file of the kind the stage needs, else the newest of any kind, so a newer wrong file never
+    // hides the one that can complete the stage.
+    const upload = uploads.find(row => originalType(row.expected_sha256) === requiredType) ?? uploads[0];
     const completion = (await db.$client.query<{ id: string; review: boolean }>(
       `SELECT s.id,EXISTS(SELECT 1 FROM app.stage_review_event r WHERE (r.tenant_id,r.stage_completion_id)=(s.tenant_id,s.id)) review
        FROM app.stage_completion s WHERE s.tenant_id=$1 AND s.job_id=$2 AND s.scope_item_id=$3 AND s.stage=$4
@@ -262,7 +288,7 @@ export class V2ProofApplication {
       await this.commands.complete(practice.context, { version: "proof.complete.v1", commandId: command.commandId,
         actorMembershipId: DEMO_MEMBERSHIP_ID, jobId, scopeItemId: command.scopeItemId, stage: current.stage ?? "electrical-stage",
         evidenceId: command.evidenceId, requiredEvidenceType: current.requiredEvidenceType ?? "electrical_certificate",
-        decisionId: null, deriveDecision: true }, completing);
+        decisionId: null, deriveDecision: true }, completing, editor);
     } catch (error) {
       if (error instanceof ProofApplicationError) throw error;
       if (error instanceof ProofCommandError) {

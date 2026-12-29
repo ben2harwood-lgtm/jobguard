@@ -8,7 +8,7 @@ import { verifiedTenantContextForQueuedJob as testTenantContext } from "./tenant
 vi.mock("./watchdog.js", () => ({ requireLiveJob: vi.fn(), readCommandIdentity: vi.fn(), claimCommandIdentity: vi.fn(), requestHashFor: () => "a".repeat(64) }));
 vi.mock("./audit.js", () => ({ appendAuditBatch: vi.fn() }));
 
-it("S13 replacement proof completes the same stage after invalidation instead of colliding with the original receipt", async () => {
+async function completeReplacement(auditActor?: string) {
   vi.mocked(appendAuditBatch).mockClear();
   const tenant = randomUUID(), job = randomUUID(), scope = randomUUID(), actor = randomUUID(), oldId = randomUUID(), evidence = randomUUID();
   const bytes = Buffer.from("fictional proof"), hash = createHash("sha256").update(bytes).digest("hex");
@@ -40,6 +40,20 @@ it("S13 replacement proof completes the same stage after invalidation instead of
   await expect(new ProofCommandService(pool, storage).complete(testTenantContext(tenant), {
     version: "proof.complete.v1", commandId: randomUUID(), actorMembershipId: actor, jobId: job, scopeItemId: scope,
     stage: "electrical-stage", evidenceId: evidence, requiredEvidenceType: "electrical_certificate", decisionId: null,
-  })).resolves.toEqual(storedResult);
+  }, undefined, auditActor)).resolves.toEqual(storedResult);
   expect(claimedSemantic).toBe(`${stageKey}:${oldId}`);
+  return { actor, actorRef: vi.mocked(appendAuditBatch).mock.calls.at(-1)?.[1][0]?.actorRef };
+}
+
+it("S13 replacement proof completes the same stage after invalidation instead of colliding with the original receipt", async () => {
+  const { actor, actorRef } = await completeReplacement();
+  expect(actorRef).toBe(`membership:${actor}`);
+});
+
+it("H1 PR-01: proof.completed names the audit actor when one is given (a linked V2 builder), not the shared practice member", async () => {
+  const builder = randomUUID();
+  const { actor, actorRef } = await completeReplacement(builder);
+  expect(actorRef).toBe(`membership:${builder}`);
+  expect(actorRef).not.toBe(`membership:${actor}`);
+  await expect(completeReplacement("not-a-uuid")).rejects.toThrow();
 });

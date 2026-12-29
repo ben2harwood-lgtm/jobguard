@@ -30,14 +30,16 @@ overrides:
   brace-expansion@>=1.0.0 <1.1.21: 1.1.21
   brace-expansion@>=4.0.0 <5.0.12: 5.0.12
   fast-uri@<3.1.9: 3.1.9
+  semver@>=7.0.0 <7.8.6: 7.8.6
   js-yaml@>=5.0.0 <5.4.1: 5.4.1
   proxy-addr@>=2.0.0 <2.0.8: 2.0.8
   source-map-js@>=1.0.0 <1.2.2: 1.2.2
-  vite@>=7.0.0 <=7.3.6: 7.3.7
+  vite@>=7.0.0 <=7.3.7: 7.3.8
   qs@>=6.7.0 <6.16.1: 6.16.1
   '@nestjs/cli>fork-ts-checker-webpack-plugin': '-'
   undici@>=7.0.0 <7.30.1: 7.30.1
   metro>image-size@<2.0.3: 2.0.3
+  simple-plist>plist: 5.1.2
 
 patchedDependencies:
   metro@0.83.3:
@@ -135,7 +137,7 @@ importers:
         version: 5.8.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.0.3)(vite@7.3.7(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@24.0.3)(vite@7.3.8(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1))
 
   apps/mobile:
     dependencies:
@@ -175,7 +177,7 @@ importers:
         version: 5.8.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.0.3)(vite@7.3.7(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@24.0.3)(vite@7.3.8(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1))
 
   apps/web:
     dependencies:
@@ -239,7 +241,7 @@ importers:
         version: 5.8.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.0.3)(vite@7.3.7(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@24.0.3)(vite@7.3.8(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1))
       wrangler:
         specifier: 4.151.1
         version: 4.151.1(@types/node@24.0.3)
@@ -261,7 +263,7 @@ importers:
         version: 5.8.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.0.3)(vite@7.3.7(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@24.0.3)(vite@7.3.8(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1))
 
   packages/config:
     dependencies:
@@ -274,7 +276,7 @@ importers:
         version: 5.8.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.0.3)(vite@7.3.7(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@24.0.3)(vite@7.3.8(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1))
 
   packages/core:
     dependencies:
@@ -287,7 +289,7 @@ importers:
         version: 5.8.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.0.3)(vite@7.3.7(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@24.0.3)(vite@7.3.8(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1))
 
   packages/db:
     dependencies:
@@ -318,7 +320,7 @@ importers:
         version: 5.8.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.0.3)(vite@7.3.7(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@24.0.3)(vite@7.3.8(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1))
 
   packages/storage:
     dependencies:
@@ -340,7 +342,7 @@ importers:
         version: 5.8.3
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@24.0.3)(vite@7.3.7(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@24.0.3)(vite@7.3.8(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1))
 
 packages:
 
@@ -2863,7 +2865,7 @@ packages:
     resolution: {integrity: sha512-fKShNpKZzupWZuY0z7egydvL0sqW4INEZBEExMBMAa6izlENEVHwoXgdaTCaBZ5fwlr4xf2o1wXC83n9RpO+NA==}
     peerDependencies:
       msw: ^2.4.9
-      vite: 7.3.7
+      vite: 7.3.8
     peerDependenciesMeta:
       msw:
         optional: true
@@ -4689,7 +4691,6 @@ packages:
   node-domexception@1.0.0:
     resolution: {integrity: sha512-/jKZoMpw0F8GRwl4/eLROPA3cfcXtLApP0QzLmUT/HuPCZWyB7IY9ZrMeKw2O/nFIqPQB3PVM9aYm0F312AXDQ==}
     engines: {node: '>=10.5.0'}
-    deprecated: Use your platform's native DOMException instead
 
   node-emoji@1.11.0:
     resolution: {integrity: sha512-wo2DpQkQp7Sjm2A0cq+sN7EHKO6Sl0ctXeBdFZrL9T9+UywORbufTcTZxom8YqpLQt/FqNMUkOpkZrJVYSKD3A==}
@@ -4923,9 +4924,9 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
-  plist@3.1.1:
-    resolution: {integrity: sha512-ZIfcLJC+7E7FBFnDxm9MPmt7D+DidyQ26lewieO75AdhA2ayMtsJSES0iWzqJQbcVRSrTufQoy0DR94xHue0oA==}
-    engines: {node: '>=10.4.0'}
+  plist@5.1.2:
+    resolution: {integrity: sha512-sAsRKAzFGIdewBCE1IptS7Ncvi0JTjTkFrhjwjT6dDS+R3PIrSLosErSJCfpfnpJ1v5lRh7ZLQnERZnEiUDj/A==}
+    engines: {node: '>=18'}
 
   pluralize@8.0.0:
     resolution: {integrity: sha512-Nc3IT5yHzflTfbjgqWcCPpo7DaKy4FnpB0l/zCAW0Tc7jxAiuqSxHasntB3D7887LSrA93kDJ9IXovxJYxyLCA==}
@@ -5128,7 +5129,6 @@ packages:
 
   rimraf@3.0.2:
     resolution: {integrity: sha512-JZkJMZkAGFFPP2YqXZXPbMlMBgsxzE8ILs4lMIX/2o0L9UBw9O/Y3o6wFw/i9YLapcUJWwqbi3kdxIPdC62TIA==}
-    deprecated: Rimraf versions prior to v4 are no longer supported
     hasBin: true
 
   rollup@4.63.2:
@@ -5167,8 +5167,8 @@ packages:
     resolution: {integrity: sha512-GYrCADwpu6yV5OAvchkQ27Z5wwMxWAEMg5NNWjyHh/5DboFFqbdbvYNIvZouQpxXyeMPoTOh0vdPYKlf0ZswdQ==}
     hasBin: true
 
-  semver@7.8.5:
-    resolution: {integrity: sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA==}
+  semver@7.8.6:
+    resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
     engines: {node: '>=10'}
     hasBin: true
 
@@ -5382,7 +5382,6 @@ packages:
   supertest@7.1.1:
     resolution: {integrity: sha512-aI59HBTlG9e2wTjxGJV+DygfNLgnWbGdZxiA/sgrnNNikIW8lbDvCtF6RnhZoJ82nU7qv7ZLjrvWqCEm52fAmw==}
     engines: {node: '>=14.18.0'}
-    deprecated: Please upgrade to supertest v7.1.3+, see release notes at https://github.com/forwardemail/supertest/releases/tag/v7.1.3 - maintenance is supported by Forward Email @ https://forwardemail.net
 
   supports-color@10.2.2:
     resolution: {integrity: sha512-SS+jx45GF1QjgEXQx4NJZV9ImqmO2NPz5FNsIHrsDjh2YsHnawpan7SNQ1o8NuhrbHZy9AZhIoCUiCeaW/C80g==}
@@ -5656,8 +5655,8 @@ packages:
     resolution: {integrity: sha512-BNGbWLfd0eUPabhkXUVm0j8uuvREyTh5ovRa/dyow/BqAbZJyC+5fU+IzQOzmAKzYqYRAISoRhdQr3eIZ/PXqg==}
     engines: {node: '>= 0.8'}
 
-  vite@7.3.7:
-    resolution: {integrity: sha512-AHEzTORMbi7/7aXp7w7KZ5+DCUdSeLsJz0grY8xHpc9DHdYb0vQu6DqJfm2tOw3gDExNgPgnJTXxM6syYFHaCA==}
+  vite@7.3.8:
+    resolution: {integrity: sha512-3tTi78MAKhVk9h+YZVXMQ8POmneJuE97QUPAWtJghHzhH7BAyiqQOC2KZh1DWOsu/USB2cRXhznPByaabvYXfw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
     peerDependencies:
@@ -5712,7 +5711,7 @@ packages:
       '@vitest/ui': 4.1.12
       happy-dom: '*'
       jsdom: '*'
-      vite: 7.3.7
+      vite: 7.3.8
     peerDependenciesMeta:
       '@edge-runtime/vm':
         optional: true
@@ -7574,7 +7573,7 @@ snapshots:
       resolve: 1.22.14
       resolve-from: 5.0.0
       resolve.exports: 2.0.4
-      semver: 7.8.5
+      semver: 7.8.6
       send: 0.19.2
       slugify: 1.6.9
       source-map-support: 0.5.21
@@ -7649,7 +7648,7 @@ snapshots:
       resolve: 1.22.14
       resolve-from: 5.0.0
       resolve.exports: 2.0.4
-      semver: 7.8.5
+      semver: 7.8.6
       send: 0.19.2
       slugify: 1.6.9
       source-map-support: 0.5.21
@@ -7685,7 +7684,7 @@ snapshots:
       getenv: 2.0.0
       glob: 14.0.6
       resolve-from: 5.0.0
-      semver: 7.8.5
+      semver: 7.8.6
       slash: 3.0.0
       slugify: 1.6.9
       xcode: 4.0.0
@@ -7707,7 +7706,7 @@ snapshots:
       require-from-string: 2.0.2
       resolve-from: 5.0.0
       resolve-workspace-root: 2.0.1
-      semver: 7.8.5
+      semver: 7.8.6
       slugify: 1.6.9
       sucrase: 3.35.1
     transitivePeerDependencies:
@@ -7757,7 +7756,7 @@ snapshots:
       minimatch: 11.0.10
       p-limit: 3.1.0
       resolve-from: 5.0.0
-      semver: 7.8.5
+      semver: 7.8.6
     transitivePeerDependencies:
       - supports-color
 
@@ -7769,7 +7768,7 @@ snapshots:
       getenv: 2.0.0
       jimp-compact: 0.16.1
       parse-png: 2.1.0
-      semver: 7.8.5
+      semver: 7.8.6
     transitivePeerDependencies:
       - supports-color
       - typescript
@@ -7901,7 +7900,7 @@ snapshots:
       debug: 4.4.3
       expo: 54.0.35(@babel/core@7.29.13)(react-native@0.81.5(@babel/core@7.29.13)(@types/react@19.1.8)(react@19.1.0))(react@19.1.0)(typescript@5.8.3)
       resolve-from: 5.0.0
-      semver: 7.8.5
+      semver: 7.8.6
       xml2js: 0.6.0
     transitivePeerDependencies:
       - supports-color
@@ -7918,7 +7917,7 @@ snapshots:
       debug: 4.4.3
       expo: 54.0.35(@babel/core@7.29.13)(react-native@0.81.5(@babel/core@7.29.13)(@types/react@19.1.8)(react@19.1.9))(react@19.1.9)(typescript@5.8.3)
       resolve-from: 5.0.0
-      semver: 7.8.5
+      semver: 7.8.6
       xml2js: 0.6.0
     transitivePeerDependencies:
       - supports-color
@@ -8628,7 +8627,7 @@ snapshots:
       metro: 0.83.8
       metro-config: 0.83.8
       metro-core: 0.83.8
-      semver: 7.8.5
+      semver: 7.8.6
     transitivePeerDependencies:
       - bufferutil
       - supports-color
@@ -9169,13 +9168,13 @@ snapshots:
       chai: 6.2.2
       tinyrainbow: 3.1.1
 
-  '@vitest/mocker@4.1.12(vite@7.3.7(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1))':
+  '@vitest/mocker@4.1.12(vite@7.3.8(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1))':
     dependencies:
       '@vitest/spy': 4.1.12
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
-      vite: 7.3.7(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1)
+      vite: 7.3.8(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1)
 
   '@vitest/pretty-format@4.1.12':
     dependencies:
@@ -10521,7 +10520,7 @@ snapshots:
       chalk: 4.1.2
       debug: 4.4.3
       interpret: 3.1.1
-      semver: 7.8.5
+      semver: 7.8.6
       tslib: 2.8.1
       yargs: 17.7.3
     transitivePeerDependencies:
@@ -11397,7 +11396,7 @@ snapshots:
     dependencies:
       hosted-git-info: 7.0.2
       proc-log: 4.2.0
-      semver: 7.8.5
+      semver: 7.8.6
       validate-npm-package-name: 5.0.1
 
   nullthrows@1.1.1: {}
@@ -11583,10 +11582,9 @@ snapshots:
     optionalDependencies:
       fsevents: 2.3.2
 
-  plist@3.1.1:
+  plist@5.1.2:
     dependencies:
       '@xmldom/xmldom': 0.9.12
-      base64-js: 1.5.1
       xmlbuilder: 15.1.1
 
   pluralize@8.0.0: {}
@@ -11715,7 +11713,7 @@ snapshots:
       react-refresh: 0.14.2
       regenerator-runtime: 0.13.11
       scheduler: 0.26.0
-      semver: 7.8.5
+      semver: 7.8.6
       stacktrace-parser: 0.1.11
       whatwg-fetch: 3.6.20
       ws: 6.2.7
@@ -11762,7 +11760,7 @@ snapshots:
       react-refresh: 0.14.2
       regenerator-runtime: 0.13.11
       scheduler: 0.26.0
-      semver: 7.8.5
+      semver: 7.8.6
       stacktrace-parser: 0.1.11
       whatwg-fetch: 3.6.20
       ws: 6.2.7
@@ -11929,7 +11927,7 @@ snapshots:
 
   semver@6.3.2: {}
 
-  semver@7.8.5: {}
+  semver@7.8.6: {}
 
   send@0.19.2:
     dependencies:
@@ -11991,7 +11989,7 @@ snapshots:
     dependencies:
       '@img/colour': 1.1.0
       detect-libc: 2.1.2
-      semver: 7.8.5
+      semver: 7.8.6
     optionalDependencies:
       '@img/sharp-darwin-arm64': 0.35.5
       '@img/sharp-darwin-x64': 0.35.5
@@ -12066,7 +12064,7 @@ snapshots:
     dependencies:
       bplist-creator: 0.1.0
       bplist-parser: 0.3.1
-      plist: 3.1.1
+      plist: 5.1.2
 
   sisteransi@1.0.5: {}
 
@@ -12405,7 +12403,7 @@ snapshots:
 
   vary@1.1.2: {}
 
-  vite@7.3.7(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1):
+  vite@7.3.8(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1):
     dependencies:
       esbuild: 0.28.2
       fdir: 6.5.0(picomatch@4.0.4)
@@ -12421,10 +12419,10 @@ snapshots:
       tsx: 4.20.3
       yaml: 2.9.1
 
-  vitest@4.1.12(@types/node@24.0.3)(vite@7.3.7(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1)):
+  vitest@4.1.12(@types/node@24.0.3)(vite@7.3.8(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1)):
     dependencies:
       '@vitest/expect': 4.1.12
-      '@vitest/mocker': 4.1.12(vite@7.3.7(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1))
+      '@vitest/mocker': 4.1.12(vite@7.3.8(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1))
       '@vitest/pretty-format': 4.1.12
       '@vitest/runner': 4.1.12
       '@vitest/snapshot': 4.1.12
@@ -12441,7 +12439,7 @@ snapshots:
       tinyexec: 1.3.1
       tinyglobby: 0.2.17
       tinyrainbow: 3.1.1
-      vite: 7.3.7(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1)
+      vite: 7.3.8(@types/node@24.0.3)(lightningcss@1.33.0)(terser@5.51.3)(tsx@4.20.3)(yaml@2.9.1)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@types/node': 24.0.3

@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-fm-w1": {
+      "branches": ["codex/sandbox/cdx-fm-w1"],
+      "note": "CX-3 RED FM-W1. Builder-only accepted quote and bill projection. API only, covered by the V2 seed and refusal suites.",
+      "allow": [
+        "packages/core/src/index.ts",
+        "packages/core/src/v2-job-changes.ts",
+        "packages/core/src/v2-job-changes.test.ts",
+        "packages/db/src/index.ts",
+        "packages/db/src/v2-job-changes-repository.ts",
+        "apps/api/src/workspace/application.ts",
+        "apps/api/src/workspace/v2-job-changes.application.ts",
+        "apps/web/app/api/v2-backend/jobs/[id]/changes/route.ts",
+        "apps/web/app/api/v2-backend/jobs/[id]/changes/route.test.ts",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/test/refusals.mjs",
+        "tools/v2-refusals.test.mjs"
+      ]
+    }
+  }
+}

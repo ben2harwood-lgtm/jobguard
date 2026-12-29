@@ -13,6 +13,8 @@ export type AfternoonCheckTask = Readonly<{
   crewRef: string | null; crewNamed: boolean;
   /** What the plan's template says the task uses (such as primer). With no material lines for its scope item, stock is unknown. */
   materialNeeds: readonly string[];
+  /** The quote's room for this task's scope item, if the quote is laid out in rooms. A label only: it changes no assessment. */
+  room?: string | null;
 }>;
 export type AfternoonCheckMaterial = Readonly<{ scopeItemId: string; product: string | null;
   requiredPacks: string | null; availablePacks: string }>;
@@ -31,16 +33,31 @@ export type AfternoonCheckInput = Readonly<{
   today: string; evaluatedAt: string; planVersion: number;
   calendar: AfternoonCheckCalendar;
   tasks: readonly AfternoonCheckTask[];
-  /** Completion per task id (scopeItemId/taskKey). Absent means unknown: v2 has no done record yet. */
+  /**
+   * The builder's latest progress per task id (scopeItemId/taskKey): Done is true, Blocked is false, absent is unknown.
+   * It counts for the task itself as well as for the tasks that wait on it.
+   */
   completed: Readonly<Record<string, Truth>>;
   materials: readonly AfternoonCheckMaterial[];
   facts: readonly AfternoonCheckFact[];
+  /**
+   * V2-E5 (Q106): "crewRef/date" slots in which this job's crew records are booked on the firm's other jobs.
+   * Slots only: the check never learns which job, so it can only say clash or no clash.
+   */
+  bookedElsewhere: readonly string[];
+  /**
+   * H1 CL-08: crew records booked on another of the firm's jobs whose plan couldn't be read, so their bookings there
+   * are unknown. Their tasks say the clash check is unavailable instead of "no clash"; nothing else changes.
+   */
+  uncheckedCrew?: readonly string[];
 }>;
 export type AfternoonCheckSwap = Readonly<{ withScopeItemId: string; withTaskKey: string; withTitle: string; fromDate: string;
   toDate: string; planVersion: number }>;
-export type AfternoonCheckState = "ready" | "blocked" | "waiting";
-export type AfternoonCheckRow = Readonly<{ scopeItemId: string; taskKey: string; title: string;
-  state: AfternoonCheckState; reasons: readonly string[]; swap?: AfternoonCheckSwap }>;
+export type AfternoonCheckState = "ready" | "blocked" | "waiting" | "done";
+export type AfternoonCheckRow = Readonly<{ scopeItemId: string; taskKey: string; title: string; room?: string;
+  state: AfternoonCheckState; reasons: readonly string[]; swap?: AfternoonCheckSwap;
+  /** Whether the task's crew record is booked on another of the firm's jobs that day. Free-text crew never clashes. */
+  crewClash: "clash" | "no clash" | "unknown" }>;
 export type AfternoonCheck = Readonly<{ version: "v2-afternoon-check.v1"; jobId: string; planVersion: number;
   workday: string; calendar: "known" | "unknown"; calendarName: string | null; tasks: readonly AfternoonCheckRow[] }>;
 
@@ -53,13 +70,24 @@ const FACT_WORDS: Record<AfternoonCheckFactKind, string> = {
   access: "Waiting to confirm access", customer_choice: "Waiting for a customer choice",
 };
 const idOf = (scopeItemId: string, taskKey: string) => `${scopeItemId}/${taskKey}`;
+const bookedOn = (input: AfternoonCheckInput, crewRef: string | null, date: string) =>
+  crewRef !== null && input.bookedElsewhere.includes(`${crewRef}/${date}`);
+export const CREW_CLASH_REASON = "Crew booked on another job that day";
 const packs = (value: string) => Number(BigInt(value));
+export const RECORDED_DONE_REASON = "Already recorded as done";
+export const RECORDED_BLOCKED_REASON = "Recorded as blocked on site";
+const ownProgress = (input: AfternoonCheckInput, task: AfternoonCheckTask): Truth => {
+  const recorded = input.completed[idOf(task.scopeItemId, task.taskKey)];
+  return recorded === true || recorded === false ? recorded : "unknown";
+};
 
 type Assessment = { blocked: string[]; waiting: string[]; plan: ResequencePlan; ready: boolean };
 
 function assess(input: AfternoonCheckInput, task: AfternoonCheckTask, workday: string): Assessment {
   const byId = new Map(input.tasks.map(item => [idOf(item.scopeItemId, item.taskKey), item]));
   const blocked: string[] = [], waiting: string[] = [];
+  // The task's own record: Blocked on site blocks it until the builder records Done (or Changed, which clears it).
+  if (ownProgress(input, task) === false) blocked.push(RECORDED_BLOCKED_REASON);
   // Predecessors: a recorded "no", or one planned for the workday or later (or not planned), cannot be done
   // in time, so it blocks. One planned earlier with no done record is an open question.
   const predecessors = task.dependsOn.map(dep => {
@@ -88,6 +116,8 @@ function assess(input: AfternoonCheckInput, task: AfternoonCheckTask, workday: s
   }
   const crew: Truth = task.crewRef || task.crewNamed ? true : false;
   if (crew === false) blocked.push("No crew assigned");
+  // The crew can't be on two jobs at once: a clash on the workday blocks, whichever job it is.
+  if (bookedOn(input, task.crewRef, workday)) blocked.push(CREW_CLASH_REASON);
   // Facts tied to this task, its scope item, or the whole job (no scope item, such as who lets the crew in).
   // Answered facts are known: only an answered "no" blocks. A fact marked out of date can still be answered, so it is
   // unresolved and holds the task like an open one.
@@ -154,17 +184,22 @@ export function afternoonCheck(input: AfternoonCheckInput): AfternoonCheck {
   const assessed = new Map(input.tasks.map(task => [idOf(task.scopeItemId, task.taskKey), assess(input, task, day)]));
   const rows = tomorrow.map(task => {
     const result = assessed.get(idOf(task.scopeItemId, task.taskKey))!;
-    const state: AfternoonCheckState = !known ? "waiting" : result.blocked.length ? "blocked"
+    // A task already recorded Done needs nothing tomorrow: it is neither ready nor blocked, and is never swapped.
+    const done = ownProgress(input, task) === true;
+    const state: AfternoonCheckState = done ? "done" : !known ? "waiting" : result.blocked.length ? "blocked"
       : result.waiting.length ? "waiting" : "ready";
     let swap: AfternoonCheckSwap | undefined;
-    if (known && state !== "ready" && task.crewRef) {
+    if (known && (state === "blocked" || state === "waiting") && task.crewRef) {
       // Every task that depends on this one, directly or through others: moving this task to the partner's date
       // must leave each dated one still after it, or the swap would put a task before its own predecessor.
       // An undated dependent is not planned yet, so nothing is put before it.
       const dependents = dependentsOf(input.tasks, task);
       // Same job, same crew record, scheduled later, and ready on its own terms (assessed against the workday).
+      // A partner already recorded Done has nothing left to bring forward.
       const others = input.tasks.filter(other => other !== task && other.crewRef === task.crewRef
-        && other.scheduledDate !== null && other.scheduledDate > day
+        && other.scheduledDate !== null && other.scheduledDate > day && ownProgress(input, other) !== true
+        // The task moves to the partner's date: its crew must not be booked elsewhere then.
+        && !bookedOn(input, task.crewRef, other.scheduledDate)
         && dependents.every(after => after !== other && (after.scheduledDate === null || after.scheduledDate > other.scheduledDate!)))
         .map(other => {
           const candidate = assessed.get(idOf(other.scopeItemId, other.taskKey))!;
@@ -181,8 +216,11 @@ export function afternoonCheck(input: AfternoonCheckInput): AfternoonCheck {
           toDate: best.toDate, planVersion: input.planVersion };
       }
     }
-    return { scopeItemId: task.scopeItemId, taskKey: task.taskKey, title: task.title, state,
-      reasons: [...known ? [] : ["Workday calendar unknown"], ...result.blocked, ...result.waiting], ...(swap && { swap }) };
+    return { scopeItemId: task.scopeItemId, taskKey: task.taskKey, title: task.title, ...(task.room && { room: task.room }), state,
+      reasons: done ? [RECORDED_DONE_REASON] : [...known ? [] : ["Workday calendar unknown"], ...result.blocked, ...result.waiting],
+      ...(swap && { swap }),
+      crewClash: bookedOn(input, task.crewRef, day) ? "clash" as const
+        : task.crewRef !== null && input.uncheckedCrew?.includes(task.crewRef) ? "unknown" as const : "no clash" as const };
   });
   return { ...base, workday: day, calendar: known ? "known" : "unknown",
     calendarName: known && calendar.state === "known" ? CALENDAR_NAMES[calendar.jurisdiction] : null, tasks: rows };

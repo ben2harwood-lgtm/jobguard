@@ -6,6 +6,7 @@ import { Pool, type PoolConfig } from "pg";
 import { AuthError, type AuthPrincipal } from "./auth-provider.js";
 import { verifyCodeV1 } from "./auth-schemas.js";
 import { PersistedAuthProvider } from "./persisted-auth-provider.js";
+import { identityEmailFor } from "./pilot-identity-email.js";
 import { resolveVerifiedTenantContext, type TenantRequestCredentials } from "./principal-bridge.js";
 
 export const identityRequestV1 = z.object({version:z.literal("identity-request.v1"),email:z.email({ error: "Invalid email" }).max(320),purpose:z.enum(["signup","signin","invitation"]),invitationId:z.guid({ error: "Invalid uuid" }).optional()}).strict();
@@ -82,5 +83,5 @@ export class IdentityApplication {
 }
 export function createIdentityApplication(raw:unknown, poolOptions: Pick<PoolConfig,"max"|"maxUses"> = {}):IdentityApplication {
   const env=parseIdentityEnvironment(raw);
-  return new IdentityApplication(new PersistedAuthProvider(new IdentityRepository(new Pool({connectionString:env.IDENTITY_DATABASE_URL,max:4,...poolOptions,application_name:"jobguard-identity"})),env.AUTH_CODE_SECRET,undefined,env.JOBGUARD_ENV),env.AUTH_ALLOWED_ORIGIN);
+  return new IdentityApplication(new PersistedAuthProvider(new IdentityRepository(new Pool({connectionString:env.IDENTITY_DATABASE_URL,max:4,...poolOptions,application_name:"jobguard-identity"})),env.AUTH_CODE_SECRET,identityEmailFor(env.JOBGUARD_ENV,process.env),env.JOBGUARD_ENV),env.AUTH_ALLOWED_ORIGIN);
 }

@@ -62,16 +62,21 @@ function clausesOf(text: string): Clause[] {
 const hasMoney = (said: string) => moneyWords.test(said) || amounts(said).length > 0;
 const names = (said: string) => said.toLowerCase().split(/[^\p{L}'’]+/u).filter(word => word.length >= 3 && !filler.has(word.replace(/’/gu, "'")));
 
-// "Dining room like the hall but with coving so add eighty quid": the said amount is an extra on top of another
-// room's price, not the room's whole price.
-const likeOther = /\b(?:like|same\s+as)\s+the\s+\p{L}+/iu;
-const addBefore = /\b(?:add|adds|adding|plus|extra|another)\s+(?:an?\s+)?(?:extra\s+)?$/iu;
-const addAfter = /^[\s,]*(?:extra|more|on\s+top)\b/iu;
+// "Dining room like the hall but with coving so add eighty quid": the said amount may be an extra on top of another
+// room's price, not the room's whole price. Reading which wording is which proved endless (#1367 and #1402 rounds 1-4
+// each found a new phrasing that kept an extra as a whole price), so the rule is deliberately conservative: an amount
+// in a sentence that compares with another price ("like", "same … as") AND has any adding or inclusion word (extra,
+// add, plus, more, on top, another, with, included, including, inclusive, "+") is never saved as the whole price. The
+// row opens and the builder is asked. Asking is never a wrong price; fewer questions is LATER tuning.
+const comparing = /\b(?:like|same(?:\s+\p{L}+){0,2}\s+as)\b/iu;
+const adding = /\b(?:extra|add|adds|adding|added|plus|more|on\s+top|another|with|included|including|inclusive)\b|\+/iu;
 const priceSpanOf = (line: Line) => line.unitPricePence.provenance.kind === "extracted" ? line.unitPricePence.provenance.span as Span : null;
+// A sentence end, but not the point inside "£80.50".
+const stopAt = (text: string, i: number) => /[.;!?\n]/u.test(text[i]!) && !(text[i] === "." && /\d/u.test(text[i - 1] ?? "") && /\d/u.test(text[i + 1] ?? ""));
 function sentenceAround(text: string, at: number): [number, number] {
   let start = at, end = at;
-  while (start > 0 && at - start < 300 && !/[.;!?\n]/u.test(text[start - 1]!)) start--;
-  while (end < text.length && end - at < 300 && !/[.;!?\n]/u.test(text[end]!)) end++;
+  while (start > 0 && at - start < 300 && !stopAt(text, start - 1)) start--;
+  while (end < text.length && end - at < 300 && !stopAt(text, end)) end++;
   return [start, end];
 }
 
@@ -151,8 +156,8 @@ function withoutExtrasAsPrices(text: string, proposal: JobRecordProposal): JobRe
     const price = priceSpanOf(line);
     if (line.unitPricePence.value === null || !price) return line;
     const [start, end] = sentenceAround(text, price.start);
-    if (!likeOther.test(text.slice(start, price.start)) || !(addBefore.test(text.slice(Math.max(start, price.start - 25), price.start))
-      || addAfter.test(text.slice(price.end, Math.min(end, price.end + 25))))) return line;
+    const sentence = text.slice(start, price.start) + " " + text.slice(price.end, end);
+    if (!comparing.test(sentence) || !adding.test(sentence)) return line;
     changed = true;
     const said = text.slice(start, end).trim();
     questions.push(question(`You said “${quoted(said, 280)}”. Is “${quoted(text.slice(price.start, price.end), 100)}” extra on top of the other price, or the whole price? Confirm it before quoting.`));

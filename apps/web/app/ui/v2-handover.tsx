@@ -6,6 +6,7 @@ import { Card, Note } from "../(designed)/designed-ui";
 import { HandoverPack, handoverIntro, handoverProblem, handoverProblemText, handoverRefreshFailed, handoverRefusalText, handoverSaved,
   handoverTitle, handoverVersionLine } from "./v2-handover-label";
 import { HandoverReleases } from "./v2-handover-release";
+import { UndoBar, useUndo } from "./undo";
 
 const sections: { key: HandoverSectionKey; title: string }[] = [{ key: "done", title: "What was done" }, { key: "changes", title: "Changes" },
   { key: "photos", title: "Photos" }, { key: "certificates", title: "Manuals and certificates" }, { key: "snags", title: "Outstanding snags" },
@@ -46,8 +47,20 @@ export function HandoverScreen({ jobId }: { jobId: string }) {
   }, [endpoint]);
   useEffect(() => { void load().catch(() => setProblem(true)); }, [load]);
   const change = (next: HandoverChoice) => { setChoice(next); setPreview(null); setRefused([]); setStatus(""); };
+  const undo = useUndo();
+  /** CW-35: removing a manual or certificate offers Undo, which puts the same row back in the same place. */
+  const removeCertificate = (index: number) => {
+    const row = choice.certificates[index];
+    if (!row) return;
+    change({ ...choice, certificates: choice.certificates.filter((_, at) => at !== index) });
+    undo.offer({ message: `${row.text.trim() || "Manual or certificate"} removed.`, restore: () => {
+      setChoice(current => ({ ...current, certificates: [...current.certificates.slice(0, index), row, ...current.certificates.slice(index)] }));
+      setPreview(null); setRefused([]); setStatus("");
+    } });
+  };
 
   async function post(body: Record<string, unknown>) {
+    undo.close();
     setBusy(true); setNotice("");
     try {
       const response = await fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -110,13 +123,14 @@ export function HandoverScreen({ jobId }: { jobId: string }) {
                 <label>Status<select value={row.status} disabled={busy} onChange={event => change({ ...choice,
                   certificates: choice.certificates.map((other, at) => at === index ? { ...other, status: event.target.value as "included" | "still_needed" } : other) })}>
                   <option value="included">Included</option><option value="still_needed">Still needed: supplied separately</option></select></label>
-                <button type="button" className="btn" disabled={busy} onClick={() => change({ ...choice, certificates: choice.certificates.filter((_, at) => at !== index) })}>Remove</button>
+                <button type="button" className="btn" disabled={busy} onClick={() => removeCertificate(index)}>Remove</button>
               </div>)}
               <button type="button" className="btn" disabled={busy || choice.certificates.length >= 30}
                 onClick={() => change({ ...choice, certificates: [...choice.certificates, { text: "", status: "included" }] })}>Add a manual or certificate</button>
             </>}
           </div>}
         </fieldset>)}
+        <UndoBar undo={undo}/>
         {notice && <p role="alert">{notice}</p>}
         {refused.length > 0 && <ul aria-label="Lines to fix">{refused.map((row, index) => <li key={index}>{handoverRefusalText(row)}</li>)}</ul>}
         {status && <p role="status">{status}</p>}

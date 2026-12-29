@@ -20,4 +20,10 @@ describe("Q92-UI fixture route gate", () => {
     expect(Page().type).toBe(PricesMock);
     expect(dynamic).toBe("force-dynamic");
   });
+
+  it("PH-1: refuses on the pilot even with the local V2 flag", () => {
+    vi.stubEnv("JOBGUARD_LOCAL_V2", "1");
+    vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+    expect(() => Page()).toThrow("NEXT_NOT_FOUND");
+  });
 });

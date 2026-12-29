@@ -1,7 +1,11 @@
 // Merge-speed fix 3 (Ben, 13 Dec 2026): the merge-train tool's refusals.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MAX_PIECES, addedV2Migrations, checksAt, landRefusals, migrationCheckRefusal, pieceProblems, readApprovals } from "./merge-train.mjs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { MAX_PIECES, addedV2Migrations, checksAt, landRefusals, migrationCheckRefusal, pieceProblems, preflight, preflightChecks, readApprovals } from "./merge-train.mjs";
 
 const sha = (c) => c.repeat(40);
 const piece = (pr, extra = {}) => ({ pr, head: sha("a"), review: "clean", reviewer: "desktop Codex", red: false, benWords: null, ...extra });
@@ -84,4 +88,48 @@ test("a train that adds V2 migrations needs the order check in its tree", () => 
   assert.match(migrationCheckRefusal(added, false), /2310_v2_x\.sql.*can't be checked/u);
   assert.equal(migrationCheckRefusal(added, true), null);
   assert.equal(migrationCheckRefusal([], false), null);
+});
+
+test("build's quick checks: every one runs and every failure is named, with the event CI's train rule needs", () => {
+  const train = { name: "20261223-a", base: "v2/main", baseSha: sha("b"), head: sha("c") };
+  const seen = [];
+  const failed = preflight(train, ({ script }, env) => {
+    seen.push({ script, env, event: JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8")) });
+    if (!["tools/commercial-integrity-current-source-guard.mjs", "deploy/pilot/next-api-routes.sh"].includes(script)) throw new Error("refused");
+  });
+  assert.deepEqual(seen.map((s) => s.script), preflightChecks.map((c) => c.script));
+  assert.deepEqual(failed, preflightChecks.slice(0, 2).map((c) => c.name));
+  for (const { env, event } of seen) {
+    assert.equal(env.GITHUB_EVENT_NAME, "pull_request");
+    assert.equal(env.GITHUB_HEAD_REF, "train/20261223-a");
+    assert.equal("AGENT_LANE" in env, false);
+    assert.deepEqual(event.pull_request, { draft: true, base: { ref: "v2/main", sha: sha("b") }, head: { ref: "train/20261223-a", sha: sha("c") } });
+    assert.equal(existsSync(env.GITHUB_EVENT_PATH), false, "the event file is removed afterwards");
+  }
+  assert.deepEqual(preflight(train, () => {}), []);
+});
+
+test("build's quick checks name scripts that exist", () => {
+  for (const { script } of preflightChecks) assert.ok(existsSync(new URL(`../${script}`, import.meta.url)), script);
+});
+
+test("the pilot route list check refuses a stale list, accepts a fresh one and never writes the file", () => {
+  const root = mkdtempSync(join(tmpdir(), "route-list-"));
+  try {
+    const script = join(root, "deploy/pilot/next-api-routes.sh"), list = join(root, "deploy/pilot/next-routes.caddy");
+    const addRoute = (path) => { const file = join(root, "apps/web/app/api/v2-backend", path, "route.ts"); mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, ""); };
+    const check = () => spawnSync("bash", [script, "--check"], { encoding: "utf8" });
+    mkdirSync(dirname(script), { recursive: true });
+    copyFileSync(new URL("../deploy/pilot/next-api-routes.sh", import.meta.url), script);
+    for (const path of ["jobs/[id]/files", "Zone", "alpha", "docs/[...rest]"]) addRoute(path);
+    execFileSync("bash", [script]);
+    const written = readFileSync(list, "utf8");
+    assert.ok(written.includes("(?:Zone|alpha|docs/.+|jobs/[^/]+/files)$\n"), written);
+    assert.equal(check().status, 0);
+    addRoute("crew/clashes");
+    const stale = check();
+    assert.equal(stale.status, 1);
+    assert.match(stale.stderr, /out of date/u);
+    assert.equal(readFileSync(list, "utf8"), written, "--check must not write");
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });

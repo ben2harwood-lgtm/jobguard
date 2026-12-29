@@ -9,7 +9,9 @@ export * from "./accounts-export.application.js";
 export * from "./crew-brief.application.js";
 export * from "./price-book.application.js";
 export * from "./customer-import.application.js";
+export * from "./practice-job.application.js";
 export * from "./vat-registration.application.js";
+export * from "./stage-invoice.application.js";
 export * from "./invoice-number-run.application.js";
 export * from "./site-attendance.application.js";
 // V2-C6
@@ -30,6 +32,7 @@ export * from "../capture/capture.application.js";
 
 export * from "../quote/contracts.js";
 export * from "../quote/quote.application.js";
+export * from "../quote/pilot-quote-send.application.js";
 
 export * from "./recovery.contracts.js";
 export * from "./recovery.application.js";
@@ -160,6 +163,8 @@ export { NoticeFixtureApplication, assertNoticeFixtureMode, noticeFixtureFailure
 export { InterimDraftApplication, interimDraftFailure } from "../interim-draft.application.js";
 export { ConnectorPromotionApplication } from "../connectors/promotion.application.js";
 
+// V2-D4B
+export * from "./crew-brief-translation.application.js";
 // Q06 V2-K9 RAMS draft (separate registration block).
 export { RamsApplication, RamsError, type RamsScreen } from "./rams.application.js";
 // V2-K2A: builder-only calendar link application.

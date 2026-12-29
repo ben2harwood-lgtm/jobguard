@@ -17,7 +17,9 @@ export async function planResponse(jobId: string, plan: WorkPlan, quote: Quote) 
     const lastAcceptance = acceptance.events.findLast(event => event.kind === "accepted" || event.kind === "acceptance_cancelled");
     acceptanceCancelled = !acceptance.activeAcceptance && lastAcceptance?.kind === "acceptance_cancelled";
   }
-  return { planMade: true, state, tasks, unplanned: unplanned.map(item => ({ ...item, key: customWorkPlanTaskKey })),
+  // CW-06: the plan makes one set of tasks per quote line, so the card names the line each task is for.
+  const lines = Object.fromEntries(scopeItems.flatMap(item => item.description ? [[item.scopeItemId, item.description]] : []));
+  return { planMade: true, state, tasks, lines, unplanned: unplanned.map(item => ({ ...item, key: customWorkPlanTaskKey })),
     quoteRevisionId, version, changes, acceptanceCancelled, variationRevisions, templateKey,
     // Approved extras the plan can't place (a zero-value extra, or one that became an omission), so the card can say why.
     extrasNotPlanned };

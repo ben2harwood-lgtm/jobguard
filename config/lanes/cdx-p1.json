@@ -1,0 +1,27 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-p1": {
+      "branches": ["codex/sandbox/cdx-p1"],
+      "receipt": "/tmp/night-cdx-p1-repair2-20261212T055313Z-msg.txt",
+      "note": "RED P1a only: immutable deployment marker, schema-only pilot bootstrap and linked-practice refusal. P1b is excluded.",
+      "test": "tools/v2/pilot.integration.test.mjs (registered by the full V2 seed suite); existing linked-practice route tests",
+      "allow": [
+        "tools/v2/pilot-bootstrap.mjs",
+        "tools/v2/pilot.integration.test.mjs",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/seed.mjs",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2-pilot.test.mjs",
+        "apps/web/app/api/auth/practice/route.ts",
+        "apps/web/app/api/auth/practice/route.test.ts",
+        "packages/db/migrations/2273_v2_deployment.sql",
+        "packages/db/migrations/2276_v2_pilot_linked_practice_off.sql",
+        "packages/db/migration-notes/2273_v2_deployment.md",
+        "packages/db/migration-notes/2276_v2_pilot_linked_practice_off.md",
+        "packages/db/test/migration-proofs/2273_v2_deployment.proof.json",
+        "packages/db/test/migration-proofs/2276_v2_pilot_linked_practice_off.proof.json"
+      ]
+    }
+  }
+}
