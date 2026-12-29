@@ -54,7 +54,10 @@ test("CW-47 2348 real PostgreSQL: one real adapter, pilot only; emailed links la
     await t.test("catalog: runtime may call the issuer and the Send screen's read only; replaced routines keep their owners", async () => {
       const owner0 = async fn => (await client.query("SELECT pg_get_userbyid(proowner) AS o FROM pg_proc WHERE oid=$1::regprocedure", [fn])).rows[0].o;
       const execute = async (fn, role) => (await client.query("SELECT has_function_privilege($1,$2,'EXECUTE') AS ok", [role, fn])).rows[0].ok;
-      assert.equal(await execute("app.v2_pilot_issue_customer_link(uuid,uuid,uuid,text,text,text)", "jobguard_runtime"), true);
+      // 2391: runtime calls only the command-keyed issuer; 2348's own issuer is its owner's alone.
+      assert.equal(await execute("app.v2_pilot_issue_customer_link(uuid,uuid,uuid,text,text,text,uuid,uuid)", "jobguard_runtime"), true);
+      assert.equal(await execute("app.v2_pilot_issue_customer_link(uuid,uuid,uuid,text,text,text)", "jobguard_runtime"), false);
+      assert.equal(await owner0("app.v2_pilot_issue_customer_link(uuid,uuid,uuid,text,text,text,uuid,uuid)"), "jobguard_migration");
       assert.equal(await execute("app.v2_pilot_quote_link_state(uuid,uuid,text)", "jobguard_runtime"), true);
       assert.equal(await execute("app.v2_pilot_withdraw_customer_link(uuid,uuid,text,uuid)", "jobguard_runtime"), true);
       // CW-31: the customer's page reads its extra facts as the identity role, as customer_portal_quote; runtime can't.
@@ -121,8 +124,8 @@ test("CW-47 2348 real PostgreSQL: one real adapter, pilot only; emailed links la
     await t.test("the issuer, the Send screen's read and the customer page's facts refuse a request not bound to its own session", async () => {
       const t1 = "11111111-1111-4111-8111-111111111111", job = "5cc8d134-3b1f-41be-91f2-0f5b2a70cb6d";
       await rolledBack(client, {}, async () => {
-        assert.match(await refused(client, "SELECT app.v2_pilot_issue_customer_link($1,$2,$3,$4,$5,$6)",
-          [t1, job, job, "d".repeat(64), "e".repeat(64), "x"]), /REQUEST_BINDING_REFUSED/u);
+        assert.match(await refused(client, "SELECT app.v2_pilot_issue_customer_link($1,$2,$3,$4,$5,$6,$7,NULL)",
+          [t1, job, job, "d".repeat(64), "e".repeat(64), "x", job]), /REQUEST_BINDING_REFUSED/u);
         assert.match(await refused(client, "SELECT app.v2_pilot_quote_link_state($1,$2,$3)", [t1, job, "d".repeat(64)]), /REQUEST_BINDING_REFUSED/u);
       });
       await rolledBack(client, { rehearsal: true }, async () => {
@@ -202,6 +205,96 @@ test("CW-47 2348 real PostgreSQL: one real adapter, pilot only; emailed links la
       });
       await rolledBack(client, { rehearsal: true }, async () => {
         assert.match(await refused(client, "SELECT app.v2_pilot_withdraw_customer_link($1,$2,$3,$4)", [t1, firmA.job, firmA.digest, id(1)]), /PILOT_SEND_UNAVAILABLE/u);
+      });
+    });
+
+    // Outside review BA11 (2391): an old Send request replayed after the builder withdrew the link, past the one-minute
+    // pace, must send nothing. 2348's own issuer is stubbed to hand back the link it would have made (its checks are
+    // covered above and in the seed); the command keying, the version check and the rollback under test are 2391's own.
+    await t.test("2391: one command issues at most one link; a sent version goes again only by naming its ended link", async () => {
+      const t1 = "11111111-1111-4111-8111-111111111111";
+      const id = n => `00000000-0000-4000-9000-${String(n).padStart(12, "0")}`;
+      const job = id(1), customer = id(2), member = id(3), digest = "a".repeat(64);
+      const rev1 = id(4), rev2 = id(5), doc1 = id(6), doc1b = id(7), doc2 = id(8);
+      let next = 100;
+      await rolledBack(client, {}, async () => {
+        await client.query("SET LOCAL session_replication_role = replica");
+        await client.query("SET LOCAL app.tenant_id = '11111111-1111-4111-8111-111111111111'");
+        await client.query("CREATE OR REPLACE FUNCTION app.lp11_policy_tenant() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT '11111111-1111-4111-8111-111111111111'::uuid $$");
+        // 2348's issuer, stubbed: the outbox action of the link the test made for this call, or 2348's own refusal.
+        await client.query(`CREATE OR REPLACE FUNCTION app.v2_pilot_issue_customer_link(t uuid, j uuid, c uuid, session_digest text, link_digest text, content text)
+          RETURNS uuid LANGUAGE plpgsql AS $$ BEGIN
+            IF current_setting('probe.raise',true) <> '' THEN RAISE EXCEPTION '%', current_setting('probe.raise') USING ERRCODE='P0001'; END IF;
+            RETURN current_setting('probe.outbox')::uuid; END $$`);
+        for (const [doc, rev, version] of [[doc1, rev1, 1], [doc1b, rev1, 2], [doc2, rev2, 3]]) {
+          await client.query(`INSERT INTO app.quote_document_version(id,tenant_id,job_id,quote_revision_id,document_version,reference,content_hash,object_key,
+            object_version_id,pdf_byte_length,issuer,customer,snapshot) VALUES ($1,$2,$3,$4,$5,'Q-0001',repeat('c',64),'k','v',1,'{}','{}','{}')`, [doc, t1, job, rev, version]);
+        }
+        // The link 2348 would make for one call: its outbox action and grant (ended ones are withdrawn).
+        const made = async doc => {
+          const grant = id(next++), outbox = id(next++);
+          await client.query(`INSERT INTO app.action_outbox(id,tenant_id,authorization_id,adapter,provider_effect_key,action_type,content_hash,immutable_content,
+            aggregate_revision,policy_version,authorization_expires_at,status) VALUES ($1,$2,$3,'brevo_customer_link',$4,'customer_portal.signin.send',repeat('c',64),'{}',1,
+            'customer-link.pilot.v1',now()+interval '1 day','succeeded')`, [outbox, t1, id(next++), `probe-${outbox}`]);
+          const version = doc === doc1 ? 1 : doc === doc1b ? 2 : 3;
+          await client.query(`INSERT INTO app.customer_portal_grant(tenant_id,id,company_id,job_id,customer_id,party_binding_id,customer_revision_id,token_digest,
+            issuer_membership_id,outbox_id,issued_at,expires_at,quote_document_id,quote_document_version,quote_document_hash)
+            VALUES ($1,$2,$3,$4,$5,$3,$3,$6,$7,$8,now(),now()+interval '30 days',$9,$10,repeat('c',64))`,
+            [t1, grant, id(next++), job, customer, grant.replaceAll("-", "").repeat(2), member, outbox, doc, version]);
+          await client.query("SELECT set_config('probe.outbox',$1,true)", [outbox]);
+          return grant;
+        };
+        const withdrawn = grant => client.query("UPDATE app.customer_portal_grant SET revoked_at=clock_timestamp() WHERE id=$1", [grant]);
+        const grants = async () => Number((await client.query("SELECT count(*) AS n FROM app.customer_portal_grant WHERE job_id=$1", [job])).rows[0].n);
+        const outboxRows = async () => Number((await client.query("SELECT count(*) AS n FROM app.action_outbox WHERE provider_effect_key LIKE 'probe-%'")).rows[0].n);
+        // One call as the issuer runs it: the made link and the 2391 checks commit or roll back together.
+        const issue = async (doc, command, replaces = null, raise = "") => {
+          await client.query("SAVEPOINT issue");
+          try {
+            await client.query("SELECT set_config('probe.raise',$1,true)", [raise]);
+            const grant = doc ? await made(doc) : null;
+            await client.query("SELECT app.v2_pilot_issue_customer_link($1,$2,$3,$4,$5,$6,$7,$8)", [t1, job, customer, digest, "e".repeat(64), "x", command, replaces]);
+            await client.query("RELEASE SAVEPOINT issue");
+            return grant;
+          } catch (error) { await client.query("ROLLBACK TO SAVEPOINT issue"); return error.message; }
+        };
+        const first = id(900), replacement = id(901), other = id(902);
+
+        const sent = await issue(doc1, first);
+        assert.match(sent, /^00000000-/u, "the first send makes its link");
+        assert.equal(await grants(), 1);
+        await withdrawn(sent);
+        // The original request, replayed after the withdrawal and past the minute: refused before 2348 runs, nothing kept.
+        assert.match(await issue(null, first, null, "MUST_NOT_RUN"), /CUSTOMER_LINK_ALREADY_SENT/u);
+        // Even if 2348 had made a link, the same command keeps nothing.
+        assert.match(await issue(doc1, first), /CUSTOMER_LINK_ALREADY_SENT/u);
+        assert.equal(await grants(), 1, "no new grant");
+        assert.equal(await outboxRows(), 1, "no new email action");
+        // A new tap for the same version (another copy of it too) that names nothing: refused, nothing kept.
+        assert.match(await issue(doc1, other), /CUSTOMER_LINK_ENDED/u);
+        assert.match(await issue(doc1b, other), /CUSTOMER_LINK_ENDED/u);
+        assert.equal(await grants(), 1);
+        // A replacement naming some other link: refused.
+        assert.match(await issue(doc1, other, id(999)), /QUOTE_CHANGED/u);
+        // The builder's "Send a new link", naming the ended link: one new link.
+        const again = await issue(doc1, replacement, sent);
+        assert.match(again, /^00000000-/u);
+        assert.equal(await grants(), 2);
+        await withdrawn(again);
+        // That replacement replayed later, and a second replacement of the same ended link: both send nothing.
+        assert.match(await issue(doc1, replacement, sent), /CUSTOMER_LINK_ALREADY_SENT/u);
+        assert.match(await issue(doc1, other, sent), /QUOTE_CHANGED/u);
+        assert.equal(await grants(), 2);
+        // A new quote version is a first send of its own; 2348's own refusals pass through untouched.
+        assert.match(await issue(doc2, other), /^00000000-/u);
+        assert.match(await issue(null, id(903), null, "CUSTOMER_LINK_RATE_LIMITED"), /CUSTOMER_LINK_RATE_LIMITED/u);
+        assert.equal(await grants(), 3);
+        assert.deepEqual((await client.query("SELECT command_id::text AS c, replaces_grant_id::text AS r FROM app.v2_pilot_link_command ORDER BY created_at")).rows,
+          [{ c: first, r: null }, { c: replacement, r: sent }, { c: other, r: null }]);
+        // The record is insert-only (triggers on again: the probe skipped them only for the bare rows above).
+        await client.query("SET LOCAL session_replication_role = origin");
+        assert.match(await refused(client, "UPDATE app.v2_pilot_link_command SET replaces_grant_id=NULL"), /PILOT_LINK_COMMAND_IMMUTABLE/u);
+        assert.match(await refused(client, "SELECT app.v2_pilot_issue_customer_link($1,$2,$3,$4,$5,$6,NULL,NULL)", [t1, job, customer, digest, "e".repeat(64), "x"]), /CUSTOMER_REFUSED/u);
       });
     });
   } finally {

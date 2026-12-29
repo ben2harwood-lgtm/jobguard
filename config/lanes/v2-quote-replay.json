@@ -1,0 +1,21 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-quote-replay": {
+      "branches": [
+        "claude/project-thread-dhtmmg-quote-replay"
+      ],
+      "allow": [
+        "apps/api/src/quote/pilot-quote-send.application.test.ts",
+        "apps/api/src/quote/pilot-quote-send.application.ts",
+        "apps/web/app/ui/pilot-quote-send-confirm.test.ts",
+        "apps/web/app/ui/pilot-quote-send.tsx",
+        "packages/db/migrations/2391_v2_pilot_quote_link_command.sql",
+        "packages/db/src/v2-pilot-quote-send-repository.ts",
+        "packages/db/test/migration-proofs/2391_v2_pilot_quote_link_command.proof.json",
+        "tools/v2/cw47-pilot-quote-link.integration.test.mjs"
+      ],
+      "note": "CW-47 quote send repair (RED: a real customer email). Outside review BA11 on landed #1711: an old Send request replayed after a withdrawal could email a new link. Migration 2391 keys every pilot quote link to its command (one command, at most one link) and sends a version again only by a command naming its ended link; the Send panel offers that as one 'Send a new link' tap."
+    }
+  }
+}

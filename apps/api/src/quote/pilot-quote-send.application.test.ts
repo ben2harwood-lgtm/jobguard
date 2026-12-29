@@ -41,6 +41,39 @@ const app = (mail: { deliver: ReturnType<typeof vi.fn> } = email(), origin = "ht
 const withdrawCommand = { version: "pilot-quote-withdraw.v1", linkId: "0b6f1d2e-3c4a-4b5c-8d6e-7f8091a2b3c4" };
 beforeEach(() => { Object.assign(h, { previewRevision: undefined, lastDelivery: null, mode: "pilot", details: saved, issueError: null, executed: [], calls: [], adapterResult: null, withdrawAnswer: "withdrawn" }); });
 
+describe("CW-47 pilot quote send, outside review BA11: an old request never sends again", () => {
+  it("passes the command and the ended link it replaces to the issuer, and only those", async () => {
+    const { app: send } = app();
+    await send.send(job, command);
+    expect(h.executed.at(-1)).toMatchObject({ commandId: command.commandId, replacesLinkId: null });
+    const replaces = "0b6f1d2e-3c4a-4b5c-8d6e-7f8091a2b3c4";
+    await send.send(job, { ...command, commandId: "1f0b2a5c-1d3e-4f6a-9b7c-0d1e2f3a4b5c", replacesLinkId: replaces });
+    expect(h.executed.at(-1)).toMatchObject({ commandId: "1f0b2a5c-1d3e-4f6a-9b7c-0d1e2f3a4b5c", replacesLinkId: replaces });
+    await expect(send.send(job, { ...command, replacesLinkId: "not-a-link" })).rejects.toMatchObject({ code: "INVALID_PILOT_SEND" });
+  });
+
+  it("a replayed request after a withdrawal (the issuer answers already sent) emails nobody", async () => {
+    h.issueError = new Error("CUSTOMER_LINK_ALREADY_SENT");
+    const { app: send, mail } = app();
+    await expect(send.send(job, command)).resolves.toMatchObject({ outcome: "already_sent" });
+    expect(h.calls).not.toContain("deliver");
+    expect(mail.deliver).not.toHaveBeenCalled();
+  });
+
+  it("a first send for a version whose link ended is refused, with nothing emailed, until the builder sends a new link", async () => {
+    h.issueError = new Error("CUSTOMER_LINK_ENDED");
+    const { app: send, mail } = app();
+    const failure = await send.send(job, command).catch(error => error);
+    expect(failure).toMatchObject({ code: "CUSTOMER_LINK_ENDED" });
+    expect(pilotQuoteSendFailure(failure)).toEqual({ status: 409, code: "CUSTOMER_LINK_ENDED" });
+    expect(mail.deliver).not.toHaveBeenCalled();
+    h.issueError = new Error("QUOTE_CHANGED");
+    expect(pilotQuoteSendFailure(await send.send(job, { ...command, replacesLinkId: "0b6f1d2e-3c4a-4b5c-8d6e-7f8091a2b3c4" }).catch(error => error)))
+      .toEqual({ status: 409, code: "QUOTE_CHANGED" });
+    expect(mail.deliver).not.toHaveBeenCalled();
+  });
+});
+
 describe("CW-47 pilot quote send", () => {
   it("refuses outside the V2 pilot before reading anything or sending", async () => {
     h.mode = "rehearsal";

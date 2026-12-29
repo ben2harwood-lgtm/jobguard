@@ -8,6 +8,8 @@ export type PilotQuoteLinkState = {
   /** The link's own id: a withdraw names it, so a late retry can't end a newer link. */
   linkId: string; documentId: string; reference: string; documentVersion: number; sentAt: string; expiresAt: string;
   withdrawn: boolean; delivery: "sending" | "sent" | "not_confirmed" | "cancelled";
+  /** The saved quote version this link was sent for: once it has ended, the panel offers a new link for that version only. */
+  quoteRevision: number | null;
 };
 
 /** CW-47 (V2 pilot only): the reads and the one issuing call behind the builder's "Send quote" tap. */
@@ -45,22 +47,34 @@ export class V2PilotQuoteSendRepository {
       if (!row) return null;
       const delivery = row.status === "succeeded" ? "sent" : row.status === "cancelled" ? "cancelled"
         : row.status === "outcome_unknown" || row.status === "dead_letter" ? "not_confirmed" : "sending";
+      const revision = (await db.$client.query<{ revision: number }>(
+        `SELECT qr.revision FROM app.quote_document_version d JOIN app.quote_revision qr ON (qr.tenant_id,qr.id)=(d.tenant_id,d.quote_revision_id)
+          WHERE d.tenant_id=$1 AND d.job_id=$2 AND d.id=$3`, [context.tenantId, jobId, row.documentId])).rows[0]?.revision;
       return { linkId: row.linkId, documentId: row.documentId, reference: row.reference, documentVersion: row.documentVersion,
-        sentAt: new Date(row.issuedAt).toISOString(), expiresAt: new Date(row.expiresAt).toISOString(), withdrawn: row.revoked, delivery };
+        sentAt: new Date(row.issuedAt).toISOString(), expiresAt: new Date(row.expiresAt).toISOString(), withdrawn: row.revoked, delivery,
+        quoteRevision: revision === undefined ? null : Number(revision) };
     });
   }
 
   /**
-   * Migration 2348's issuer: one live link per quote version, 30 days, bound to the issuing builder (issuerCredential is
-   * the digest of the builder's own practice session, as 2103 checks). Returns the one outbox action to deliver.
+   * Migration 2391's issuer (2348's checks inside): one live link per quote version, 30 days, bound to the issuing builder
+   * (issuerCredential is the digest of the builder's own practice session, as 2103 checks). One command issues at most one
+   * link; a version already sent is sent again only by a command naming the ended link it replaces. Returns the one
+   * outbox action to deliver.
    */
   async issueLink(context: VerifiedTenantContext, input: { jobId: string; customerId: string; sessionDigest: string;
-    linkDigest: string; reference: string; issuerCredential: string }) {
+    linkDigest: string; reference: string; issuerCredential: string; commandId: string; replacesLinkId: string | null }) {
     return withTenant(this.pool, context, async db => {
       await db.$client.query("SELECT set_config('app.v2_link_issuer_credential',$1,true)", [input.issuerCredential]);
-      const outboxId = (await db.$client.query<{ id: string }>("SELECT app.v2_pilot_issue_customer_link($1,$2,$3,$4,$5,$6) AS id",
-        [context.tenantId, input.jobId, input.customerId, input.sessionDigest, input.linkDigest, input.reference])).rows[0]!.id;
+      const outboxId = (await db.$client.query<{ id: string }>("SELECT app.v2_pilot_issue_customer_link($1,$2,$3,$4,$5,$6,$7,$8) AS id",
+        [context.tenantId, input.jobId, input.customerId, input.sessionDigest, input.linkDigest, input.reference, input.commandId,
+          input.replacesLinkId])).rows[0]!.id;
       return { outboxId };
+    }).catch(error => {
+      // Two requests with one command racing past the first check: the second meets the unique command, so it sent nothing.
+      if ((error as { code?: string; constraint?: string })?.code === "23505"
+        && (error as { constraint?: string }).constraint === "v2_pilot_link_command_tenant_id_command_id_key") throw new Error("CUSTOMER_LINK_ALREADY_SENT");
+      throw error;
     });
   }
 
