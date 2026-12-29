@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-registry-scan-v2-backend": {
+      "branches": ["codex/sandbox/cdx-q12-route-scan-v2-backend"],
+      "allow": ["apps/api/src/watchdog-registry.test.ts"]
+    }
+  }
+}
