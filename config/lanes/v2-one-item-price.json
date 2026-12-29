@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-one-item-price": {
+      "branches": [
+        "claude/project-thread-trp08u-one-item"
+      ],
+      "note": "RED ONE-ITEM (Ben 23 Dec: a recording with one item and one clear price can become one priced line for the builder to confirm). One fixed rule run last in extractCaptureFixture: a recording that is only some words and one whole-pound figure said with \u00a3, pounds or quid, with no other number and none of the payment, rate, VAT, rough-figure, correction or more-than-one-item words, becomes one line at that price, blocked by a confirm question core's bareAmountAsk already reads. Nothing else in the reader changes. No route, table or migration. The golden fixture record re-pins capture.ts, golden-run-record.ts and the new one-item-price.ts source hashes; every golden case's output is unchanged.",
+      "allow": [
+        "docs/fixtures/ai/golden-run.v1.json",
+        "packages/ai/src/capture.ts",
+        "packages/ai/src/golden-run-record.ts",
+        "packages/ai/src/one-item-price.test.ts",
+        "packages/ai/src/one-item-price.ts",
+        "packages/core/src/bare-amount-answer.ts"
+      ]
+    }
+  }
+}
