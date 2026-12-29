@@ -66,6 +66,12 @@ describe("CW-27 everything on, in job order", () => {
     // CW-40a: the set-up screens the website sells are listed too.
     for (const label of ["Your firm details", "Forwarded merchant mail"]) expect(labels).toContain(label);
   });
+  it("opens customer choices on the chosen job’s Money page under Change", () => {
+    const change = featureMenu(jobId).find(group => group.stage === "change");
+    expect(change?.items).toContainEqual(expect.objectContaining({
+      label: "Customer choices and allowances", href: `/jobs/${jobId}/money#choice-allowances-heading`,
+    }));
+  });
   it("opens the chosen job’s crew briefs from Plan", () => {
     const plan = featureMenu(jobId).find(stage => stage.stage === "plan");
     expect(plan?.items.find(item => item.label === "Crew briefs")?.href).toBe(`/jobs/${jobId}/work#work-briefs`);

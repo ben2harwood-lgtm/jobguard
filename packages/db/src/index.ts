@@ -40,6 +40,7 @@ export * from "./v2-spoken-question-repository.js";
 export * from "./v2-walk-repository.js";
 export * from "./v2-walk-photo.js";
 export * from "./v2-swap-tell-repository.js";
+export * from "./v2-choice-allowance-repository.js";
 export * from "./quote-document-repository.js";
 export * from "./acceptance-repository.js";
 export * from "./activation-repository.js";

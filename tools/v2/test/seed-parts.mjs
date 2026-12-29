@@ -19,7 +19,7 @@ export const EVERY_PART = "every";
 /** The part whose flows write each FL slice's firm A rows. */
 export const FL_ROW_PARTS = Object.freeze({
   "FL-D1": 1, "FL-D3": 1, "FL-D4": 1, "FL-DF12": 1, "FL-DF7": 1, "FL-E1": 1, "FL-E2": 1, "FL-E3": 1, "FL-E6": 1,
-  "FL-E7": 1, "FL-E8": 1, "FL-F1": 1,
+  "FL-E7": 1, "FL-E8": 1, "FL-E9": 2, "FL-F1": 1,
   "FL-DF6A": 2, // the Q151 customer import tests
   "FL-Q144": 3, // the Q144 spoken extra tests
   "FL-CW22": 3, // the CW-22 practice job tests
