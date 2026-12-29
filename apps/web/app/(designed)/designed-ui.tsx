@@ -238,13 +238,15 @@ const paidBill = z.object({
   account: z.object({ id: z.guid(), lines: z.array(z.object({ kind: z.string(), commercialRevisionId: z.guid().nullish() })) }),
 });
 /** null: an answer left something out, so this can't be said either way. Never read as "no extras". Anything that rules the
- * job out is looked at first, so a job that can't count is never "unknown" and never hides the yearly figure. */
-function paidWithExtras(value: JobValue, invoices: PracticeInvoiceResponse["invoices"], raw: unknown): boolean | null {
+ * job out is looked at first, so a job that can't count is never "unknown" and never hides the yearly figure. A credit or
+ * customer credit on ANY invoice of the job, final or stage, rules it out (Codex BD7 P1). */
+function paidWithExtras(value: JobValue, invoices: PracticeInvoiceResponse["invoices"],
+  stages: NonNullable<PracticeInvoiceResponse["stageInvoices"]>, raw: unknown): boolean | null {
   const extras = value.approvedExtras, paid = value.recordedGross.pence, invoiced = value.invoicedGross.pence, owed = value.outstandingGross.pence;
   // No approved extras is a null total: the server's own answer, not a missing one.
   if (!extras.pence || extras.pence < 0) return false;
   if (owed !== null && owed !== 0 || paid !== null && (paid <= 0 || invoiced !== null && paid !== invoiced) ||
-      invoices.some(i => Boolean(i.creditedPence) || i.customerCreditPence !== 0)) return false;
+      [...invoices, ...stages].some(i => Boolean(i.creditedPence) || i.customerCreditPence !== 0)) return false;
   if (!lockReadV1.parse(raw).lock) return false;
   const bill = paidBill.safeParse(raw), sources = extras.sources ?? [];
   if (!bill.success) return null;
@@ -326,7 +328,7 @@ export async function readJobFacts(jobId: string, tenantId: string, signal?: Abo
   let paidExtras: JobFacts["paidExtras"];
   // "settled" is a cleared balance whose payment source was left out of the answer.
   const withExtras = v2 && acceptance && value && bill && !blocker && (payments?.payment.state === "paid" || payments?.payment.state === "settled")
-    ? paidWithExtras(value, payments.invoices, bill.raw) : false;
+    ? paidWithExtras(value, payments.invoices, payments.stageInvoices, bill.raw) : false;
   if (withExtras && payments) {
     const paidOn = includePaymentDay ? await optional(() => lastPaymentDay(payments.invoices, payments.stageInvoices, readBound)) : undefined;
     paidExtras = { invoiceIds: payments.invoices.map(i => i.id), ...(paidOn && { paidOn }) };

@@ -404,8 +404,8 @@ it("CW-34 counts the job once on the last unreversed payment day and leaves out 
 it("CW-34 takes the payment day from stage invoice receipts too, so a stage paid this year counts this year", async () => {
   // Neon at c4716885: V2 stage invoices can be paid after (or instead of) the final invoice's receipts.
   const year = new Date().getUTCFullYear();
-  const stage = { id: "10000000-0000-4000-8000-000000000021", number: "S-1", totalPence: 0, paidPence: 5000, creditedPence: 0,
-    balancePence: 0, customerCreditPence: 5000, lastPaidOn: `${year}-01-05` };
+  const stage = { id: "10000000-0000-4000-8000-000000000021", number: "S-1", totalPence: 5000, paidPence: 5000, creditedPence: 0,
+    balancePence: 0, customerCreditPence: 0, lastPaidOn: `${year}-01-05` };
   vi.stubGlobal("fetch", paidReads({ paidOn: `${year - 1}-12-31`, stageInvoices: [stage] }));
   expect((await readJobFacts(job.id, job.tenantId, undefined, true, true)).paidExtras)
     .toEqual({ invoiceIds: [invoice.id], paidOn: `${year}-01-05` });
@@ -413,6 +413,27 @@ it("CW-34 takes the payment day from stage invoice receipts too, so a stage paid
   const { lastPaidOn: _day, ...undated } = stage;
   vi.stubGlobal("fetch", paidReads({ paidOn: `${year - 1}-12-31`, stageInvoices: [undated] }));
   expect((await readJobFacts(job.id, job.tenantId, undefined, true, true)).paidExtras).toEqual({ invoiceIds: [invoice.id] });
+});
+it("CW-34 leaves a job out of the yearly extras once any stage invoice is credited or holds customer credit", async () => {
+  // Codex BD7 P1: only the final invoices' credits were checked, so a credited stage could still put the job's extras
+  // (and its stage payment day) into this year's figure and overstate it. Credit notes on stage invoices (#1831) set
+  // creditedPence on the stage; an overpaid stage holds customerCreditPence. Either way the job is left out.
+  const year = new Date().getUTCFullYear();
+  const stage = { id: "10000000-0000-4000-8000-000000000021", number: "S-1", totalPence: 5000, paidPence: 5000, creditedPence: 0,
+    balancePence: 0, customerCreditPence: 0, lastPaidOn: `${year}-01-05` };
+  vi.stubGlobal("fetch", paidReads({ paidOn: `${year}-01-01`, stageInvoices: [stage] }));
+  expect((await readJobFacts(job.id, job.tenantId, undefined, true, true)).paidExtras)
+    .toEqual({ invoiceIds: [invoice.id], paidOn: `${year}-01-05` });
+  // A second stage, so the job stays "paid" on the stage that is fine and only the credited one can leave it out.
+  const second = { ...stage, id: "10000000-0000-4000-8000-000000000022", number: "S-2" };
+  for (const credited of [{ ...second, totalPence: 0, customerCreditPence: 5000 },
+    { ...second, creditedPence: 1000, paidPence: 4000 }, { ...second, creditedPence: 5000, paidPence: 5000, customerCreditPence: 5000 }]) {
+    vi.stubGlobal("fetch", paidReads({ paidOn: `${year}-01-01`, stageInvoices: [stage, credited] }));
+    expect((await readJobFacts(job.id, job.tenantId, undefined, true, true)).paidExtras).toBeUndefined();
+  }
+  state.jobs = [{ ...job, customerPayment: "settled" }];
+  state.facts = { [job.id]: await readJobFacts(job.id, job.tenantId, undefined, true, true) };
+  expect(renderToStaticMarkup(<Today workspace={workspace}/>)).not.toContain("Extras kept this year");
 });
 it("CW-34 hides the yearly figure when a job whose payment state is unknown failed to load", async () => {
   const year = new Date().getUTCFullYear();
