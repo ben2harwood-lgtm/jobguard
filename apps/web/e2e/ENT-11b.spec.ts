@@ -247,6 +247,11 @@ for (const width of [360, 1280]) test(`ENT-11b full Northside through billing, s
   await importStatus(paid); await traceBilling(1);
   await expect(invoiceView.getByRole("cell", { name: "Paid", exact: true })).toHaveCount(2);
   await expect(invoiceView.locator("tbody tr").last().locator("th").nth(3)).toHaveText(pounds(total));
+  await page.goto("/office");
+  const paidHome = page.getByRole("main");
+  await expect(paidHome.getByRole("heading", { name: "Nothing is waiting on you.", exact: true })).toBeVisible();
+  await expect(paidHome.getByText("Match payments that came in", { exact: true })).toHaveCount(0);
+  await page.goto(`/contractor/jobs/${order.job_id}/billing`);
   const persistedFacts = (await db.query("SELECT id,payload FROM app.billing_fact WHERE tenant_id=$1", [tenant])).rows;
   for (const event of [invoice, part, paid]) {
     expect(persistedFacts.find(f => f.payload.sourceEventId === event.sourceEventId)?.payload).toMatchObject({ factType: event.factType, amount: event.amount, invoiceNumber: event.invoiceNumber });

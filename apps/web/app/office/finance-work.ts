@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { compareExactPence, exactPence, exactPenceV1, parseExactPence, sumExactPence, type ExactPence } from "@jobguard/core";
+import { compareExactPence, exactPence, exactPenceV1, extraWorkStatesV1, parseExactPence, sumExactPence, type ExactPence } from "@jobguard/core";
 
 /** The fields this home shows from the two reads finance already has. Anything else in an answer is ignored. */
 export const financeListV1 = z.object({
   version: z.literal("extra-work-list.v1"),
   items: z.array(z.object({
-    jobId: z.string(), orderReference: z.string(), state: z.string(), balance: exactPenceV1.nullable(),
+    jobId: z.string(), orderReference: z.string(), state: z.enum(extraWorkStatesV1), balance: exactPenceV1.nullable(),
     approvedNetPence: z.number().int().positive().nullable(), onClientOrder: z.boolean(),
   })),
   unreadable: z.array(z.unknown()),

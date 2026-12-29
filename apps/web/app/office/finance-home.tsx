@@ -1,5 +1,6 @@
 "use client";
 import React, { useCallback, useEffect, useState } from "react";
+import { connectorExceptionFailureV1 } from "@jobguard/core";
 import Link from "next/link";
 import { exactPounds } from "../ui/contractor-billing";
 import { financeExceptionsV2, financeListV1, financeWork, type FinanceExceptions, type FinanceList, type FinanceWork, type JobRow, type Money } from "./finance-work";
@@ -22,7 +23,7 @@ function Row({ row, main }: { row: JobRow; main: boolean }) {
     <div className={styles.todo}>
       <span className={styles.ring} aria-hidden="true"/>
       <span className={styles.todoWords}><strong>{words.title}</strong><span className={styles.line}>{words.line}</span>
-        {row.money.missing > 0 && row.money.total !== null && <span className={styles.line}>The amount for {extras(row.money.missing)} isn’t known.</span>}</span>
+        {row.money.missing > 0 && <span className={styles.line}>The amount for {extras(row.money.missing)} isn’t known.</span>}</span>
       <button type="button" className={main ? styles.button : styles.quiet} aria-expanded={open} aria-controls={listId}
         aria-label={`Choose a job: ${words.title}`} onClick={() => setOpen(!open)}>Choose a job</button>
     </div>
@@ -58,15 +59,21 @@ export function FinanceHomeView({ work, again }: { work: FinanceWork; again: () 
   </>;
 }
 
-/** Null when the list could not be read. A 404 from the exceptions read means this person may not see it, so it is left out, not failed. */
+/** Only the connector's versioned refusal can hide the exceptions list. */
 export async function readFinance(read: typeof fetch = fetch): Promise<[FinanceList | null, FinanceExceptions | "hidden" | null]> {
-  const get = async (path: string) => { const response = await read(path, { cache: "no-store" }); return { status: response.status, body: response.ok ? await response.json() as unknown : null }; };
-  const [list, exceptions] = await Promise.allSettled([get("/api/contractor/extra-work-list"), get("/api/contractor/connector-exceptions")]);
-  const held = exceptions.status === "fulfilled" ? exceptions.value : null;
-  return [
-    list.status === "fulfilled" ? financeListV1.safeParse(list.value.body).data ?? null : null,
-    held?.status === 404 ? "hidden" : financeExceptionsV2.safeParse(held?.body).data ?? null,
-  ];
+  const getList = async () => {
+    const response = await read("/api/contractor/extra-work-list", { cache: "no-store" });
+    return response.ok ? financeListV1.safeParse(await response.json()).data ?? null : null;
+  };
+  const getExceptions = async () => {
+    const response = await read("/api/contractor/connector-exceptions", { cache: "no-store" });
+    if (response.status === 404) {
+      const failure = connectorExceptionFailureV1.safeParse(await response.json()).data;
+      return failure?.code === "NOT_FOUND" && !failure.recoverable ? "hidden" as const : null;
+    }
+    return response.ok ? financeExceptionsV2.safeParse(await response.json()).data ?? null : null;
+  };
+  return Promise.all([getList().catch(() => null), getExceptions().catch(() => null)]);
 }
 
 export function FinanceHome() {

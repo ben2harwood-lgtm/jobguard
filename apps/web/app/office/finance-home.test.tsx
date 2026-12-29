@@ -32,7 +32,9 @@ describe("DB-E5 finance home", () => {
     expect(page).toContain("Sort 2 records that didn’t come through");
   });
   it("leaves out work the client put on an order line, but never drops a bill for it", () => {
-    const work = financeWork(list([item("approved_not_exported", { onClientOrder: true, approvedNetPence: 100 }), item("billed_not_paid", { onClientOrder: true, balance: p("100") })]), exceptions());
+    const work = financeWork(list([item("approved_not_exported", { onClientOrder: true, approvedNetPence: 100 }),
+      item("exported_not_billed", { onClientOrder: true, approvedNetPence: 200 }),
+      item("billed_not_paid", { onClientOrder: true, balance: p("100") })]), exceptions());
     expect(work.rows.map(row => row.kind)).toEqual(["payment"]);
   });
   it("never shows an unknown amount as zero or as the whole total", () => {
@@ -41,6 +43,7 @@ describe("DB-E5 finance home", () => {
     expect(html(some)).toContain("The amount for 1 extra isn’t known.");
     const none = financeWork(list([item("approved_not_exported", { approvedNetPence: null })]), exceptions());
     expect(rowWords(none.rows[0]!).line).toBe("One approved extra.");
+    expect(html(none)).toContain("The amount for 1 extra isn’t known.");
     expect(html(none)).not.toContain("£");
   });
   it("has one filled button, on the first row", () => {
@@ -56,10 +59,27 @@ describe("DB-E5 finance home", () => {
       expect(html(work)).toContain("couldn’t be loaded, so there may be more.");
     }
   });
+  it("offers retry for an unknown work state but accepts non-finance work", async () => {
+    const page = async (state: string) => {
+      const answer = await readFinance(async path => Response.json(String(path).endsWith("extra-work-list")
+        ? { version: "extra-work-list.v1", items: [item(state)], unreadable: [] } : exceptions()));
+      return html(financeWork(...answer));
+    };
+    expect(await page("waiting_for_client_approval")).toContain("Nothing is waiting on you.");
+    const unknown = await page("new_state");
+    expect(unknown).toContain("Try again");
+    expect(unknown).not.toContain("Nothing is waiting");
+  });
   it("tells a refused, a failed and a malformed read apart", async () => {
     const read = (answers: Record<string, [number, unknown]>) => vi.fn(async (path: string) => { const [status, body] = answers[path]!; return new Response(JSON.stringify(body), { status }); }) as unknown as typeof fetch;
     const good = { version: "extra-work-list.v1", items: [], unreadable: [] }, a = "/api/contractor/extra-work-list", b = "/api/contractor/connector-exceptions";
-    expect(await readFinance(read({ [a]: [200, good], [b]: [404, { code: "NOT_FOUND" }] }))).toEqual([good, "hidden"]);
+    const refusal = { version: "connector-exception-error.v1", code: "NOT_FOUND", recoverable: false };
+    expect(await readFinance(read({ [a]: [200, good], [b]: [404, refusal] }))).toEqual([good, "hidden"]);
+    for (const body of [{}, { code: "NOT_FOUND" }, { ...refusal, recoverable: true }, { ...refusal, code: "UNAUTHENTICATED" }]) {
+      const answer = await readFinance(read({ [a]: [200, good], [b]: [404, body] }));
+      expect(answer).toEqual([good, null]);
+      expect(html(financeWork(...answer))).toContain("Try again");
+    }
     expect(await readFinance(read({ [a]: [200, good], [b]: [503, {}] }))).toEqual([good, null]);
     expect(await readFinance(read({ [a]: [200, { ...good, items: [{}] }], [b]: [503, {}] }))).toEqual([null, null]);
     expect(await readFinance(vi.fn(async () => { throw new TypeError("offline"); }) as unknown as typeof fetch)).toEqual([null, null]);

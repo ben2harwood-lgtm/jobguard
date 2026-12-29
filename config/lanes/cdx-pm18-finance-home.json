@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-pm18-finance-home": {
+      "branches": ["codex/sandbox/cdx-pm18-finance-home"],
+      "allow": [
+        "apps/web/app/office/finance-home.tsx",
+        "apps/web/app/office/finance-work.ts",
+        "apps/web/app/office/finance-home.test.tsx",
+        "apps/web/e2e/ENT-11b.spec.ts"
+      ],
+      "note": "RED finance home display and billing journey coverage for BD13."
+    }
+  }
+}
