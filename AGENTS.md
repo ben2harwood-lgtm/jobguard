@@ -4,7 +4,7 @@
 **Companion:** `BUILD_PLAN.md`, revision 3.0  
 **Status:** implementation instructions, not a statement that the repository or any feature has been verified.
 
-> **Rev 3.2 note:** Commercial is priced by company size at a flat price (D09 v5, proposed), so jobs are no longer counted. §5.10, §5.14 and §5.15 lose their job-count wording. §5.14's hiding rule is unchanged here and is replaced only in the change that shows found extras straight away (D13 v4).
+> **Rev 3.2 note:** Commercial is priced by company size at a flat price (D09 v5, proposed), so jobs are no longer counted. §5.10, §5.14 and §5.15 lose their job-count wording. §5.14's hiding rule is unchanged: found work stays hidden until the final bill is locked.
 >
 > **Rev 3.1 note:** §5.13 now matches the review rules Ben approved on 21 December 2026, and a new §5.17 holds the technical rules that used to live in the builder queue files.
 >
