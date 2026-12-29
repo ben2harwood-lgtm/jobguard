@@ -140,6 +140,27 @@ it("a capture that may still go through stays queued and is never offered for re
   await expect(store.discard(name)).rejects.toThrow("Only a refused capture");
 });
 
+it("keeps a queued extra after DATABASE_UNAVAILABLE and retries the same proposal", async () => {
+  memoryIndexedDb();
+  vi.stubGlobal("navigator", { onLine: true });
+  vi.stubGlobal("window", { dispatchEvent: () => true });
+  const send = vi.fn<typeof fetch>(async () => Response.json({ code: "DATABASE_UNAVAILABLE" }, { status: 503 }));
+  vi.stubGlobal("fetch", send);
+  const store = phoneStore("bound", "firm", () => {});
+  await store.queue(jobId, extra);
+  await settle();
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(await store.refused()).toEqual([]);
+  store.send();
+  await settle();
+  expect(send).toHaveBeenCalledTimes(2);
+  for (const [url, init] of send.mock.calls) {
+    expect(url).toBe("/api/jobs/" + jobId + "/variations");
+    expect(JSON.parse(String(init?.body))).toEqual(extra);
+  }
+  expect(await store.refused()).toEqual([]);
+});
+
 // Coordinator (27 Dec, batch #1800): a fixed 30 s per send meant a photo that needs longer to upload never arrived, and
 // the phone sent it again from the start every 30 s while saying it was waiting for signal.
 it("a slow photo gets time in proportion to its size, and a send that never answers gives up", async () => {
