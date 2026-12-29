@@ -322,6 +322,8 @@ export { assertV2CloseOutOnV2Database, v2CloseOutPool } from "./v2-close-out-aut
 export * from "./v2-diary-share-repository.js";
 // V2-DF-11: accounts CSV export for Xero or QuickBooks.
 export * from "./v2-accounts-export.js";
+// Q147 V2-DF-16: the firm's own defaults, pre-fill only.
+export * from "./v2-firm-default-repository.js";
 export { AiSpendLedger } from "./ai-spend-repository.js";
 // V2-F1: builder-recorded trade progress (observations only).
 export * from "./v2-task-progress-repository.js";
