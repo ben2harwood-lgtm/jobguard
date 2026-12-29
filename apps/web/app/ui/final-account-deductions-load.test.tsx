@@ -40,7 +40,7 @@ const hooks = vi.hoisted(() => {
 vi.mock("react", async importOriginal => ({ ...await importOriginal<typeof React>(), ...hooks }));
 
 const jobId = "19000000-0000-4000-8000-000000000001";
-const deposit = { id: "a", number: "FA-1001", netPence: "89400", taxPence: "17880", totalPence: "107280" };
+const deposit = { id: "a", number: "FA-1001", netPence: "89400", taxPence: "17880", totalPence: "107280", vatNumber: "GB123456789" };
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 function render() {
   hooks.render();
@@ -67,6 +67,9 @@ describe("Codex Z10 P2: the deductions card's read", () => {
     expect(parseStageRead(null)).toBeNull();
     expect(parseStageRead({ stageInvoices: [{ ...deposit, netPence: "89.40" }] })).toBeNull();
     expect(parseStageRead({ stageInvoices: [{ ...deposit, taxPence: undefined }] })).toBeNull();
+    // Codex Z12 P1: each invoice must say which VAT registration it was issued under.
+    expect(parseStageRead({ stageInvoices: [{ ...deposit, vatNumber: undefined }] })).toBeNull();
+    expect(parseStageRead({ stageInvoices: [{ ...deposit, vatNumber: null }] })).not.toBeNull();
     expect(parseStageRead({ stageInvoices: [], finalInvoice: { number: "FA-1002", less: [] } })).toBeNull();
     expect(parseStageRead({ stageInvoices: [], finalInvoice: { number: "FA-1002", less: "x", netDuePence: "1", taxDuePence: "0", totalDuePence: "1" } })).toBeNull();
   });

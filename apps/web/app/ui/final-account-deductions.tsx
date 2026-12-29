@@ -11,12 +11,16 @@ import { jobPageFetch } from "./job-page-fetch";
  * shows that invoice's own deductions. Outside V2, or with no deposit or stage invoice issued, it shows nothing.
  */
 type Stage = { id: string; number: string; netPence: string; taxPence: string; totalPence: string; issuedOn?: string;
-  creditedNetPence?: string; creditedTaxPence?: string };
+  creditedNetPence?: string; creditedTaxPence?: string;
+  /** The VAT number the invoice was issued under (null: the builder wasn't VAT-registered), as recorded at issue. */
+  vatNumber: string | null };
 type Final = { number: string; less: { stageInvoiceId: string; number: string; netPence: string; taxPence: string }[];
   netDuePence?: string; taxDuePence?: string; totalDuePence?: string } | null;
 export type StageRead = { stageInvoices: Stage[]; finalInvoice?: Final };
 export type Deduction = { number: string; netPence: number; taxPence: number };
-export type DeductionSummary = { less: Deduction[]; leftNetPence: number; leftTaxPence: number; leftTotalPence: number; finalNumber: string | null };
+export type DeductionSummary = { less: Deduction[]; leftNetPence: number; leftTaxPence: number; leftTotalPence: number; finalNumber: string | null;
+  /** The job is invoiced with VAT: decided from the VAT number its invoices were issued under, never from their rates. */
+  vatRegistered: boolean };
 
 /**
  * What the final invoice takes off and what it comes to.
@@ -24,6 +28,9 @@ export type DeductionSummary = { less: Deduction[]; leftNetPence: number; leftTa
  *   account with extras added after it never changes them; those extras go on their own invoice.
  * - Before: the account's totals less each deposit and stage invoice. A job whose invoices carry no VAT (a builder who
  *   isn't VAT-registered, 2324's one mode per job) is invoiced net only, so nothing is added for VAT (review P2).
+ *   Codex Z12 P1: whether the job is invoiced net only comes from the VAT registration its invoices were issued under
+ *   (2324 keeps one mode per job), never from their VAT figures: a VAT-registered job's zero-rated deposit carries no
+ *   VAT, but the rest of the job still does.
  * - CREDIT-NOTE B (2373): each deposit or stage invoice is taken off as it stands after its credit notes, as the final
  *   invoice takes it off; one credited in full is not taken off at all.
  */
@@ -34,14 +41,14 @@ export function deductionSummary(totals: { netPence: number; taxPence: number },
     : read.stageInvoices.map(row => ({ number: row.number, netPence: Number(row.netPence) - Number(row.creditedNetPence ?? "0"),
       taxPence: Number(row.taxPence) - Number(row.creditedTaxPence ?? "0") })).filter(row => row.netPence > 0);
   if (!less.length) return null;
+  const vatRegistered = read.stageInvoices.some(row => row.vatNumber !== null);
   if (final && final.netDuePence !== undefined && final.taxDuePence !== undefined && final.totalDuePence !== undefined) {
     return { less, leftNetPence: Number(final.netDuePence), leftTaxPence: Number(final.taxDuePence), leftTotalPence: Number(final.totalDuePence),
-      finalNumber: final.number };
+      finalNumber: final.number, vatRegistered };
   }
-  const netOnly = less.every(row => row.taxPence === 0);
   const leftNetPence = totals.netPence - less.reduce((sum, row) => sum + row.netPence, 0);
-  const leftTaxPence = netOnly ? 0 : totals.taxPence - less.reduce((sum, row) => sum + row.taxPence, 0);
-  return { less, leftNetPence, leftTaxPence, leftTotalPence: leftNetPence + leftTaxPence, finalNumber: final?.number ?? null };
+  const leftTaxPence = vatRegistered ? totals.taxPence - less.reduce((sum, row) => sum + row.taxPence, 0) : 0;
+  return { less, leftNetPence, leftTaxPence, leftTotalPence: leftNetPence + leftTaxPence, finalNumber: final?.number ?? null, vatRegistered };
 }
 
 const pounds = (pence: number) => `${pence < 0 ? "−" : ""}£${(Math.abs(pence) / 100).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -51,11 +58,15 @@ const pence = (value: unknown) => typeof value === "string" && digits.test(value
 const row = (value: unknown) => typeof value === "object" && value !== null && typeof (value as Deduction).number === "string"
   && pence((value as Stage).netPence) && pence((value as Stage).taxPence);
 const optional = (value: unknown) => value === undefined || pence(value);
-/** A stage row: its credited figures, when given, are whole pence and never more than the invoice (CREDIT-NOTE B). */
+/**
+ * A stage row: its credited figures, when given, are whole pence and never more than the invoice (CREDIT-NOTE B), and
+ * it says which VAT registration it was issued under, a VAT number or null for none (Codex Z12 P1).
+ */
 const stageRow = (value: unknown) => row(value) && optional((value as Stage).creditedNetPence) && optional((value as Stage).creditedTaxPence)
   && Number((value as Stage).creditedNetPence ?? "0") >= 0 && Number((value as Stage).creditedTaxPence ?? "0") >= 0
   && Number((value as Stage).creditedNetPence ?? "0") <= Number((value as Stage).netPence)
-  && Number((value as Stage).creditedTaxPence ?? "0") <= Number((value as Stage).taxPence);
+  && Number((value as Stage).creditedTaxPence ?? "0") <= Number((value as Stage).taxPence)
+  && (typeof (value as Stage).vatNumber === "string" || (value as Stage).vatNumber === null);
 
 /**
  * Codex Z10 P2: the stage-invoices answer, checked before it is used. Anything unexpected is refused (null) rather than
@@ -101,8 +112,8 @@ export function FinalAccountDeductions({ jobId, netPence, taxPence }: { jobId: s
     <p>What&apos;s already been invoiced on this job couldn&apos;t load, so this total doesn&apos;t take off any deposit or stage invoice yet.</p>
     <button className="btn" style={{ minHeight: 44, minWidth: 44 }} type="button" onClick={() => void load()}>Try again</button></div>;
   const summary = loaded.kind === "read" ? deductionSummary({ netPence, taxPence }, loaded.read) : null;
-  // VAT words only when an invoice on the job carries VAT, or nothing is invoiced net only (review P2).
-  return summary ? <DeductionsView summary={summary} vat={summary.less.some(row => row.taxPence !== 0) || (summary.leftTaxPence !== 0 && taxPence !== 0)}/> : null;
+  // VAT words for a job invoiced with VAT (review P2; Codex Z12 P1: by its recorded registration, not its rates).
+  return summary ? <DeductionsView summary={summary} vat={summary.vatRegistered}/> : null;
 }
 
 /** The card itself: each invoice taken off, and what is left (or due on the final invoice once it is issued). */
