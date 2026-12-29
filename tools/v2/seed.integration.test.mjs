@@ -15982,8 +15982,13 @@ test("G3 link refusals: a made-up token, an expired link and an altered link wit
 test("G3 acknowledging twice is one row, and both tables refuse UPDATE and DELETE", async () => {
   const f = await g3.ready();
   const { result } = await g3.direct(f, g3.release(1));
-  const first = await g3.acknowledge(result.token), again = await g3.acknowledge(result.token);
+  const first = await g3.acknowledge(result.token);
+  assert.equal(first.replayed, false);
+  // Only the linked practice cookie remains on the second tap, without its matching sign-in.
+  const again = await g3.acknowledge(result.token, 200, `jg_session=${f.owner.sessionId}`);
   assert.deepEqual([again.replayed, again.acknowledgedAt], [true, first.acknowledgedAt]);
+  const withoutCookie = await g3.acknowledge(result.token);
+  assert.deepEqual([withoutCookie.replayed, withoutCookie.acknowledgedAt], [true, first.acknowledgedAt]);
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_handover_acknowledgement WHERE job_id=$1", [f.job])).rows[0].n, 1);
   assert.equal((await admin.query(`SELECT count(*)::int AS n FROM app.audit_event WHERE subject_ref=$1 AND event_type='v2.handover.acknowledged'`, [f.job])).rows[0].n, 1);
   for (const sql of ["UPDATE app.v2_handover_release SET firm_name=firm_name WHERE job_id=$1", "DELETE FROM app.v2_handover_release WHERE job_id=$1",
