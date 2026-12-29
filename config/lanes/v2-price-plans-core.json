@@ -1,0 +1,21 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-price-plans-core": {
+      "branches": [
+        "claude/project-thread-h5mrw2"
+      ],
+      "allow": [
+        "AGENTS.md",
+        "BUILD_PLAN.md",
+        "docs/contracts/commercial-plans-v5.md",
+        "docs/decisions/d05-authority-standing-consent.md",
+        "docs/decisions/d09-plan-tiers-metering.md",
+        "packages/core/src/commercial-plans-v5.test.ts",
+        "packages/core/src/commercial-plans-v5.ts",
+        "packages/core/src/index.ts"
+      ],
+      "note": "PRICE-RULES (RED: money). D09 v5, the flat Commercial prices Ben chose on 29 December 2026, and their pure rules in core. No migration, screen, charge or provider call. The v4 job meter stays as synthetic history until PRICE-PLANS (2392) replaces it."
+    }
+  }
+}

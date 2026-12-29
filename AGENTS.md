@@ -1,9 +1,11 @@
 # AGENTS.md — JobGuard build conventions
 
-**Revision:** 3.1 · 21 December 2026 (consolidated with `BUILD_PLAN.md` rev 3.0)  
+**Revision:** 3.2 · 29 December 2026 (consolidated with `BUILD_PLAN.md` rev 3.0)  
 **Companion:** `BUILD_PLAN.md`, revision 3.0  
 **Status:** implementation instructions, not a statement that the repository or any feature has been verified.
 
+> **Rev 3.2 note:** Commercial is priced by company size at a flat price (D09 v5, proposed), so jobs are no longer counted. §5.10, §5.14 and §5.15 lose their job-count wording. §5.14's hiding rule is unchanged here and is replaced only in the change that shows found extras straight away (D13 v4).
+>
 > **Rev 3.1 note:** §5.13 now matches the review rules Ben approved on 21 December 2026, and a new §5.17 holds the technical rules that used to live in the builder queue files.
 >
 > **Rev 3.0 note:** `BUILD_PLAN.md` is now one consolidated plan (rev 3.0): contractor track §9, small-builder track §10, the build loop §2 (Codex builds locally, Claude checks, Ben merges), one dependency graph §12. The line between the deals is 7 jobs at once, per company; the Firm and Contractor subscription plans are withdrawn. §5.10 and §5.15 are scoped per track. Rev 2.5 is preserved at `docs/archive/AGENTS.rev2.5.md`.
@@ -180,7 +182,7 @@ Golden sets measure omission, unsupported additions, citation validity, ambiguit
 
 ### 5.10 Free quoting never bills; simulations never become production facts
 
-Creating, editing, reviewing, generating, or sending a quote cannot create platform fee obligations, payment requests, or platform ledger postings. Quote acceptance alone also does not create a charge; **switch-live** is an explicit, separately authorized boundary that freezes the baseline. On the small-builder track the platform charge is a tenant-level subscription (D09), never a per-job base fee, and subscription payments never offset success fees; the contractor track has no platform charge by default (D16). The D09 extra-job charge is a capacity charge on the tenant, measured only by how many jobs are live at once; it is never attached to a job's value, a quote, an acceptance or a finding.
+Creating, editing, reviewing, generating, or sending a quote cannot create platform fee obligations, payment requests, or platform ledger postings. Quote acceptance alone also does not create a charge; **switch-live** is an explicit, separately authorized boundary that freezes the baseline. On the small-builder track the platform charge is a tenant-level subscription (D09), never a per-job base fee, and subscription payments never offset success fees; the contractor track has no platform charge by default (D16). The D09 v5 subscription is a flat price chosen by how many people work in the company. No count of jobs, job value, quote, acceptance or finding can change it. Reaching the free-quote limit stops the next free quote and never creates a charge.
 
 The M1 real-user pilot is `pilot_no_charge`. It may send real builder documents only after its release gate, but it does not accrue or collect JobGuard fees. Hypothetical fee statements are clearly labelled. Synthetic paid examples run in an isolated demo/sandbox environment using the same command contracts, not production settlement overrides.
 
@@ -213,7 +215,7 @@ A builder never reviews, accepts or merges its own work. **RED** means money, fe
 - **Any disclosure before lock is permanent ineligibility.** Early surfacing under a D13 must-surface rule (safety, significant work needing prior written agreement, a worsening dispute, a legal duty), a support conversation, an export or a data-subject access response all set `disclosed_before_lock`, and that signal can never earn a fee. When a must-surface rule fires, surface it; never suppress it to protect a fee.
 - **One immutable lock per job.** The lock binds the exact final-account revision, baseline, capture-register snapshot, declaration text, actor and server time. Only evidence received before lock can qualify (v1). Final customer invoice issue requires the lock, so the final check always precedes the invoice.
 - **Signals are proposals, never liability.** No detector, model or confidence score creates a variation, invoice line, debt or fee. A catch becomes billable only by explicit builder confirmation through the normal variation path, and a fee arises only from settled, allocated, unreversed cash (`BUILD_PLAN.md` §§10.2.8 and 10.3.1–10.3.3).
-- **The meter is severed from the shadow bill.** The jobs-on-the-go count is computed only from the builder's own commands and server timestamps. No hidden signal, finding or document count may change a count, a plan, a bill or anything a builder sees before lock.
+- **The subscription is severed from the shadow bill.** No signal, finding, job count or document count may change a plan, a subscription price or the free-quote limit.
 - **Never degrade the builder's own billing to create fees.** JobGuard keeps tracking and billing every builder capture fully; the shadow bill only withholds JobGuard's own findings until the final check.
 
 ### 5.15 Money JobGuard never takes (rev 2.4; rate rule scoped in rev 3.0)
