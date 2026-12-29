@@ -74,6 +74,13 @@ describe("CW-11c no-VAT quote document", () => {
     expect(() => snapshotQuote(wrong)).toThrow(/NO_VAT_QUOTE_HAS_TAX/u);
   });
 
+  it("a document that says no VAT must total its net (Codex BA17)", () => {
+    const { discountPencePence: _drop, ...wrong } = document({ noVat: true, taxPence: 0, totalPence: 97266 });
+    expect(() => snapshotQuote(wrong)).toThrow(/NO_VAT_QUOTE_TOTAL_NOT_NET/u);
+    const { discountPencePence: _also, ...right } = document({ noVat: true, taxPence: 0, totalPence: 81055 });
+    expect(() => snapshotQuote(right)).not.toThrow();
+  });
+
   it("a registered firm's document is byte for byte as before (pinned)", () => {
     const rows = quotePdfText(snapshotQuote(plain()));
     expect(rows).toContain("VAT GBP 162.11");
