@@ -36,7 +36,7 @@ export const dispositionLabels: Readonly<Record<string, string>> = {
 };
 
 /** PILOT-PROOF: a finished check that couldn't read a proof file the builder added never says it found nothing. */
-export const FINAL_CHECK_NOT_READ_TEXT = "Complete Works' final check didn't find anything missing in what it could read, but it couldn't read the proof photo you added. Check your notes, messages and that photo before you send the bill.";
+export const FINAL_CHECK_NOT_READ_TEXT = "Complete Works' final check didn't find anything missing in what it could read, but it couldn't read the proof photo added to this job. Check your notes, messages and that photo before you send the bill.";
 
 /** Outside review A7.4: a finished check that couldn't confirm it read every file never says it found nothing. */
 export const FINAL_CHECK_NOT_SURE_TEXT = "Complete Works' final check didn't find anything missing in what it could read, but it couldn't confirm it read every file. Check your notes, messages and photos before you send the bill.";

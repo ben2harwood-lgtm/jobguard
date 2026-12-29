@@ -562,3 +562,48 @@ it("a saved attach makes the job's other proof panels read again, and a panel ig
     expect(reads()).toBe(before + 1);
   } finally { panel.done(); }
 });
+
+// Codex outside review BA11 P2: a photo still being shrunk when the builder moves to another job is never sent, to
+// either job, and the panel stays busy until the upload starts.
+const shrink = vi.hoisted(() => ({ release: undefined as undefined | ((blob: Blob) => void) }));
+vi.mock("./pilot-proof-file", async original => ({ ...await original<typeof import("./pilot-proof-file")>(),
+  shrinkProofPhoto: () => new Promise<Blob>(resolve => { shrink.release = resolve; }) }));
+it("a photo still being prepared when the builder moves to another job is never uploaded", async () => {
+  const jobA = "11111111-1111-4111-8111-1111111111aa", jobB = "11111111-1111-4111-8111-1111111111bb";
+  const view = (jobId: string) => ({ jobId, scopeItemId: "s", mandatoryDecisionCount: 1, realExternalActions: 0, canChange: true, pilotProof: true,
+    requiredEvidenceType: "electrical_certificate", upload: null, completion: null,
+    statement: { id: "s", includesElectricalWork: true, membershipId: "m", recordedAt: "2026-12-26T10:00:00.000Z" } });
+  let job = jobA;
+  const fetch = vi.fn(async (path: string, init?: { method?: string }) => init?.method === "POST" ? ok({}) : ok(view(path.includes(jobA) ? jobA : jobB)));
+  vi.stubGlobal("fetch", fetch); vi.stubGlobal("React", React);
+  proofHooks.active = true;
+  const tick = async () => { for (let i = 0; i < 5; i++) await new Promise<void>(resolve => setImmediate(resolve)); };
+  const render = () => { proofHooks.render(); const tree = ProofStage({ jobId: job }); proofHooks.effects(); return tree; };
+  const input = (node: React.ReactNode): React.ReactElement<Record<string, unknown>> | undefined => {
+    if (Array.isArray(node)) return node.map(input).find(Boolean);
+    if (!React.isValidElement<Record<string, unknown>>(node)) return undefined;
+    if (node.type === "input" && node.props["data-testid"] === "proof-file") return node;
+    return input(node.props.children as React.ReactNode);
+  };
+  try {
+    render(); await tick();
+    const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], "certificate.jpg", { type: "image/jpeg" });
+    (input(render())!.props.onChange as (event: unknown) => void)({ currentTarget: { files: [file], value: "x" } }); await tick();
+    expect(renderToStaticMarkup(render())).toMatch(/data-testid="proof-add"[^>]*disabled/u);
+    job = jobB; render(); await tick(); render(); await tick();
+    shrink.release!(new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: "image/jpeg" })); await tick();
+    expect(fetch.mock.calls.filter(([, init]) => init?.method === "POST")).toEqual([]);
+  } finally { proofHooks.active = false; proofHooks.reset(); }
+});
+
+// Codex outside review BA11 P2: a stale panel told to answer the electrical question first shows that, not a file refusal.
+it("shows the server's ask to answer the electrical question first", async () => {
+  const message = "Answer the electrical work question first, then add the photo it asks for.";
+  const panel = proofPanel(async () => ({ ok: false, status: 409, json: async () => ({ code: "V2_PROOF_STATEMENT_REQUIRED", message }) }));
+  Object.assign(panel.view, { canChange: true });
+  try {
+    await panel.open();
+    await panel.press("Yes");
+    expect(panel.html()).toContain(message);
+  } finally { panel.done(); }
+});
