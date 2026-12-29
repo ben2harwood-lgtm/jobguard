@@ -7,7 +7,8 @@ export const AUDIT_ARGS = Object.freeze(["audit", "--json", "--audit-level=low",
 const severities = ["info", "low", "moderate", "high", "critical"];
 // Every tar advisory below is fixed only by tar 8 (or 7.5.24 / 8.0.2). tar 8 is now past the 14-day minimumReleaseAge, but it
 // breaks Expo CLI 54's prebuild (its extract needs input or file), so the one tar copy under Expo's @expo/cli (mobile dev
-// tooling) stays on 7.5.22 under a renewed, time-boxed exception.
+// tooling) stays on tar 7 under a renewed, time-boxed exception. Re-checked 29 Dec: tar 8.2.3 still refuses Expo CLI 54's
+// streaming extract, and the newest Expo 54 CLI (54.0.28) still needs tar ^7.5.2.
 const TAR_ADVISORIES = [
   ["GHSA-25mm-r35j-6hgm", "high", ">=8.0.0"],
   ["GHSA-mhqm-9wj8-w7r4", "high", ">=8.0.0"],
@@ -39,8 +40,8 @@ const tarException = ([advisory, severity, patched]) => Object.freeze({
   severity,
   patched,
   pathPrefix: "apps__mobile>expo>@expo/cli>",
-  reason: "the only fix, tar 8, breaks Expo CLI 54 prebuild (tar 8 extract needs input or file; mobile build failed on #1447, 15 Dec); Expo CLI mobile dev tooling only (the one reviewed copy under @expo/cli); re-check when Expo ships a CLI on tar 8; Ben full-autonomy 30 Nov 2026",
-  expires: "2026-12-31",
+  reason: "the only fix, tar 8, breaks Expo CLI 54 prebuild (tar 8 extract needs input or file; mobile build failed on #1447, 15 Dec; re-checked 29 Dec on tar 8.2.3, and the newest Expo 54 CLI, 54.0.28, still needs tar ^7.5.2); Expo CLI mobile dev tooling only (the one reviewed copy under @expo/cli); renewed past the 3 Jan pilot start, re-check or move Expo to tar 8 by 14 Jan; coordinator 29 Dec 2026",
+  expires: "2027-01-14",
 });
 
 // Every node-forge advisory below was published on 28 Dec 2026. Their fixes, 1.4.6 and 1.5.0, were both published on
