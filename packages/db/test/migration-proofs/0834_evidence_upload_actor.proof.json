@@ -1,0 +1,108 @@
+{
+  "migration": "0834_evidence_upload_actor.sql",
+  "lp0": [
+    {
+      "section": "policies",
+      "before": null,
+      "after": "app.evidence_upload|upload_starter_insert|RESTRICTIVE|INSERT|jobguard_runtime|a6e99b7452448270"
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": "app.evidence_upload|upload_starter_update|RESTRICTIVE|UPDATE|jobguard_runtime|e5dcd61eca2cf179"
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": "app.synthetic_evidence_chunk|upload_starter|RESTRICTIVE|ALL|jobguard_runtime|ad75e4616dfa22ff"
+    },
+    {
+      "section": "routines",
+      "before": {
+        "identity": "function:app.verify_evidence_upload(uuid,uuid,text,text,bytea)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": true,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "58fac5d978099c6ac719e901a8675d5cb67f3878e6640fc51629e6687b4a3916",
+        "staticWrites": [
+          "app.evidence_upload"
+        ],
+        "staticCalls": [
+          "app.current_actor",
+          "app.current_tenant"
+        ]
+      },
+      "after": {
+        "identity": "function:app.verify_evidence_upload(uuid,uuid,text,text,bytea)",
+        "owner": "jobguard_migration",
+        "securityDefiner": true,
+        "searchPath": "search_path=pg_catalog, pg_temp",
+        "returnsTrigger": false,
+        "extension": null,
+        "reachable": true,
+        "runtimeExecute": true,
+        "publicExecute": false,
+        "otherExecute": [],
+        "definitionSha256": "b576de7d678b51851ab714259e3ad9d012a2b5a5d44e84fc284b55d1e5a33e1e",
+        "staticWrites": [
+          "app.evidence_upload"
+        ],
+        "staticCalls": [
+          "app.current_actor",
+          "app.current_tenant"
+        ]
+      }
+    }
+  ],
+  "upgrade": [
+    {
+      "section": "policies",
+      "before": null,
+      "after": {
+        "schemaname": "app",
+        "tablename": "evidence_upload",
+        "policyname": "upload_starter_insert",
+        "permissive": "RESTRICTIVE",
+        "roles": "{jobguard_runtime}",
+        "cmd": "INSERT",
+        "qual": null,
+        "with_check": "((starter_membership_id IS NULL) OR (starter_membership_id = app.current_actor()))"
+      }
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": {
+        "schemaname": "app",
+        "tablename": "evidence_upload",
+        "policyname": "upload_starter_update",
+        "permissive": "RESTRICTIVE",
+        "roles": "{jobguard_runtime}",
+        "cmd": "UPDATE",
+        "qual": "((starter_membership_id IS NULL) OR (starter_membership_id = app.current_actor()))",
+        "with_check": null
+      }
+    },
+    {
+      "section": "policies",
+      "before": null,
+      "after": {
+        "schemaname": "app",
+        "tablename": "synthetic_evidence_chunk",
+        "policyname": "upload_starter",
+        "permissive": "RESTRICTIVE",
+        "roles": "{jobguard_runtime}",
+        "cmd": "ALL",
+        "qual": "(EXISTS ( SELECT 1\n   FROM app.evidence_upload u\n  WHERE ((u.tenant_id = synthetic_evidence_chunk.tenant_id) AND (u.id = synthetic_evidence_chunk.upload_id) AND (u.starter_membership_id = app.current_actor()))))",
+        "with_check": null
+      }
+    }
+  ],
+  "tenancy": []
+}

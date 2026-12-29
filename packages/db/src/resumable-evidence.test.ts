@@ -17,7 +17,7 @@ const context = verifiedTenantContextFromMembership({ tenantId: tenant, ...actor
 const input = { version: "resumable-evidence.v1", uploadId: randomUUID(), jobId: randomUUID(), actorMembershipId: member };
 function fixture() {
   let allowed = true;
-  const row = { id: input.uploadId, object_key: "synthetic-original", expected_content_type: "image/png",
+  const row = { id: input.uploadId, starter_membership_id: member as string | null, object_key: "synthetic-original", expected_content_type: "image/png",
     expected_sha256: "0".repeat(64), job_id: input.jobId, scope_item_id: randomUUID(),
     object_version_id: null as string|null, device_captured_at: new Date(0), server_received_at: new Date(), maximum_bytes: "4", state: "pending", expires_at: new Date("2099-01-01") };
   const parts: { byte_offset: number; bytes: Buffer }[] = [];
@@ -102,6 +102,14 @@ describe("dark resumable transfer orchestration (SQL isolation is tested in CI)"
     const wrongUser = { identityUserId: randomUUID(), membershipId: member };
     await expect(f.service.status(context, wrongUser, input)).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
+  it.each([randomUUID(), null])("refuses a different or unknown starter (%s) before reading bytes", async starter => {
+    const f = fixture();
+    f.row.starter_membership_id = starter;
+    await expect(f.service.status(context, actor, input)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(f.service.append(context, actor, { ...input, offset: 0, bytes: Buffer.from("data") })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(f.service.finalize(context, actor, { ...input, commandId: randomUUID(), evidenceType: "photo" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(f.query.mock.calls.some(([sql]) => sql.includes("synthetic_evidence_chunk"))).toBe(false);
+  });
   it("snapshots the caller membership before an asynchronous lookup", async () => {
     const f = fixture(), caller = { ...actor };
     const result = f.service.status(context, caller, input);
@@ -142,6 +150,12 @@ describe("dark resumable transfer orchestration (SQL isolation is tested in CI)"
     expect(await f.service.append(context, actor, request)).toEqual({nextOffset:2});
     expect(await f.service.append(context, actor, {...request,offset:2})).toEqual({nextOffset:4});
     expect(f.parts).toHaveLength(2);
+    const batches = f.query.mock.calls.filter(([sql]) => sql.includes("app.append_audit("))
+      .map(([, values]) => JSON.parse(String(values?.[0])));
+    expect(batches).toEqual(["0", "2"].map(offset => [expect.objectContaining({
+      actorRef: `membership:${member}`, eventType: "evidence.chunk_appended", subjectRef: input.uploadId,
+      payload: { references: { jobId: input.jobId, offset } },
+    })]));
   });
   it("rejects changed retries, overlaps, gaps and size overflow", async () => {
     const f=fixture();

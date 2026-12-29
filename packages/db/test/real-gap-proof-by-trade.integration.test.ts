@@ -274,7 +274,7 @@ it("No requires verified completion photo; absent statement preserves legacy has
    const upload=JSON.parse(bytes);
    const original=originals.find(row=>row.tenant_id===upload.tenant_id&&row.upload_id===upload.id);
    const length=upload.state==="verified"&&original?.byte_length>0 ? original.byte_length : null;
-   return bytes.slice(0,-1)+`,"verified_byte_length":${length}}`;
+   return bytes.slice(0,-1)+`,"verified_byte_length":${length},"starter_membership_id":null}`;
   })};
   // The migration and its ledger record are installed atomically by the real loader.
   await migrate(c.admin);await migrate(c.admin);

@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { appendAuditBatch } from "./audit.js";
 import type { Pool } from "pg";
 import { z } from "zod";
 import { sha256, type PrivateVersionedStorage } from "@jobguard/storage";
@@ -18,7 +20,7 @@ const finish = access.extend({ commandId: uuid, evidenceType: z.string().min(1).
 type Access = z.infer<typeof access>;
 const actorV1 = z.object({ membershipId: uuid, identityUserId: uuid }).strict();
 type Actor = z.infer<typeof actorV1>;
-type Upload = { id: string; object_key: string; expected_content_type: string; maximum_bytes: string;
+type Upload = { id: string; starter_membership_id: string | null; object_key: string; expected_content_type: string; maximum_bytes: string;
   state: string; expires_at: Date };
 const bindingNotFound = () => new ResumableEvidenceError("NOT_FOUND");
 
@@ -51,11 +53,17 @@ export class ResumableEvidenceService {
     const allowed = await db.$client.query(`SELECT 1 FROM app.job_commercial_track t
       JOIN app.membership m ON m.tenant_id=t.tenant_id
       WHERE t.tenant_id=$1 AND t.job_id=$2 AND t.environment='synthetic_demo'
-      AND m.id=$3 AND m.identity_user_id=$4 AND m.revoked_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>clock_timestamp())
+      AND m.id=$3 AND m.id=app.current_actor() AND m.identity_user_id=$4 AND m.revoked_at IS NULL AND (m.expires_at IS NULL OR m.expires_at>clock_timestamp())
       AND (t.job_track='small_builder' OR app.contractor_job_allowed(m.id,'extra.log',t.job_id))`,
     [context.tenantId, input.jobId, actor.membershipId, actor.identityUserId]);
     if (!allowed.rows[0]) throw new ResumableEvidenceError("NOT_FOUND");
     await requireLiveJob(db, input.jobId);
+  }
+
+  private async audit(db: TenantTransaction, input: Access, eventType: string, references: Record<string, string> = {}) {
+    await appendAuditBatch(db, [{ id: randomUUID(), version: "audit.v1", actorRef: `membership:${input.actorMembershipId}`,
+      eventType, subjectType: "evidence_upload", subjectRef: input.uploadId,
+      payload: { references: { jobId: input.jobId, ...references } } }]);
   }
 
   private checkEnabled() { if (!this.enabled) throw new ResumableEvidenceError("DISABLED"); }
@@ -71,17 +79,23 @@ export class ResumableEvidenceService {
     await mapRequestBindingRefusal(withTenant(this.pool, context, db => this.authorize(db, context, actor, target)), bindingNotFound);
     const evidence = new EvidenceService(this.pool, this.storage(context, actor, target), true);
     // The existing two-phase command owns identity, labelled client hash/time and expiry.
-    const result = await mapRequestBindingRefusal(evidence.beginUpload(context, input, db => this.authorize(db, context, actor, target)), bindingNotFound);
+    const result = await mapRequestBindingRefusal(evidence.beginUpload(context, input, async (db, _upload, fresh) => {
+      await this.authorize(db, context, actor, target);
+      if (fresh) await this.audit(db, target, "evidence.upload_started");
+    }).catch(error => {
+      if (error instanceof EvidenceError && error.code === "UPLOAD_NOT_FOUND") throw bindingNotFound();
+      throw error;
+    }), bindingNotFound);
     const { uploadUrl: _url, ...upload } = result;
     return { version: "resumable-evidence.v1" as const, upload };
   }
 
   private async readUpload(db: TenantTransaction, context: VerifiedTenantContext, actor: Actor, input: Access, lock = true) {
     await this.authorize(db, context, actor, input);
-    const row = (await db.$client.query<Upload>(`SELECT id,object_key,expected_content_type,maximum_bytes,state,expires_at
+    const row = (await db.$client.query<Upload>(`SELECT id,starter_membership_id,object_key,expected_content_type,maximum_bytes,state,expires_at
       FROM app.evidence_upload WHERE tenant_id=$1 AND id=$2 AND job_id=$3${lock ? " FOR UPDATE" : ""}`,
     [context.tenantId, input.uploadId, input.jobId])).rows[0];
-    if (!row) throw new ResumableEvidenceError("NOT_FOUND");
+    if (!row || row.starter_membership_id !== actor.membershipId) throw new ResumableEvidenceError("NOT_FOUND");
     return row;
   }
 
@@ -124,6 +138,7 @@ export class ResumableEvidenceService {
       if (nextOffset + bytes.length > Number(upload.maximum_bytes)) throw new ResumableEvidenceError("LIMIT");
       await db.$client.query(`INSERT INTO app.synthetic_evidence_chunk(tenant_id,upload_id,byte_offset,bytes)
         VALUES($1,$2,$3,$4)`, [context.tenantId, input.uploadId, input.offset, bytes]);
+      await this.audit(db, input, "evidence.chunk_appended", { offset: String(input.offset) });
       return { nextOffset: nextOffset + bytes.length };
     }), bindingNotFound);
   }
@@ -144,7 +159,10 @@ export class ResumableEvidenceService {
     // verifies the server-read bytes against the labelled client expectation as usual.
     return mapRequestBindingRefusal(new EvidenceService(this.pool, this.storage(context, actor, input, true), true).finalize(context, {
       commandId: input.commandId, uploadId: input.uploadId, objectVersionId: object.versionId, evidenceType: input.evidenceType,
-    }, db => this.authorize(db, context, actor, input)).catch(error => {
+    }, async db => {
+      await this.authorize(db, context, actor, input);
+      await this.audit(db, input, "evidence.upload_finalized", { commandId: input.commandId });
+    }).catch(error => {
       throw error instanceof StorageAccessRefusedError ? new ResumableEvidenceError("NOT_FOUND") : error;
     }), bindingNotFound);
   }

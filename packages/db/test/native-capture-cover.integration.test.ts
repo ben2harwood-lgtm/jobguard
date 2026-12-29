@@ -2,7 +2,8 @@
 // on every action, so a grant lost mid-upload stops the next step. Real PostgreSQL. Made-up data only.
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { ResumableEvidenceService, SiteExtraRepository, type AuthenticatedMembership } from "../src/index.js";
+import { ResumableEvidenceService, SiteExtraRepository, withTenant, type AuthenticatedMembership } from "../src/index.js";
+import * as audit from "../src/audit.js";
 import { testActorContext } from "./tenant-context-test-utils.js";
 import { cluster, siteFixture, input, command, type SiteFixture } from "./site-extra-fixtures.js";
 import type { Cluster } from "./extra-fixtures.js";
@@ -39,6 +40,55 @@ describe("E-b resumable evidence re-checks contractor job cover on every action"
     expect({ scope: row.scope_item_id, sha: String(row.sha256).trim(), bytes: Number(row.byte_length) }).toEqual({ scope: s.scopeItemId, sha, bytes: bytes.length });
   });
 
+  it("keeps an upload with its starter across restarts and audits each command only once", async () => {
+    const f = await siteFixture(c), s = await start(f, f.members.operative.member);
+    const supervisor = f.members.supervisor.member;
+    const ctx = await testActorContext(c.admin, f.ctx, supervisor);
+    const actor = { membershipId: supervisor.membershipId, identityUserId: supervisor.identityUserId };
+    const access = { ...s.access, actorMembershipId: actor.membershipId };
+    const events = async () => (await c.admin.query(
+      "SELECT event_type,actor_ref FROM app.audit_event WHERE tenant_id=$1 AND subject_ref=$2 ORDER BY sequence",
+      [f.p.tenantId, s.access.uploadId])).rows;
+    const begin = await s.service.begin(s.ctx, s.actor, s.begin);
+    const service = new ResumableEvidenceService(c.runtime, true);
+    expect(await service.begin(s.ctx, s.actor, s.begin)).toEqual(begin);
+    expect((await c.admin.query("SELECT starter_membership_id FROM app.evidence_upload WHERE tenant_id=$1 AND id=$2",
+      [f.p.tenantId, s.access.uploadId])).rows).toEqual([{ starter_membership_id: s.actor.membershipId }]);
+    await expect(service.begin(ctx, actor, { ...s.begin, actorMembershipId: actor.membershipId })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(service.status(ctx, actor, access)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(service.status(ctx, s.actor, s.access)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(service.append(ctx, actor, { ...access, offset: 0, bytes })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    const part = { ...s.access, offset: 0, bytes };
+    const append = audit.appendAuditBatch;
+    const failure = vi.spyOn(audit, "appendAuditBatch").mockImplementationOnce(async (db, batch) => {
+      await append(db, batch);
+      throw new Error("forced rollback");
+    });
+    try {
+      await expect(service.append(s.ctx, s.actor, part)).rejects.toThrow("forced rollback");
+    } finally { failure.mockRestore(); }
+    expect((await service.status(s.ctx, s.actor, s.access)).nextOffset).toBe(0);
+    expect(await events()).toHaveLength(1);
+    for (let i = 0; i < 2; i++) expect(await service.append(s.ctx, s.actor, part)).toEqual({ nextOffset: bytes.length });
+    await withTenant(c.runtime, ctx, async db => {
+      expect((await db.$client.query("SELECT byte_offset FROM app.synthetic_evidence_chunk WHERE tenant_id=$1 AND upload_id=$2",
+        [f.p.tenantId, s.access.uploadId])).rows).toEqual([]);
+    });
+    await expect(withTenant(c.runtime, ctx, db => db.$client.query(
+      "INSERT INTO app.synthetic_evidence_chunk(tenant_id,upload_id,byte_offset,bytes) VALUES($1,$2,$3,$4)",
+      [f.p.tenantId, s.access.uploadId, bytes.length, Buffer.from([1])]))).rejects.toMatchObject({ code: "42501" });
+    const finish = { ...s.access, commandId: randomUUID(), evidenceType: "site_voice" };
+    const other = { ...finish, actorMembershipId: actor.membershipId };
+    await expect(service.finalize(ctx, actor, other)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(service.storageForProof(ctx, actor, access).readExactVersion(begin.upload.objectKey, `synthetic-${sha}`))
+      .rejects.toMatchObject({ code: "NOT_FOUND" });
+    const result = await service.finalize(s.ctx, s.actor, finish);
+    expect(await service.finalize(s.ctx, s.actor, finish)).toEqual(result);
+    await expect(service.finalize(ctx, actor, other)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(await events()).toEqual(["evidence.upload_started", "evidence.chunk_appended", "evidence.upload_finalized"]
+      .map(event_type => ({ event_type, actor_ref: `membership:${s.actor.membershipId}` })));
+  });
+
   it("after the operative moves to another team, status, append and finalize are each NOT_FOUND and nothing is finalized", async () => {
     const f = await siteFixture(c), operative = f.members.operative.member, s = await start(f, operative);
     await s.service.begin(s.ctx, s.actor, s.begin);
@@ -70,7 +120,7 @@ describe("E-b resumable evidence re-checks contractor job cover on every action"
     }
   });
 
-  it("cover lost between preparing finalize and reading the bytes refuses without rejecting the upload; a covered colleague then finalizes it", async () => {
+  it("cover lost between preparing finalize and reading the bytes refuses without rejecting the upload; only the starter can retry after cover returns", async () => {
     const f = await siteFixture(c), operative = f.members.operative.member, s = await start(f, operative);
     await s.service.begin(s.ctx, s.actor, s.begin);
     await s.service.append(s.ctx, s.actor, { ...s.access, offset: 0, bytes: new Uint8Array(bytes) });
@@ -86,10 +136,15 @@ describe("E-b resumable evidence re-checks contractor job cover on every action"
     await expect(s.service.finalize(s.ctx, s.actor, { ...s.access, commandId: randomUUID(), evidenceType: "site_voice" })).rejects.toMatchObject({ code: "NOT_FOUND" });
     spy.mockRestore();
     expect((await c.admin.query("SELECT state FROM app.evidence_upload WHERE tenant_id=$1 AND id=$2", [f.p.tenantId, s.access.uploadId])).rows[0]!.state).not.toBe("rejected");
-    // A still-covered supervisor of the team finalizes the same valid bytes (P2-1 LATER: uploads are not bound to their starter).
     const supervisor = f.members.supervisor.member, sctx = await testActorContext(c.admin, f.ctx, supervisor);
-    const row = await s.service.finalize(sctx, { membershipId: supervisor.membershipId, identityUserId: supervisor.identityUserId },
-      { ...s.access, actorMembershipId: supervisor.membershipId, commandId: randomUUID(), evidenceType: "site_voice" });
+    await expect(s.service.finalize(sctx, { membershipId: supervisor.membershipId, identityUserId: supervisor.identityUserId },
+      { ...s.access, actorMembershipId: supervisor.membershipId, commandId: randomUUID(), evidenceType: "site_voice" }))
+      .rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(withTenant(c.runtime, sctx, db => db.$client.query(
+      "SELECT app.verify_evidence_upload($1,$2,$3,$4,$5)",
+      [f.p.tenantId, s.access.uploadId, `synthetic-${sha}`, "audio/wav", bytes]))).rejects.toMatchObject({ code: "42501" });
+    await command(c, f, { kind: "team.move", membershipId: operative.membershipId, fromTeamId: f.otherDemo.teamId, toTeamId: f.demo.teamId });
+    const row = await s.service.finalize(s.ctx, s.actor, { ...s.access, commandId: randomUUID(), evidenceType: "site_voice" });
     expect(String(row.sha256).trim()).toBe(sha);
   });
 });
