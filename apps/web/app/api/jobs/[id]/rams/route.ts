@@ -1,3 +1,4 @@
+import { v2FeatureMode } from "@jobguard/core";
 import { ZodError } from "zod";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
@@ -9,7 +10,7 @@ import { practiceFailure, syntheticPool } from "../../../../lib/synthetic-server
 import { enforcePracticePair } from "../../../../lib/linked-practice-entry";
 
 async function handle(request: Request, context: { params: Promise<{ id: string }> }, write: boolean) {
-  if (process.env.JOBGUARD_LOCAL_V2 !== "1" || process.env.JOBGUARD_ENV !== "synthetic_demo") {
+  if (process.env.JOBGUARD_LOCAL_V2 !== "1" || v2FeatureMode(process.env) === null) {
     return NextResponse.json({ code: "NOT_FOUND" }, { status: 404 });
   }
   const headers = { "Cache-Control": "no-store" };
