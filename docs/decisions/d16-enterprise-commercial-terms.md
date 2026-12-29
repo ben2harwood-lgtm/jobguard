@@ -10,7 +10,7 @@
 
 ## Exact proposed policy
 
-A yearly licence by company size, plus a **Recovery share** of 20% of paid extras above the firm's own starting level. All prices exclude VAT.
+A yearly licence by company size, plus a **Recovery share** of 20% of the paid extras that came through JobGuard, above the firm's own starting level. All prices exclude VAT.
 
 | Size | Licence, first three customers | Full licence | Setup, once | Fixed price instead, no share |
 |---|---|---|---|---|
@@ -20,8 +20,8 @@ A yearly licence by company size, plus a **Recovery share** of 20% of paid extra
 
 - **Term:** 12 months, rising yearly with inflation. Extra system links are £1,200 a year each. Data is handed back free and there is no charge to leave.
 - **Trial:** £2,000 for 60 days on one contract, taken off year one. No share is charged in the trial.
-- **Starting level:** the net value of extras the firm billed per 100 jobs over its last 12 months, from its own invoices, agreed and recorded on the contract version before any share is worked out. An incomplete history gives no starting level, so no share.
-- **Sum for the contract year:** compare the paid extras on the year's counted jobs with the starting level for the same number of jobs. The share is 20% of the difference, but never on more than the paid extras that came through JobGuard. It is cumulative, exact and rounded once.
+- **Starting level:** the net value of extras the firm billed per 100 jobs over its last 12 months, from its own invoices, agreed and recorded on the contract version before any share is worked out. The history must hold the invoiced net amount of every extra and cover 12 whole months; the import also accepts 6 to 11 months, but only for looking at, never for a share. An incomplete history gives no starting level, so no share.
+- **Sum for the contract year:** take the paid extras that came through JobGuard on the year's counted jobs, and subtract the starting level for the same number of jobs. The share is 20% of what is left, never below zero. Extras the office logs itself this year count on neither side, so they never raise or lower the share. It is cumulative, exact and rounded once.
 - **Cap:** the year's share never exceeds twice that year's licence.
 - **Statement:** one monthly recovered-extras statement per contractor. The customer confirms or disputes each line, disputed lines come off the bill, and refunds, credits and a higher job count reverse the share through linked entries.
 
@@ -31,7 +31,7 @@ Which firms are on this deal (founder decision 2026-09-30): the deal is per comp
 
 Founder direction 2026-09-30 (Command Center card `jobguard-open-policy-details`, "Accept as proposed"): a fee binds to the agreement version in force when the extra was raised, and the fee base never exceeds the approved value when the contractor bills more. This is direction, not formal approval evidence.
 
-Open for approval: limiting the share to extras that came through JobGuard (the builder's reading of the chosen package, the one that charges the customer least); which jobs count in the year; whether setup also applies to the fixed price (reference choice: yes); the formula for any volume bands or minimums (the fee engine refuses them until defined); whether a fee binds to the agreement version in force when the extra was raised (reference choice) or when it was paid; whether the fee base is capped at the approved value when the contractor bills more; whether any volume bands apply; minimum commitments; implementation and contractual evidence for the fixed fee-on-payment rule; pilot-period terms; the exact method behind the starting level.
+Open for approval: whether office-logged extras should count towards the growth above the starting level (reference choice: no, which charges the customer least); which jobs count in the year; whether setup also applies to the fixed price (reference choice: yes); the formula for any volume bands or minimums (the fee engine refuses them until defined); whether a fee binds to the agreement version in force when the extra was raised (reference choice) or when it was paid; whether the fee base is capped at the approved value when the contractor bills more; whether any volume bands apply; minimum commitments; implementation and contractual evidence for the fixed fee-on-payment rule; pilot-period terms; the exact method behind the starting level.
 
 ## Approval requirement
 

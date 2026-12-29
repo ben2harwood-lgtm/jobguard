@@ -11,6 +11,7 @@
         "config/release-inventory.v1.json",
         "docs/contracts/enterprise-recovery-share-v1.md",
         "docs/decisions/d16-enterprise-commercial-terms.md",
+        "docs/operations/enterprise-real-data-route-inventory.md",
         "packages/config/src/enterprise-real-data.test.ts",
         "packages/config/src/enterprise-real-data.ts",
         "packages/core/src/enterprise-recovery-share.test.ts",
