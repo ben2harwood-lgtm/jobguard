@@ -57,6 +57,11 @@ export const pilotExample = (sha256: string) => v2PilotProof() && GENERATED.has(
 const originalType = (sha256: string, declared?: string | null) =>
   GENERATED.get(sha256.trim()) ?? (declared === "electrical_certificate" ? "electrical_certificate" as const : "completion_photo" as const);
 
+/** Whether a file can meet the stage. In pilot a generated example never can (Codex outside review BA11 P1), so one
+ * already on a job never counts as the checked or in-progress proof that would stop the builder attaching their own. */
+const meets = (sha256: string, declared: string | null | undefined, requiredType: string | null | undefined) =>
+  !pilotExample(sha256) && originalType(sha256, declared) === requiredType;
+
 /** PILOT-PROOF: the pilot deployment (rehearsal and practice keep the generated example only). The database refuses
  * a pilot row outside pilot and a rehearsal row inside it (2363), so this only chooses what to offer. */
 export const v2PilotProof = () => process.env.JOBGUARD_ENV === "pilot_no_charge";
@@ -243,7 +248,7 @@ export class V2ProofApplication {
        WHERE u.tenant_id=$1 AND u.job_id=$2 AND u.scope_item_id=$3
        AND u.id<>$4 AND u.state IN ('pending','quarantined') ORDER BY u.id FOR UPDATE OF u`, [DEMO_TENANT_ID, jobId, scopeItemId, newUploadId])).rows;
     // #1386: a live upload of the wrong kind of file never blocks attaching the right one (it stays recorded as it is).
-    if (open.some(row => !row.expired && originalType(row.expected_sha256, row.declared_type) === requiredType)) throw new V2ProofError("V2_PROOF_UPLOAD_IN_PROGRESS");
+    if (open.some(row => !row.expired && meets(row.expected_sha256, row.declared_type, requiredType))) throw new V2ProofError("V2_PROOF_UPLOAD_IN_PROGRESS");
     // #1383 desktop Codex P2 (7707691418): a stale tab that still offers Attach after another tab replaced, checked and
     // completed the stage must not hide that checked proof behind a new pending upload (which would also block the
     // final-account lock). A checked, still-valid file of the required kind refuses a new attach, re-read here in the
@@ -253,7 +258,7 @@ export class V2ProofApplication {
        ${DECLARED} WHERE u.tenant_id=$1 AND u.job_id=$2 AND u.scope_item_id=$3 AND u.id<>$4 AND u.state='verified' AND e.kind='original'
        AND NOT EXISTS (SELECT 1 FROM app.evidence_invalidation i WHERE (i.tenant_id,i.evidence_id)=(e.tenant_id,e.id))`,
       [DEMO_TENANT_ID, jobId, scopeItemId, newUploadId])).rows;
-    if (checked.some(row => originalType(row.expected_sha256, row.declared_type) === requiredType)) throw new V2ProofError("V2_PROOF_ALREADY_CHECKED");
+    if (checked.some(row => meets(row.expected_sha256, row.declared_type, requiredType))) throw new V2ProofError("V2_PROOF_ALREADY_CHECKED");
     const expired = open.filter(row => row.expired);
     if (!expired.length) return [];
     await db.$client.query(`UPDATE app.evidence_upload SET state='rejected',rejection_code='expired_replaced'
@@ -283,7 +288,10 @@ export class V2ProofApplication {
        WHERE u.tenant_id=$1 AND u.job_id=$2 AND u.scope_item_id=$3 ORDER BY u.created_at DESC`, [DEMO_TENANT_ID, jobId, scope.id])).rows;
     // H1 PR-05: the newest file of the kind the stage needs, else the newest of any kind, so a newer wrong file never
     // hides the one that can complete the stage.
-    const upload = uploads.find(row => originalType(row.expected_sha256, row.declared_type) === requiredType) ?? uploads[0];
+    // Codex outside review BA11 P1: in pilot a generated example already on the job is left out, so the builder is asked
+    // for their own file as if none had been added (it stays recorded, and can never complete the stage).
+    const own = uploads.filter(row => !pilotExample(row.expected_sha256));
+    const upload = own.find(row => meets(row.expected_sha256, row.declared_type, requiredType)) ?? own[0];
     // Outside review A7.1: the file the stage was completed with, so a stage needing review asks for a different one.
     const completion = (await db.$client.query<{ id: string; review: boolean; evidence_id: string | null }>(
       `SELECT s.id,(SELECT l.evidence_id FROM app.evidence_link l WHERE (l.tenant_id,l.id)=(s.tenant_id,s.evidence_link_id)) evidence_id,EXISTS(SELECT 1 FROM app.stage_review_event r WHERE (r.tenant_id,r.stage_completion_id)=(s.tenant_id,s.id)) review
@@ -301,7 +309,7 @@ export class V2ProofApplication {
       // #1386 review: whether the attached original is what the stage needs, so a builder who attached the wrong one can
       // attach the right one (the first stays recorded). H1 PR-04/BL-05: replaceable when it can never be checked again.
       upload: upload ? { id: upload.id, state: upload.state, objectVersionId: upload.object_version_id, evidenceId: upload.evidence_id,
-        matchesRequirement: originalType(upload.expected_sha256, upload.declared_type) === requiredType, replaceable: upload.replaceable,
+        matchesRequirement: meets(upload.expected_sha256, upload.declared_type, requiredType), replaceable: upload.replaceable,
         // PILOT-PROOF: the builder's own file. The app has not checked what it shows ("added by you").
         addedByBuilder: upload.declared_type !== null, declaredType: upload.declared_type } : null,
       pilotProof: v2PilotProof(),

@@ -22,6 +22,7 @@
         "apps/web/app/ui/final-check-reveal.tsx",
         "apps/web/app/ui/pilot-proof-not-read.tsx",
         "apps/api/src/proof/v2-proof.application.test.ts",
+        "apps/api/src/proof/v2-proof.pilot-recovery.test.ts",
         "apps/api/src/final-check.application.ts",
         "apps/api/src/final-check.application.test.ts",
         "apps/web/app/ui/final-check-reveal-view.ts",
