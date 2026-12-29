@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-variations-db-503": {
+      "branches": ["codex/sandbox/cdx-l12-variations-db-503"],
+      "receipt": "/tmp/night-cdx-l12-variations-db-503-build-20261229T194149Z-msg.txt",
+      "note": "T1 variations outage mapping stacked on #1870.",
+      "test": "Variations route, route status compatibility and phone store retry",
+      "allow": [
+        "apps/web/app/api/jobs/[id]/variations/route.ts",
+        "apps/web/app/api/jobs/[id]/variations/route.test.ts",
+        "apps/web/app/lib/route-error-code.test.ts",
+        "apps/web/app/ui/phone-store.test.ts"
+      ]
+    }
+  }
+}
