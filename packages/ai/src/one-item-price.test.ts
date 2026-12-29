@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { bareAmountAsk, bareAmountConfirmation, confirmsBareAmount, unconfirmedBareRows } from "@jobguard/core";
 import { extractCaptureFixture } from "./capture.js";
-import { oneItemPrice } from "./one-item-price.js";
+import { oneItemPrice, withOneItemPrice } from "./one-item-price.js";
 
 const SOURCE = "00000000-0000-4000-8000-000000000001";
 const read = (text: string) => extractCaptureFixture(SOURCE, text, "one-item");
@@ -124,6 +124,9 @@ describe("ONE-ITEM: one item and one clear price", () => {
     "Skip hire owed £280",
     "Skip hire discounted £280",
     "£280 for skip hire refunded",
+    // Codex BD1 P2: plurals ending -as ask whether the figure is each or for all.
+    "Sofas £500",
+    "Fascias £280",
   ]) {
     it(`“${text.replace(/\n/gu, "\\n")}” keeps asking as before`, async () => {
       expect(oneItemPrice(text)).toBeNull();
@@ -157,6 +160,13 @@ describe("ONE-ITEM: one item and one clear price", () => {
     "Skip hire credited £280",
     "Skip hire discounted £280",
     "£280 for skip hire refunded",
+    // Codex BD1: hyphens and runs of spaces inside a reduction phrase.
+    "Skip hire take-away £280",
+    "Skip hire take  away £280",
+    "Skip hire take‑away £280",
+    "Skip hire give-back £280",
+    "Skip hire money  back £280",
+    "Skip hire cash-back £280",
   ]) {
     it(`“${text}” never ends as a positive price anywhere in the proposal`, async () => {
       expect(oneItemPrice(text)).toBeNull();
@@ -184,5 +194,26 @@ describe("ONE-ITEM: one item and one clear price", () => {
     expect(proposal.lines).toHaveLength(1);
     expect(proposal.lines[0]!.unitPricePence.value).toBe(35000);
     expect(proposal.questions.map(item => item.question.value)).toEqual(["Confirm disposal and waste allowance"]);
+  });
+
+  // Codex BD1 P2: the rule applies only when the reader itself asked where this figure goes.
+  describe("the reader's questions", () => {
+    const text = "Skip hire £280.";
+    const withQuestions = async (questions: string[]) => {
+      const proposal = await read(text);
+      const base = { ...proposal, lines: proposal.lines.map(line => ({ ...line, unitPricePence: { value: null, provenance: { kind: "inferred" as const, note: "test" } } })) };
+      return withOneItemPrice(text, { ...base, questions: questions.map(value => ({ question: { value, provenance: { kind: "inferred" as const, note: "test" } } })) } as never);
+    };
+    const priced = (proposal: { lines: { unitPricePence: { value: number | null } }[] }) => proposal.lines[0]!.unitPricePence.value;
+    it("no questions: left as it was", async () => { expect(priced(await withQuestions([]))).toBeNull(); });
+    it("only the split prompt: left as it was", async () => {
+      expect(priced(await withQuestions(["Check this line. Use Split to make separate work items if needed."]))).toBeNull();
+    });
+    it("an unrelated question: left as it was", async () => {
+      expect(priced(await withQuestions(["You said “£280”. Which work is this price for?", "Confirm disposal and waste allowance"]))).toBeNull();
+    });
+    it("the figure's own question: priced at £280 to confirm", async () => {
+      expect(priced(await withQuestions(["You said “£280”. Which work is this price for?"]))).toBe(28000);
+    });
   });
 });

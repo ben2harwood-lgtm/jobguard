@@ -58,13 +58,18 @@ export function oneItemPrice(text: string): { words: { start: number; end: numbe
   if (/[-‐‑‒–—―−﹣－]\s*$/u.test(body.slice(0, match.indices!.groups!.price![0]))) return null;
   // The words: one plain item. No other number of any kind, no sentence break, no other sign, nothing that makes
   // the figure a rate, a payment, a total, a VAT-inclusive or rough figure, or a correction.
-  if (/[\d.!£$€%#@&+*/=()[\]{}"“”]/u.test(words) || /,/u.test(words) || notOnePrice.test(words)) return null;
+  // Codex BD1: the word lists are checked on the words as said and again with hyphens and runs of spaces made one space,
+  // and with them taken out, so "take-away", "take  away" and "give-back" are refused as "take away" and "give back" are.
+  const spaced = words.replace(/[\s\-‐‑‒–—―]+/gu, " "), joined = words.replace(/[\s\-‐‑‒–—―]+/gu, "");
+  if (/[\d.!£$€%#@&+*/=()[\]{}"“”]/u.test(words) || /,/u.test(words) || [words, spaced, joined].some(form => notOnePrice.test(form))) return null;
   if (!/^[\p{L}\s'’-]+$/u.test(words)) return null;
   // A short name for one thing: at most four words, each starting with a letter, none a work verb or a sentence word.
   const each = words.trim().split(/\s+/u);
   if (each.length > 4 || each.some(word => !/^\p{L}[\p{L}'’-]*$/u.test(word))) return null;
   // A plural item ("Radiators £90") could be a price each or for all of them: it keeps asking.
-  if (/(?<![suai])s$/iu.test(each[each.length - 1]!) || /ies$/iu.test(each[each.length - 1]!)) return null;
+  // Codex BD1 P2: any final "s" except -ss, -us, -is and "gas" ("Sofas £500", "Fascias £280" ask too).
+  const last = each[each.length - 1]!.toLowerCase();
+  if (/s$/u.test(last) && !/(?:ss|us|is)$/u.test(last) && last !== "gas") return null;
   if (workClause(words.trim()) || each.some(word => workClause(word) || spokenVerb.test(word) || sentenceWord.test(word.toLowerCase()))) return null;
   const content = words.toLowerCase().split(/[\s-]+/u).filter(word => word && !filler.has(word));
   // "Labour £500." is a line; "The job £500." is not.
@@ -101,7 +106,10 @@ export function withOneItemPrice(text: string, proposal: Proposal, options?: { u
   // "Check this line" prompt. Anything else the reader asked is kept, and then the rule does not apply at all.
   const answered = (value: string) => /^Check this line\. Use Split to make separate work items/u.test(value)
     || (value.startsWith(`You said “${said}”`) && /Which work is this price for\?/u.test(value));
+  // Codex BD1 P2: and the reader must have asked where this figure goes. No questions, or only "Check this line", means it
+  // never read the figure as an unplaced price, so the rule does not apply.
   if (proposal.questions.some(item => !answered(item.question.value))) return proposal;
+  if (!proposal.questions.some(item => item.question.value.startsWith(`You said “${said}”`))) return proposal;
   return {
     ...proposal,
     lines: [{
