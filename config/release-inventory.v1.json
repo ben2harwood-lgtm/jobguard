@@ -139,7 +139,7 @@
     {
       "id": "D16",
       "record": "docs/decisions/d16-enterprise-commercial-terms.md",
-      "policyVersion": "enterprise_recovery_share_policy_v2",
+      "policyVersion": "enterprise_site_capture_policy_v2",
       "status": "proposed",
       "gate": "G1 plus a signed pilot agreement and DPA for real contractor data; G4-C for enterprise_fee_posting and enterprise_fee_collection; both require D16 (plus D02, D12)",
       "enabled": false,

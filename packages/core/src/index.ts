@@ -98,7 +98,7 @@ export * from "./enterprise-dashboard.js";
 export * from "./enterprise-signal.js";
 export * from "./enterprise-dashboard-billing.js";
 export * from "./enterprise-baseline.js";
-export * from "./enterprise-recovery-share.js";
+export * from "./enterprise-yearly-minimum.js";
 export * from "./sync-download.js";
 
 export * from "./subscription-persistence.js";

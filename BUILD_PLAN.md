@@ -22,7 +22,7 @@ JobGuard is a UK profit watchdog for builders. Work is captured once — talked 
 
 **What JobGuard does:** site staff log an extra in seconds (code, voice or text, photo, the resident's confirmation on the device); the contractor's approval rules route it to supervisors and, where required, the client; approved extras go to the contractor's billing system; JobGuard reconciles what is billed and paid. Possible extras are surfaced live to supervisors. Nothing is held back.
 
-**The deal:** a yearly licence by company size, plus a **Recovery share** of 20% of the paid extras that came through JobGuard above the firm's own starting level, capped at twice the licence (D16 v2, proposed; precise rules in §9.1).
+**The deal:** 10% of the net value of **site-originated extras** that are approved, billed and paid (precise rules in §9.1). The contractor pays that or an agreed yearly minimum from £9,000, whichever is bigger (D16 v2, proposed). Volume bands are negotiable per contract.
 
 ### 1.2 Small-builder track (D01, D03, D09, D13)
 
@@ -193,7 +193,7 @@ Every record lives in `docs/decisions/`, has owner, status (`proposed | approved
 | D13 Shadow attribution | `shadow_attribution_policy_v3`: Final Check rules for small builders; live surfacing for contractors | Both |
 | D14 Paid data services | Companies-only checks, flat prices, free public-register layer first | Small builders (later) |
 | D15 Partner commissions | Insurers and professional bodies only, disclosed; never in pilots | Later |
-| D16 Contractor commercial terms | `enterprise_recovery_share_policy_v2` (§9.1) plus the 7-job line | Contractors |
+| D16 Contractor commercial terms | `enterprise_site_capture_policy_v2` (§9.1) plus the 7-job line | Contractors |
 
 ---
 
@@ -639,9 +639,9 @@ Each client contract version references an immutable `approval-rules.v1` documen
 - **Allocation (shared exact method).** Explicit line allocation, else a separate invoice, else pro-rata by each line's outstanding gross at the receipt's effective time; gross converts to net at the line's own ratio. Receipts dated before a line existed never spread onto it. Credits and refunds use the same order in reverse.
 - **Reconciliation.** Approved not exported; exported but unbilled past the alert age; billed ≠ approved; paid > billed; credits, rejections, unmatched facts. Every total equals its drill-down sum.
 
-#### 9.1.9 Enterprise fee contract (`enterprise_recovery_share_policy_v2`, proposed)
+#### 9.1.9 Enterprise fee contract (`enterprise_site_capture_policy_v2`, proposed)
 
-The candidate deal is a yearly licence plus a 20% share of paid extras above the starting level, capped at twice the licence. The share sums are in core; the stored fee routines still run the v1 terms (10%, no licence) until ENT-TERMS and ENT-STATEMENT land. Settlement comes from the contractor's own billing and payment data, with audit rights both ways; JobGuard invoices the contractor monthly. JobGuard's terms with the contractor are immutable `enterprise_agreement_version`s (distinct from client contract versions), written only by JobGuard operations. Each holds the rate as an exact ratio (v2 `20/100`; the stored v1 routines still use `10/100`); the basis (`on_payment` only in this revision; any historical or imported `on_invoice_with_true_up` value is rejected. A future invoice basis requires a separately issued, versioned policy amendment and corresponding changes to both governing documents and tests); the effective date; the end-of-job-check flag; and any minimum commitment, onboarding fee or volume band (recorded, refused until D16 fixes a formula, never part of the fee base). Each duplicate group binds to the version in force at its effective origin — a reference choice D16 must confirm.
+The candidate deal is the 10% fee or an agreed yearly minimum, whichever is bigger, with no separate platform charge. The minimum's sums are in core (`enterprise-yearly-minimum-v1.md`); the stored routines bill the 10% only until ENT-TERMS and ENT-STATEMENT land. Settlement comes from the contractor's own billing and payment data, with audit rights both ways; JobGuard invoices the contractor monthly. JobGuard's terms with the contractor are immutable `enterprise_agreement_version`s (distinct from client contract versions), written only by JobGuard operations. Each holds the rate as an exact ratio (default `10/100`); the basis (`on_payment` only in this revision; any historical or imported `on_invoice_with_true_up` value is rejected. A future invoice basis requires a separately issued, versioned policy amendment and corresponding changes to both governing documents and tests); the effective date; the end-of-job-check flag; and any yearly minimum (D16 v2), onboarding fee or volume band (refused until D16 fixes a formula). None is ever part of the fee base. Each duplicate group binds to the version in force at its effective origin — a reference choice D16 must confirm.
 
 ```text
 Per fee-bearing group g (exact rationals, pence, ex-VAT):
@@ -3760,7 +3760,7 @@ Nothing may be promised to a customer that has no task here. When a task is drop
 | Your approval rules, including client pre-approval above a value | ENT-5 | To build |
 | Approved extras go straight to your billing system | ENT-6, ENT-13 | To build |
 | Supervisors see possible extras live — nothing held back | ENT-8 | To build |
-| 20% share only on paid extras above the starting level that came through JobGuard, capped at twice the licence; never on order lines or office entries | ENT-4a/4b, ENT-7, D16 | To build |
+| 10% only on site-originated extras once approved, billed and paid; never on order lines or office entries; an agreed yearly minimum applies when it is bigger; no other platform fee | ENT-4a/4b, ENT-7, D16 | To build |
 | Every fee line traceable to the log, photo, approvals, invoice and payment | ENT-4b, ENT-7 | To build |
 | Dashboards by region, team, operative and client; before-and-after pilot measurement | ENT-9 | To build |
 | Single sign-on, roles and a security evidence pack | ENT-10 | To build; certification claims require achieved assessment evidence under M5-12 |
