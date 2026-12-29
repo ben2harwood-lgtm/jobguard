@@ -131,11 +131,11 @@ describe("EP-C2 queued client approvals", () => {
     const a = await queueSend(), b = await queueSend();
     expect(a.tenant).not.toBe(b.tenant);
     await a.revoke();
-    await a.execute(b.context);
+    expect(await a.execute(b.context)).toBeUndefined();
     const pending = { status: "pending", attempts: 0, cancellations: 0 };
     expect(await a.state()).toEqual(pending);
     expect(await a.execute()).toEqual({ kind: "cancelled", code: "AUTHORIZATION_REVOKED" });
-    await b.execute(a.context);
+    expect(await b.execute(a.context)).toBeUndefined();
     expect(await b.state()).toEqual(pending);
     expect(b.deliver).not.toHaveBeenCalled();
     await b.execute();
