@@ -1,15 +1,24 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { z } from "zod";
 import { Note } from "../designed-ui";
 import { useCrewContacts } from "./crew-contacts";
 
 // V2-DF-3: paste rows from a spreadsheet, or choose a CSV file, check what would be added, then add them.
 export const IMPORT_PATH = "/api/v2-backend/crew/import";
-type ImportRow =
-  | { line: number; status: "ready" | "imported"; displayName: string; trade: string; workingDays: number[] | null }
-  | { line: number; status: "open"; reason: string; text: string };
-export type ImportResult = { version: "crew-import-result.v1"; confirmed: boolean; rows: ImportRow[] };
+const line = z.number().int().positive();
+const importResult = z.object({
+  version: z.literal("crew-import-result.v1"),
+  confirmed: z.boolean(),
+  rows: z.array(z.union([
+    z.object({ line, status: z.enum(["ready", "imported"]), displayName: z.string().min(1), trade: z.string().min(1),
+      workingDays: z.array(z.number().int().min(1).max(7)).nullable() }),
+    z.object({ line, status: z.literal("open"), reason: z.string(), text: z.string() }),
+  ])),
+});
+export type ImportResult = z.infer<typeof importResult>;
+type ImportRow = ImportResult["rows"][number];
 
 export const openReasons: Record<string, string> = {
   name: "No name",
@@ -32,8 +41,10 @@ export const importRefusals: Record<string, string> = {
   FORBIDDEN: "Only the signed-in builder can add crew. Reload the page and check you are signed in. Nothing was added.",
   UNAUTHENTICATED: "You are signed out. Sign in again to add crew. Nothing was added.",
 };
-const refusal = (code: string | undefined) =>
-  (code && importRefusals[code]) || "The list couldn't be checked. Check your connection and try again. Nothing was added.";
+const refusal = (code: string | undefined, confirm: boolean) =>
+  (code && Object.hasOwn(importRefusals, code) && importRefusals[code]) || (confirm
+    ? "We couldn't confirm whether anyone was added. Check your connection and press Add to crew again with the same list."
+    : "The list couldn't be checked. Check your connection and try again. Nothing was added.");
 
 export class ImportError extends Error {}
 
@@ -56,8 +67,12 @@ export async function sendImport(text: string, pageSession: string, commandId?: 
   const response = await fetch(IMPORT_PATH, { method: "POST", cache: "no-store",
     headers: { "content-type": "application/json", "x-jobguard-page-session": pageSession }, body: JSON.stringify(body) });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok || data?.version !== "crew-import-result.v1") throw new ImportError(data?.code);
-  return data as ImportResult;
+  if (!response.ok) throw new ImportError(response.status < 500 ? data?.code : undefined);
+  const parsed = importResult.safeParse(data);
+  if (!parsed.success || parsed.data.confirmed !== !!commandId
+    || (commandId && !parsed.data.rows.length)
+    || parsed.data.rows.some(row => row.status === (commandId ? "ready" : "imported"))) throw new ImportError();
+  return parsed.data;
 }
 
 export function ImportRows({ result }: { result: ImportResult }) {
@@ -90,6 +105,22 @@ export function CrewImport({ pageSession }: { pageSession: string | undefined })
   const tooLong = text.length > IMPORT_MAX_CHARS;
   const ready = result && !result.confirmed && checked === text && !tooLong && !ended && pageSession ? result.rows.filter(row => row.status === "ready").length : 0;
 
+  async function replaceFile(file: File) {
+    setBusy(true);
+    setResult(null);
+    setText("");
+    setProblem("");
+    try {
+      const read = fileImport(await file.text());
+      setText(read.text);
+      setProblem(read.problem);
+    } catch {
+      setProblem("The file couldn't be read. Choose it again or paste the list.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function run(confirm: boolean) {
     if (!pageSession) return;
     setBusy(true);
@@ -97,13 +128,16 @@ export function CrewImport({ pageSession }: { pageSession: string | undefined })
     try {
       if (confirm && pending.current?.text !== text) pending.current = { text, commandId: crypto.randomUUID() };
       const next = await sendImport(text, pageSession, confirm ? pending.current!.commandId : undefined);
+      // A partial answer cannot account for the whole checked list. Keep the key for another attempt.
+      if (confirm && (!result || next.rows.length !== result.rows.length
+        || next.rows.some((row, index) => row.line !== result.rows[index]?.line))) throw new ImportError();
       setResult(next);
       setChecked(text);
       if (confirm) { pending.current = null; reload(); }
     } catch (error) {
       const code = error instanceof ImportError ? error.message : undefined;
       if (code === "CREW_IMPORT_SESSION_CHANGED") { setEnded(true); setResult(null); pending.current = null; }
-      setProblem(refusal(code));
+      setProblem(refusal(code, confirm));
     } finally {
       setBusy(false);
     }
@@ -116,8 +150,8 @@ export function CrewImport({ pageSession }: { pageSession: string | undefined })
         onChange={event => { setText(event.currentTarget.value); setResult(null); setProblem(""); }}/></label>
     <label>CSV file<input type="file" accept=".csv,text/csv,text/plain" disabled={busy}
       onChange={event => { const file = event.currentTarget.files?.[0];
-        if (file) void file.text().then(value => { const read = fileImport(value); setText(read.text); setResult(null);
-          setProblem(read.problem); }); }}/></label>
+        event.currentTarget.value = "";
+        if (file) void replaceFile(file); }}/></label>
     {tooLong && <div role="alert"><Note tone="warning">{tooLongMessage(text.length)}</Note></div>}
     {problem && <div role="alert"><Note tone="warning">{problem}</Note></div>}
     {result && <ImportRows result={result}/>}

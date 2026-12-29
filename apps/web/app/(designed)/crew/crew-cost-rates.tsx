@@ -76,8 +76,8 @@ export function panelAfter(answer: ReturnType<typeof ratesAnswer>, first: boolea
   return "ready";
 }
 
-export function RateRow({ crewId, name, detail, rate, saved, bind = "", onSwitched = () => {} }: { crewId: string; name: string; detail: string;
-  rate: CrewCostRate | undefined; saved: (rate: CrewCostRate) => void; bind?: string; onSwitched?: () => void }) {
+export function RateRow({ crewId, name, detail, rate, saved, concealed = false, bind = "", onSwitched = () => {} }: { crewId: string; name: string; detail: string;
+  rate: CrewCostRate | undefined; saved: (rate: CrewCostRate) => void; concealed?: boolean; bind?: string; onSwitched?: () => void }) {
   const [text, setText] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -123,6 +123,8 @@ export function RateRow({ crewId, name, detail, rate, saved, bind = "", onSwitch
       setMessage(UNCONFIRMED);
     } finally { setBusy(false); }
   };
+  // Keep the draft, starting revision and retry key mounted, with no rate data in the DOM during a check.
+  if (concealed) return null;
   return <li>
     <strong>{name}</strong>
     {/* Codex P3: two people with the same name are told apart by trade and phone. */}
@@ -175,19 +177,23 @@ export function CrewCostRates() {
   }, []);
   const lost = () => { bound.current = ""; setRates(null); setPanel("switched"); };
   if (panel === "switched") return <div className="card-body crew-panel" role="alert"><Note tone="warning">You signed out or signed in as someone else in another window, so day rates are hidden. Reload the page to see your own.</Note></div>;
-  if (panel === "failed" || panel === "unchecked") return <div className="card-body crew-panel" role="alert">
+  const warning = (panel === "failed" || panel === "unchecked") && <div className="card-body crew-panel" role="alert">
     <Note tone="warning">{panel === "failed" ? "Day rates could not load." : "Complete Works couldn't check you're still signed in, so day rates are hidden."}</Note>
     <button type="button" className="btn small" onClick={() => reload.current()}>Try again</button>
   </div>;
-  if (panel !== "ready" || !complete || !crew?.length || !rates) return null;
-  return <div className="card-body crew-panel">
-    <h3>Day rates</h3>
-    <Note>What each person costs you for a day, ex-VAT. Only you see these. Job profit uses them to show the expected labour on the plan.</Note>
-    <ul className="crew-list" aria-label="Day rates">
-      {crew.map(contact => <RateRow key={contact.crewId} crewId={contact.crewId} name={contact.displayName}
-        detail={`${contact.trade} · ${contact.phone}`} rate={rates.get(contact.crewId)}
-        bind={bound.current ?? ""} onSwitched={lost}
-        saved={rate => setRates(current => mergeRates(current, [rate]))}/>)}
-    </ul>
-  </div>;
+  if (!complete || !crew?.length || !rates) return warning;
+  const concealed = panel !== "ready";
+  return <>
+    {warning}
+    <div className="card-body crew-panel" hidden={concealed}>
+      <h3>Day rates</h3>
+      <Note>What each person costs you for a day, ex-VAT. Only you see these. Job profit uses them to show the expected labour on the plan.</Note>
+      <ul className="crew-list" aria-label="Day rates">
+        {crew.map(contact => <RateRow key={contact.crewId} concealed={concealed} crewId={contact.crewId} name={contact.displayName}
+          detail={`${contact.trade} · ${contact.phone}`} rate={rates.get(contact.crewId)}
+          bind={bound.current ?? ""} onSwitched={lost}
+          saved={rate => setRates(current => mergeRates(current, [rate]))}/>)}
+      </ul>
+    </div>
+  </>;
 }

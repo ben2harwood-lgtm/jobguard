@@ -106,7 +106,11 @@ function records(input: string, delimiter: string): { raw: string; line: number 
     }
     raw += char;
     if (char === delimiter) cellStart = true;
-    else if (char === "\"" && cellStart && delimiter === ",") { quoted = true; cellStart = false; }
+    else if (char === "\"" && cellStart) {
+      // A lone quote in a pasted name is literal. Only join spreadsheet lines for a closed quoted cell.
+      quoted = delimiter === "," || /^"(?:[^"]|"")*"(?:\t|\r|\n|$)/u.test(input.slice(i));
+      cellStart = false;
+    }
     else if (char.trim()) cellStart = false;
   }
   out.push({ raw, line: start });

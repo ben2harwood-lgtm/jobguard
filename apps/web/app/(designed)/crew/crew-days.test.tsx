@@ -104,8 +104,17 @@ describe("V2-DF-3 crew import", () => {
     { line: 1, status: "ready", displayName: "Jordan Fictional", trade: "Electrician", workingDays: [1, 2, 3, 4, 5] },
     { line: 2, status: "open", reason: "phone", text: "Al, Joiner, 07911 123456" }] };
 
+  const confirmed = { ...result, confirmed: true, rows: [{ ...result.rows[0], status: "imported" }, result.rows[1]] };
+  it("rejects incomplete or preview answers to an add, even on HTTP success", async () => {
+    for (const reply of [result, { ...confirmed, rows: null }, { ...confirmed, rows: [{}] },
+      { ...confirmed, rows: result.rows }, { ...confirmed, rows: [] }]) {
+      request.mockResolvedValueOnce(Response.json(reply));
+      await expect(sendImport("text", "page-a", "c")).rejects.toBeInstanceOf(ImportError);
+    }
+  });
+
   it("checks the list without adding, and adds under one commandId", async () => {
-    request.mockImplementation(async () => Response.json(result));
+    request.mockResolvedValueOnce(Response.json(result)).mockResolvedValueOnce(Response.json(confirmed));
     expect(await sendImport("text", "page-a")).toEqual(result);
     expect(JSON.parse(String(request.mock.calls[0]![1]?.body))).toEqual({ version: "crew-import-preview.v1", text: "text" });
     await sendImport("text", "page-a", "c");
@@ -116,7 +125,7 @@ describe("V2-DF-3 crew import", () => {
   });
 
   it("H1 CX-2: the check and the add both send the page's own session, and a switched session says nothing was added", async () => {
-    request.mockImplementation(async () => Response.json(result));
+    request.mockResolvedValueOnce(Response.json(result)).mockResolvedValueOnce(Response.json(confirmed));
     await sendImport("text", "page-a");
     await sendImport("text", "page-a", "c");
     for (const call of request.mock.calls) expect(new Headers(call[1]?.headers).get("x-jobguard-page-session")).toBe("page-a");

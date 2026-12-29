@@ -38,6 +38,12 @@ describe("V2-DF-3 working days", () => {
 });
 
 describe("V2-DF-3 crew import parser", () => {
+  it("keeps a quoted spreadsheet cell together and never imports a person from inside it", () => {
+    const rows = parseCrewImport('Alex\t"Joiner ""A""\r\nPat\tTiler\t07700900123\r\nend"\t07700900124\r\nSam\tRoofer\t07700900125');
+    expect(rows).toMatchObject([{ line: 1, status: "open", reason: "line_break" },
+      { line: 4, status: "ready", displayName: "Sam" }]);
+  });
+
   it("reads a CSV with a header, in any column order, and a tab-separated paste without one", () => {
     const csv = "Phone,Name,Trade,Email,Working days\n07700 900123,\"Fictional, Sam\",Tiler,sam@crew.invalid,Mon-Fri\n";
     expect(parseCrewImport(csv)).toEqual([{ line: 2, status: "ready", displayName: "Fictional, Sam", trade: "Tiler",

@@ -18769,9 +18769,14 @@ test("Q129: job profit shows the plan's expected labour at the builder's own day
   const unrated = await profit();
   assert.deepEqual(unrated.expectedLabour, { cost: { pence: 0, currency: "GBP" }, crewDays: 3, unratedCrewDays: 3 });
   const anaRate = q129Rate(ana.crewId, 18050);
+  const rateEvents = async () => (await crewEvents(ana.crewId)).filter(event => event.event_type === "v2.crew_cost_rate.recorded");
+  assert.equal((await rateEvents()).length, 0);
   const saved = await rates.record(anaRate);
   assert.deepEqual([saved.revision, saved.dayRatePence], [1, 18050]);
+  const recorded = await rateEvents();
+  assert.equal(recorded.length, 1, "one audit event on save");
   assert.deepEqual(await rates.record(anaRate), saved, "replay");
+  assert.deepEqual(await rateEvents(), recorded, "retrying the same rate appends nothing");
   await assert.rejects(rates.record({ ...anaRate, dayRatePence: 18051 }), { code: "CREW_COST_RATE_COMMAND_CONFLICT" });
   await assert.rejects(rates.record(q129Rate(ana.crewId, 1)), { code: "CREW_COST_RATE_VERSION_CONFLICT" });
   // Through the route too, then a change: Ben's current rate is his second revision.
