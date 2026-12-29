@@ -426,14 +426,26 @@ it("CW-34 leaves a job out of the yearly extras once any stage invoice is credit
     .toEqual({ invoiceIds: [invoice.id], paidOn: `${year}-01-05` });
   // A second stage, so the job stays "paid" on the stage that is fine and only the credited one can leave it out.
   const second = { ...stage, id: "10000000-0000-4000-8000-000000000022", number: "S-2" };
-  for (const credited of [{ ...second, totalPence: 0, customerCreditPence: 5000 },
-    { ...second, creditedPence: 1000, paidPence: 4000 }, { ...second, creditedPence: 5000, paidPence: 5000, customerCreditPence: 5000 }]) {
+  // Overpaid stage: the read succeeds and the job is paid, so only the credit check leaves it out (Neon at 5bf7a088).
+  vi.stubGlobal("fetch", paidReads({ paidOn: `${year}-01-01`, stageInvoices: [stage, { ...second, totalPence: 0, customerCreditPence: 5000 }] }));
+  const overpaid = await readJobFacts(job.id, job.tenantId, undefined, true, true);
+  expect(overpaid).toMatchObject({ checksAvailable: true, payment: { state: "paid" } });
+  expect(overpaid.paidExtras).toBeUndefined();
+  // Credited stages: today's contract still refuses a stage with creditedPence (the read fails closed); once #1831's
+  // stage credit notes widen it, the read succeeds and the credit check must still leave the job out.
+  for (const credited of [{ ...second, creditedPence: 1000, paidPence: 4000 },
+    { ...second, creditedPence: 5000, paidPence: 5000, customerCreditPence: 5000 }]) {
     vi.stubGlobal("fetch", paidReads({ paidOn: `${year}-01-01`, stageInvoices: [stage, credited] }));
-    expect((await readJobFacts(job.id, job.tenantId, undefined, true, true)).paidExtras).toBeUndefined();
+    const facts = await readJobFacts(job.id, job.tenantId, undefined, true, true);
+    expect(facts.paidExtras).toBeUndefined();
+    if (facts.checksAvailable) expect(facts.payment?.state).toBe("paid");
   }
-  state.jobs = [{ ...job, customerPayment: "settled" }];
-  state.facts = { [job.id]: await readJobFacts(job.id, job.tenantId, undefined, true, true) };
-  expect(renderToStaticMarkup(<Today workspace={workspace}/>)).not.toContain("Extras kept this year");
+  // On Today the overpaid job is simply left out: another paid job's extras still show.
+  const other = { ...job, id: "10000000-0000-4000-8000-000000000002" };
+  state.jobs = [job, other].map(item => ({ ...item, customerPayment: "settled" }));
+  state.facts = { [job.id]: overpaid, [other.id]: { ...overpaid, paidExtras: { invoiceIds: [other.id], paidOn: `${year}-01-02` } } };
+  const today = renderToStaticMarkup(<Today workspace={workspace}/>);
+  expect(today).toContain("Extras kept this year: £1.01");
 });
 it("CW-34 hides the yearly figure when a job whose payment state is unknown failed to load", async () => {
   const year = new Date().getUTCFullYear();
