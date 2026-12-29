@@ -29,7 +29,7 @@ import { PILOT_ENV, deploymentMode, pilotLogins, pilotSettings } from "./pilot-b
 import { LEDGER, UPDATE_BLOCKED, UPDATE_STATE, createUpdateState, keyOf, pilotMigrationPlan, sha256 } from "./pilot-ledger.mjs";
 import { firmLockFailures } from "./firm-lock/guard.mjs";
 import { crossFirmProblems, recordProbeBaseline } from "./firm-lock/cross-firm-probe.mjs";
-import { UPDATE_ORIGINS, WRITE_WATCH, databaseSettings, dropDisposable, dropWriteWatch, freezeWrites, mapSha256, markOwnWrites, openWrites, restoreInto, startWriteWatch, takeDump, unmarkOwnWrites } from "./pilot-backup.mjs";
+import { UPDATE_ORIGINS, WRITE_WATCH, databaseSettings, dropDisposable, dropWriteWatch, freezeWrites, mapSha256, markOwnWrites, openWrites, quoteIdent, restoreInto, startWriteWatch, takeDump, unmarkOwnWrites } from "./pilot-backup.mjs";
 
 export { LEDGER, pilotMigrationPlan, recordPilotLedger } from "./pilot-ledger.mjs";
 /** The copy the updater restores its pre-update dump into, on the same server, to check it (checkedBackup). */
@@ -135,7 +135,10 @@ export async function shapeRows(client) {
   try {
     const { rows } = await client.query(`
       SELECT 'column:' || c.oid::regclass::text || '.' || quote_ident(a.attname) AS key, 'default' AS kind, c.oid::regclass::text AS rel,
-        quote_ident(a.attname) AS name, concat_ws('|', format_type(a.atttypid, a.atttypmod), a.attnotnull, a.attidentity, a.attgenerated, a.attnum) AS rest,
+        quote_ident(a.attname) AS name, concat_ws('|', format_type(a.atttypid, a.atttypmod), a.attnotnull, a.attidentity, a.attgenerated,
+          -- Review BA29: the column's place among the table's live columns, not attnum, which keeps a dropped
+          -- column's gap that a dump and restore closes up.
+          (SELECT count(*) FROM pg_attribute b WHERE b.attrelid = c.oid AND b.attnum > 0 AND NOT b.attisdropped AND b.attnum <= a.attnum)) AS rest,
         ARRAY[coalesce(pg_get_expr(d.adbin, d.adrelid), '')] AS exprs
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
       LEFT JOIN pg_attrdef d ON d.adrelid = c.oid AND d.adnum = a.attnum
@@ -677,7 +680,7 @@ export function refuseSharedMigrations(pending, plan) {
  *   live database, for pg_dump and pg_restore; openCopy connects the admin login to BACKUP_COPY on the same server.
  * @returns {Promise<string[]>} the migrations applied ("kind:name"), empty when the database was already current
  */
-export async function updatePilot(client, targets, { backupDir, databaseUrl, openCopy, openLive, openReplication, plan, allowlist, tools, toolLimits, limits = LIMITS, onBackup, queueUrl: queueAt } = {}, env = process.env) {
+export async function updatePilot(client, targets, { backupDir, databaseUrl, openCopy, openLive, openReplication, plan, allowlist, tools, toolLimits, limits = LIMITS, onBackup, queueUrl: queueAt, queueRole = "jobguard_v2_queue" } = {}, env = process.env) {
   if (env.JOBGUARD_ENV !== PILOT_ENV) throw new Error(`Pilot update requires JOBGUARD_ENV=${PILOT_ENV}`);
   if (!backupDir) throw new Error("Pilot update refused: no backup folder (deploy/pilot/update.sh passes --backup-dir)");
   if (!databaseUrl) throw new Error("Pilot update refused: no database address for the pre-update dump");
@@ -791,11 +794,35 @@ export async function updatePilot(client, targets, { backupDir, databaseUrl, ope
         const queueUrl = new URL(withLimits(queueAt ?? databaseUrl, limits)); // queueAt: tests only (main never passes it)
         const pgPool = new Pool({ connectionString: queueUrl.href, max: 1, connectionTimeoutMillis: limits.connectMs });
         pgPool.on("error", () => undefined);
-        pgPool.on("connect", queue => {
-          queue.query("SELECT pg_replication_origin_create($1) WHERE NOT EXISTS (SELECT 1 FROM pg_replication_origin WHERE roname = $1)", [UPDATE_ORIGINS.queue]).catch(() => undefined);
-          queue.query("SELECT pg_replication_origin_session_setup($1)", [UPDATE_ORIGINS.queue]).catch(() => undefined);
-          queue.query("SET ROLE jobguard_v2_queue").catch(() => undefined);
-        });
+        // Review BA29: a connection reaches graphile-worker only once its origin and role are set and checked; any
+        // failure ends that connection and fails the migrations (never run as the superuser, never unmarked).
+        const setUp = new WeakSet();
+        const poolConnect = pgPool.connect.bind(pgPool);
+        const queueConnection = async () => {
+          const queue = await poolConnect();
+          if (setUp.has(queue)) return queue;
+          try {
+            await queue.query("SELECT pg_replication_origin_create($1) WHERE NOT EXISTS (SELECT 1 FROM pg_replication_origin WHERE roname = $1)", [UPDATE_ORIGINS.queue]);
+            await queue.query("SELECT pg_replication_origin_session_setup($1)", [UPDATE_ORIGINS.queue]);
+            // Read while still the superuser: the queue role may not call the origin functions.
+            const { rows: [mark] } = await queue.query("SELECT pg_replication_origin_session_is_setup() AS marked");
+            if (!mark.marked) throw new Error("its commits are not marked as the update's own");
+            await queue.query(`SET ROLE ${quoteIdent(queueRole)}`);
+            const { rows: [now] } = await queue.query("SELECT current_user AS role");
+            if (now.role !== queueRole) throw new Error(`it runs as ${now.role}`);
+          } catch (error) {
+            queue.release(error);
+            throw new Error(`Pilot update: the queue connection could not take the queue role and the update's mark (${error.message}), so graphile-worker's migrations did not run`);
+          }
+          setUp.add(queue);
+          return queue;
+        };
+        pgPool.connect = callback => {
+          const ready = queueConnection();
+          if (typeof callback !== "function") return ready;
+          ready.then(queue => callback(undefined, queue, error => queue.release(error)), error => callback(error));
+          return undefined;
+        };
         try { await runMigrations({ pgPool }); }
         finally {
           await pgPool.end().catch(() => undefined);

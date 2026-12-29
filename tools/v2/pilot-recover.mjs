@@ -41,6 +41,8 @@ import { CLUSTER_WIDE, LIMITS, UPDATE_APPLICATION, contentDigest, firmSeparation
 import { BACKUP_NAME, DISPOSABLE, TOOL_LIMITS, applyDatabaseSettings, databaseSettings, dropDisposable, dropWriteWatch, fileSha256, laterWrites, mapSha256, openWrites, quoteIdent, restoreInto } from "./pilot-backup.mjs";
 
 export const RECOVERING = "jobguard_v2_recovering";
+/** The file in the backup folder that tells deploy/pilot/recover.sh what the recovery did: restored or unfrozen. */
+export const RECOVER_OUTCOME = ".recover-outcome";
 export const failedName = (when = new Date()) => `jobguard_v2_failed_${when.toISOString().replace(/[-:]/gu, "").replace(/\.\d+Z$/u, "Z").toLowerCase()}`;
 
 const refuse = text => { throw new Error(`Pilot recovery refused: ${text}`); };
@@ -67,6 +69,13 @@ async function clusterNow(client) {
   return cluster;
 }
 
+/** The database's own security objects (securitySnapshot without the server-wide part and the database's settings). */
+async function localObjects(client) {
+  const objects = {};
+  for (const [key, hash] of await securitySnapshot(client)) if (!CLUSTER_WIDE.test(key) && !/^(?:database|role-setting):/u.test(key)) objects[key] = hash;
+  return objects;
+}
+
 /** Ends a check that fails after the swap: the names go back and the failed database holds everything again. */
 async function swapBack(control, failed, text) {
   const { rows } = await control.query("SELECT datname FROM pg_database WHERE datname = ANY($1)", [[failed, RECOVERING]]);
@@ -88,12 +97,14 @@ async function finish(control, openDatabase, { record, want, failed, update, bac
   if (!want.watched) await checkLaterWrites(control, openDatabase, { failed, update, backupDir, acceptLaterWrites, from: want.watch?.from, limit: laterWritesLimit });
   let problems;
   try {
+    // Review BA29: the server's roles, memberships and role settings are checked again here, so a recovery resumed
+    // after a stop (which comes straight here) can't open the pilot after a server-wide change made meanwhile.
+    const roles = differences(want.cluster, await clusterNow(control));
     const placed = await openDatabase(database);
     try {
-      const objects = {};
-      for (const [key, hash] of await securitySnapshot(placed)) if (!CLUSTER_WIDE.test(key) && !/^(?:database|role-setting):/u.test(key)) objects[key] = hash;
-      const changed = differences(want.objects, objects);
-      if (await deploymentMode(placed) !== "pilot") problems = ["the restored database is not marked pilot"];
+      const changed = differences(want.objects, await localObjects(placed));
+      if (roles.length) problems = [`the server's roles or memberships changed since update ${update} took its dump, and restoring the database can't undo that: ${list(roles)}`];
+      else if (await deploymentMode(placed) !== "pilot") problems = ["the restored database is not marked pilot"];
       else if (changed.length) problems = [`its security objects are not the ones update ${update} recorded: ${list(changed)}`];
       else problems = separationLost(await firmSeparationProblems(placed), want.separation ?? {});
     } finally { await placed.end(); }
@@ -202,7 +213,7 @@ export async function recoverPilot(control, { backupDir, databaseUrl, openDataba
   if (!record || !["running", "failed"].includes(record.state)) refuse(`the latest update is ${record ? `"${record.state}"` : "missing"}: there is nothing to recover from (the apps' start gate is not held by an update)`);
   if (!record.backup_file || !record.recovery) refuse(`update ${record.id} recorded no pre-update dump to recover from`);
   if (!BACKUP_NAME.test(record.backup_file)) refuse(`update ${record.id} names an unexpected dump file`);
-  const want = record.recovery;
+  let want = record.recovery;
 
   // 2. Only that update's own dump, byte for byte.
   const file = join(backupDir, record.backup_file);
@@ -227,9 +238,7 @@ export async function recoverPilot(control, { backupDir, databaseUrl, openDataba
   const copy = await openDatabase(RECOVERING);
   try {
     if (mapSha256(await contentDigest(copy)) !== want.content) refuse(`the restored dump does not hold the rows update ${record.id} recorded`);
-    const objects = {};
-    for (const [key, hash] of await securitySnapshot(copy)) if (!CLUSTER_WIDE.test(key) && !/^(?:database|role-setting):/u.test(key)) objects[key] = hash;
-    const changed = differences(want.objects, objects);
+    const changed = differences(want.objects, await localObjects(copy));
     if (changed.length) refuse(`the restored database's security objects are not the ones update ${record.id} recorded: ${list(changed)}`);
     const settings = await databaseSettings(copy);
     if (settings.owner !== want.database.owner
@@ -238,7 +247,16 @@ export async function recoverPilot(control, { backupDir, databaseUrl, openDataba
       refuse("the restored database's owner, grants or settings are not the live database's");
     }
     if (await deploymentMode(copy) !== "pilot") refuse("the restored database is not marked pilot");
-    if (!(await copy.query("SELECT to_regclass($1) IS NOT NULL AS present", [UPDATE_STATE])).rows[0].present) await createUpdateState(copy);
+    // Review BA29: a dump taken by a pilot's first update has no update state (the update adds it after its dump), so
+    // the recovery adds it here, and what finish() checks under the live name is the copy as it is after that: the
+    // recorded objects plus exactly the ones createUpdateState made, nothing changed or removed.
+    if (!(await copy.query("SELECT to_regclass($1) IS NOT NULL AS present", [UPDATE_STATE])).rows[0].present) {
+      await createUpdateState(copy);
+      const objects = await localObjects(copy);
+      const touched = differences(want.objects, objects).filter(key => key in want.objects);
+      if (touched.length) refuse(`adding the update state to the restored database changed recorded security objects: ${list(touched)}`);
+      want = { ...want, objects };
+    }
     const { rows: [held] } = await copy.query(`SELECT ${UPDATE_BLOCKED} AS blocked`);
     if (held.blocked) refuse(`the restored database is itself held (${held.blocked})`);
     // Review Q9: the hold goes on before the restored database takes the live name, and stays until finish() has
@@ -276,6 +294,11 @@ export async function recoverPilot(control, { backupDir, databaseUrl, openDataba
   return { update: Number(record.id), failed, file: record.backup_file, resumed: false };
 }
 
+/** Review BA29: writes what a successful recovery did (restored, or unfrozen only) for deploy/pilot/recover.sh. */
+export function recordOutcome(backupDir, done) {
+  writeFileSync(join(backupDir, RECOVER_OUTCOME), `${done.unfrozen ? "unfrozen" : "restored"}\n`, { mode: 0o600 });
+}
+
 async function main() {
   const settings = pilotSettings(process.env);
   const [expectedSystemId, flag, backupDir, ...rest] = process.argv.slice(2);
@@ -298,6 +321,9 @@ async function main() {
   try {
     await assertPostgresTarget(control, expectedSystemId, false, "postgres");
     const done = await recoverPilot(control, { backupDir, databaseUrl: settings.migrationUrl, openDatabase, acceptLaterWrites });
+    // Review BA29: recover.sh puts the apps back on the image from before the update only after a real database
+    // rollback. It reads which one happened from this file (written only on success; recover.sh removes it first).
+    recordOutcome(backupDir, done);
     if (done.unfrozen) { console.log(`V2 pilot: nothing to recover (${done.update ? `update ${done.update} finished` : "no update was recorded"}); the write freeze left was lifted`); return; }
     console.log(`V2 pilot recovered${done.resumed ? " (an interrupted recovery, finished)" : ""} from update ${done.update}'s pre-update dump ${done.file}; the database as that update left it is kept as ${done.failed}`);
   } finally { await control.end(); }

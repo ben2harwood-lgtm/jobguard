@@ -23,7 +23,7 @@ import { endPools } from "./test/end-pools.mjs";
 import { inviteFirstOwner } from "./pilot-operator.mjs";
 import { DIAGNOSTICS, FIRM_BATCH, crossFirmProblems, pilotFirms, recordProbeBaseline, splitPending } from "./firm-lock/cross-firm-probe.mjs";
 import { BACKUP_NAME, backupName, pgEnv, runTool } from "./pilot-backup.mjs";
-import { recoverPilot } from "./pilot-recover.mjs";
+import { RECOVER_OUTCOME, recordOutcome, recoverPilot } from "./pilot-recover.mjs";
 import { IdentityRepository } from "../../packages/db/dist/index.js";
 import { PersistedAuthProvider } from "../../apps/api/dist/auth/index.js";
 
@@ -593,6 +593,35 @@ execFileSync("pg_restore", [...args.slice(0, -1), file + ".cut"], { stdio: "inhe
       }
     });
 
+    await t.test("BA29: the first update on a pilot without update state fails; the recovery puts it back and opens it", async () => {
+      const ledger = (await client.query(`SELECT kind,name,sha256,applied_at FROM ${LEDGER} ORDER BY kind,name`)).rows;
+      await client.query(`DROP FUNCTION public.jobguard_v2_pilot_update_blocked(); DROP TABLE ${UPDATE_STATE}`);
+      const bad = migration("2996_ph3_first_fail.sql", "BEGIN;\nCREATE TABLE app.ph3_first_fail (id int);\nSELECT 1 / 0;\nCOMMIT;\n");
+      await assert.rejects(update([...release, probe(), bad]), /division by zero.*marked failed/su);
+      assert.equal(await lastState(), "failed");
+      // Its dump was taken before the update added its state: the recovery adds it to the restored copy, and the
+      // checks under the live name expect exactly that.
+      const done = await recover();
+      assert.equal(done.resumed, false);
+      assert.equal(await lastState(), "recovered");
+      assert.equal(await runtimeHold(), null, "the runtime login connects to the recovered database and the gate is open");
+      assert.equal(await exists("app.ph3_first_fail"), false);
+      assert.deepEqual((await client.query(`SELECT kind,name,sha256,applied_at FROM ${LEDGER} ORDER BY kind,name`)).rows, ledger);
+      assert.deepEqual(await firmRows(client), before);
+      for (const role of ["jobguard_runtime", "jobguard_worker"]) {
+        assert.equal((await client.query("SELECT has_table_privilege($1,$2,'SELECT') AS allowed", [role, UPDATE_STATE])).rows[0].allowed, false);
+      }
+      // What main hands deploy/pilot/recover.sh (tools/v2-pilot-recover-host.test.mjs runs the script on both).
+      const outcomes = await mkdtemp(join(root, "outcome-"));
+      recordOutcome(outcomes, done);
+      assert.equal(await readFile(join(outcomes, RECOVER_OUTCOME), "utf8"), "restored\n");
+      recordOutcome(outcomes, { update: 1, unfrozen: true });
+      assert.equal(await readFile(join(outcomes, RECOVER_OUTCOME), "utf8"), "unfrozen\n");
+      assert.equal((await stat(join(outcomes, RECOVER_OUTCOME))).mode & 0o777, 0o600);
+      await control.query(`DROP DATABASE ${done.failed}`);
+      assert.deepEqual(await update([...release, probe()]), [], "the next update runs");
+    });
+
     await t.test("refuses a changed (drifted) migration, an unknown one and an out-of-order one, applying nothing", async () => {
       const ledger = await ledgerCount();
       const runs = (await client.query(`SELECT count(*)::int AS n FROM ${UPDATE_STATE}`)).rows[0].n;
@@ -944,6 +973,15 @@ execFileSync("pg_dump", args, { stdio: ["ignore", "inherit", "inherit"] });`);
       await assert.rejects(recover({ onSwapped: () => { throw new Error("stopped here"); } }), /stopped here/u);
       assert.match((await client.query(`SELECT ${UPDATE_BLOCKED} AS blocked`)).rows[0].blocked, /is recovering since/u);
       assert.equal(await runtimeConnects(), false, "nothing app-side can reach it meanwhile");
+      // Review BA29: a server-wide change made while it was stopped is caught when it resumes (a restore can't undo it).
+      await control.query("GRANT pg_read_all_data TO jobguard_runtime");
+      try {
+        await assert.rejects(recover(), /fails its checks under the live name: the server's roles or memberships changed since update \d+ took its dump.*member:pg_read_all_data>jobguard_runtime.*swapped back/su);
+      } finally { await control.query("REVOKE pg_read_all_data FROM jobguard_runtime"); }
+      assert.equal(await lastState(), "failed", "the failed database has its name back");
+      assert.equal(await runtimeConnects(), false, "still frozen");
+      await assert.rejects(recover({ onSwapped: () => { throw new Error("stopped again"); } }), /stopped again/u);
+      assert.match((await client.query(`SELECT ${UPDATE_BLOCKED} AS blocked`)).rows[0].blocked, /is recovering since/u);
       const done = await recover();
       assert.equal(done.resumed, true);
       assert.equal(await lastState(), "recovered");
@@ -1165,6 +1203,13 @@ for (let i = 0; i < 100; i += 1) {
       assert.equal((await client.query("SELECT has_database_privilege('jobguard_v2_queue', 'jobguard_v2_local', 'CREATE') AS c")).rows[0].c, false);
       await assert.rejects(update(all), /an earlier update \d+ is failed/u);
       await restore();
+      // Review BA29: a queue connection that can't take the queue role (or the update's mark) is never handed to
+      // graphile-worker: its migrations don't run as the superuser, and the update fails like any other failure.
+      await assert.rejects(updatePilot(client, targets, { backupDir: await newDumpDir(), databaseUrl: liveUrl, openCopy, plan: all, allowlist: reviews, queueRole: "jobguard_v2_no_such_role" }),
+        /queue connection could not take the queue role.*jobguard_v2_no_such_role.*marked failed/su);
+      assert.equal((await client.query("SELECT max(id)::int AS id FROM graphile_worker.migrations")).rows[0].id, 17, "graphile-worker's migrations did not run");
+      assert.equal(await lastState(), "failed");
+      await restore();
       assert.equal(await runtimeHold(), null);
       assert.deepEqual(await update(all), []);
       assert.equal((await client.query("SELECT max(id)::int AS id FROM graphile_worker.migrations")).rows[0].id, 18, "the queue schema step ran");
@@ -1276,6 +1321,15 @@ exit 2
       assert.deepEqual(await update(all), [], "after the recovery the next update runs (nothing pending, so nothing recorded)");
       assert.equal(await lastState(), "recovered");
       assert.equal(await runtimeHold(), null);
+    });
+
+    await t.test("BA29: a column dropped from the middle of a table doesn't make the next update refuse its backup", async () => {
+      const gap = migration("2996_ph3_gap.sql", "BEGIN;\nCREATE TABLE app.ph3_gap (a int, b int, c int);\nALTER TABLE app.ph3_gap DROP COLUMN b;\nCOMMIT;\n");
+      await review(gap);
+      assert.deepEqual(await update([...all, gap]), ["v2:2996_ph3_gap.sql"]);
+      const next = migration("2997_ph3_after_gap.sql", "BEGIN;\nCOMMENT ON TABLE app.ph3_gap IS 'after the gap';\nCOMMIT;\n");
+      await review(next);
+      assert.deepEqual(await update([...all, gap, next]), ["v2:2997_ph3_after_gap.sql"], "its dump restores with c as the 2nd column and compares equal");
     });
   } finally {
     if (savedMode === undefined) delete process.env.JOBGUARD_ENV; else process.env.JOBGUARD_ENV = savedMode;
