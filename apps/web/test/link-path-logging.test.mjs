@@ -1,5 +1,9 @@
 import { readdirSync } from "node:fs";
 import { ignoreLoggingIncomingRequests } from "next/dist/server/dev/log-requests.js";
+import { normalizeAppPath } from "next/dist/shared/lib/router/utils/app-paths.js";
+import {
+  extractInterceptionRouteInformation, isInterceptionRouteAppPath,
+} from "next/dist/shared/lib/router/utils/interception-routes.js";
 import { expect, it } from "vitest";
 import config from "../next.config.mjs";
 
@@ -29,11 +33,21 @@ it("classifies every dynamic segment and lists every bearer page and API handler
 });
 
 const ignored = url => ignoreLoggingIncomingRequests({ url }, config.logging);
-const paths = bearerRoutes.map(route =>
-  "/" + route.split("/").map(segment => bearerSamples.get(segment) ?? segment).join("/"),
+function samplePath(route) {
+  const path = normalizeAppPath(`/${route}/page`);
+  const target = isInterceptionRouteAppPath(path) ? extractInterceptionRouteInformation(path).interceptedRoute : path;
+  return target.split("/").map(segment => bearerSamples.get(segment) ?? segment).join("/");
+}
+
+it.each(["(public)/handover/[token]", "@slot/(.)handover/[token]", "jobs/@slot/(..)handover/[token]"])(
+  "checks the public URL for %s", route => {
+    const path = samplePath(route);
+    expect(path).toBe("/handover/sample-link");
+    expect(ignored(path)).toBe(true);
+  },
 );
 
-it.each(paths)("keeps %s out of Next request logs", path => {
+it.each(bearerRoutes.map(samplePath))("keeps %s out of Next request logs", path => {
   expect(ignored(path)).toBe(true);
   expect(ignored(path + "?_rsc=example")).toBe(true);
 });

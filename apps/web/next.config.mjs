@@ -8,6 +8,7 @@ const nextConfig = {
   serverExternalPackages: ["pg-cloudflare"],
   // next dev logs every matched path by default. These bearer exclusions don't cover
   // next start, which can print req.url on an unhandled failure.
+  // deploy/pilot/Caddyfile enables no access log.
   logging: { incomingRequests: { ignore: [/^\/api\/v2\/calendar\//u, /^\/handover\//u, /^\/reply\//u] } },
   // V2 only: lets the quote screen ask for "don't forget" prompts and the job page read profit so far. Outside V2
   // the flag is absent, so the browser makes no extra request.
