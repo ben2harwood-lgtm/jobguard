@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "lanes": {
+    "main-m2-4-s-race": {
+      "branches": ["antigravity/main-m2-4-s-race"],
+      "note": "Test only (#1417): the M2-4-S two-tab correction race accepts either tab winning (one 200, one 409 MATCH_REVISION_CONFLICT, the losing tab shows the message). Repair built by desktop Codex (cdx-pm14-m24s).",
+      "allow": ["apps/web/e2e/M2-4-S.spec.ts"]
+    }
+  }
+}
