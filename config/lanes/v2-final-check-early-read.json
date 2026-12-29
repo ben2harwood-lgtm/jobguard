@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-final-check-early-read": {
+      "branches": ["codex/sandbox/cdx-q1-fc-early-read"],
+      "allow": [
+        "apps/web/app/ui/practice-journey.tsx",
+        "apps/web/app/ui/practice-journey.test.tsx",
+        "tools/v2/work-stages.browser.test.mjs"
+      ]
+    }
+  }
+}

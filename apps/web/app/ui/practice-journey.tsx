@@ -62,7 +62,7 @@ export function PracticeJourney({ jobId, status, onSavedLabel, onNavigate }: { j
     readJson(`${path}/variations`, controller.signal, beforeActivation ? { status: 400, code: "ACTIVATION_REQUIRED" } : undefined),
     closeOutRead ? closeOutRead.then(finalAccountFromCloseOut) : readJson(`${path}/final-account`, controller.signal),
     closeOutRead ?? readJson(`${path}/final-account/lock`, controller.signal),
-    readJson(`${path}/final-check`, controller.signal, beforeActivation ? { status: 403, code: "FINAL_CHECK_FORBIDDEN" } : undefined),
+    v2 && beforeActivation ? undefined : readJson(`${path}/final-check`, controller.signal, beforeActivation ? { status: 403, code: "FINAL_CHECK_FORBIDDEN" } : undefined),
     readJson(`${path}/customer-invoices`, controller.signal),
     readJson(`${path}/fee-illustration`, controller.signal, { status: 404, code: "NOT_FOUND" }),
    ]);
