@@ -6,7 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { bucket, database, host, migrationUrl, ports, postgresData, refuseDotenvFiles, validatePhoneCertificate, validateSettings } from "./settings.mjs";
 
-import { authSecret, checkDirectory, checkLocalTargets, state, storageData } from "./local-targets.mjs";
+import { authSecret, checkDirectory, checkLocalTargets, fileKey, state, storageData } from "./local-targets.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 process.chdir(root);
@@ -177,6 +177,8 @@ async function start() {
   const phoneEnv = hostEnvironment(["JOBGUARD_V2_PHONE_HOST", "JOBGUARD_V2_PHONE_CERT",
     "JOBGUARD_V2_PHONE_KEY", "JOBGUARD_V2_PHONE_SELF_SIGNED"]);
   const postgres = dockerHost ? startDocker(dockerHost, baseEnv, settings) : await (await import("./embedded.mjs")).startEmbedded();
+  // K6B: forwarded files are kept only in the embedded store, sealed under this local key.
+  if (!dockerHost) fileKey();
   try {
     run(process.execPath, ["tools/v2/bootstrap.mjs", postgres.id, selectedBackend], {
       ...runtimeEnv, ...phoneEnv, JOBGUARD_V2_BACKEND: selectedBackend,
