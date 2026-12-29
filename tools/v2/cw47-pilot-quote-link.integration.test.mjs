@@ -327,6 +327,83 @@ test("CW-47 2348 real PostgreSQL: one real adapter, pilot only; emailed links la
         assert.match(await refused(client, "SELECT app.v2_pilot_issue_customer_link($1,$2,$3,$4,$5,$6,NULL,NULL)", [t1, firmA.job, customer, firmA.digest, "e".repeat(64), "x"]), /CUSTOMER_REFUSED/u);
       });
     });
+
+    // Outside review BE2-P2-2: two requests sent at the same moment by one firm with the same command id for two different
+    // jobs. Neither can see the other's uncommitted row, so without the per-firm command lock both got past the lookup and
+    // each kept a link. The second must wait, then find the first and send nothing. Two real connections, so this setup
+    // COMMITS (the same stubs as above); it is the last probe on this throwaway cluster.
+    await t.test("2391: one firm's command id sent for two jobs at the same moment issues one link", async () => {
+      const t1 = "11111111-1111-4111-8111-111111111111";
+      const id = n => `00000000-0000-4000-a000-${String(n).padStart(12, "0")}`;
+      const firm = { digest: "c".repeat(64), member: id(1) }, other = { digest: "d".repeat(64), member: id(2) };
+      const jobs = [id(11), id(12)], otherJob = id(13), customer = id(3), docs = [id(21), id(22)], otherDoc = id(23);
+      const command = id(900);
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query("CREATE OR REPLACE FUNCTION app.current_actor() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('probe.actor',true),'')::uuid $$");
+      await client.query("CREATE OR REPLACE FUNCTION app.current_tenant() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT '11111111-1111-4111-8111-111111111111'::uuid $$");
+      await client.query("CREATE OR REPLACE FUNCTION app.lp11_policy_tenant() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT '11111111-1111-4111-8111-111111111111'::uuid $$");
+      await client.query(`CREATE OR REPLACE FUNCTION app.authenticate_practice_session(digest text, requested_tenant uuid DEFAULT '11111111-1111-4111-8111-111111111111'::uuid)
+        RETURNS TABLE(tenant_id uuid, membership_id uuid, identity_user_id uuid) LANGUAGE sql STABLE AS $$
+        SELECT requested_tenant, CASE digest WHEN '${firm.digest}' THEN '${firm.member}'::uuid WHEN '${other.digest}' THEN '${other.member}'::uuid END, NULL::uuid $$`);
+      await client.query(`CREATE OR REPLACE FUNCTION app.v2_pilot_issue_customer_link(t uuid, j uuid, c uuid, session_digest text, link_digest text, content text)
+        RETURNS uuid LANGUAGE plpgsql AS $$ BEGIN RETURN current_setting('probe.outbox')::uuid; END $$`);
+      for (const [job, digest, doc] of [[jobs[0], firm.digest, docs[0]], [jobs[1], firm.digest, docs[1]], [otherJob, other.digest, otherDoc]]) {
+        await client.query("INSERT INTO app.job(id,tenant_id,title,practice_session_digest,practice_scenario) VALUES ($1,$2,'Probe job',$3,'home')", [job, t1, digest]);
+        await client.query(`INSERT INTO app.quote_document_version(id,tenant_id,job_id,quote_revision_id,document_version,reference,content_hash,object_key,
+          object_version_id,pdf_byte_length,issuer,customer,snapshot) VALUES ($1,$2,$3,$4,1,'Q-0001',repeat('c',64),'k','v',1,'{}','{"email":"sam@example.com"}','{}')`,
+          [doc, t1, job, id(Number(doc.slice(-2)) + 100)]);
+      }
+      await client.query("COMMIT");
+      const racers = new Pool({ ...connection, database: "jobguard_v2_local", max: 3 });
+      racers.on("error", () => undefined);
+      const [one, two, three] = [await racers.connect(), await racers.connect(), await racers.connect()];
+      let next = 500;
+      // One request as the app sends it, left open (not committed) so the test decides the order.
+      const start = async (conn, who, job, doc) => {
+        await conn.query("BEGIN");
+        await conn.query("SET LOCAL session_replication_role = replica");
+        await conn.query("SET LOCAL app.tenant_id = '11111111-1111-4111-8111-111111111111'");
+        const grant = id(next++), outbox = id(next++);
+        await conn.query(`INSERT INTO app.action_outbox(id,tenant_id,authorization_id,adapter,provider_effect_key,action_type,content_hash,immutable_content,
+          aggregate_revision,policy_version,authorization_expires_at,status) VALUES ($1,$2,$3,'brevo_customer_link',$4,'customer_portal.signin.send',repeat('c',64),'{}',1,
+          'customer-link.pilot.v1',now()+interval '1 day','succeeded')`, [outbox, t1, id(next++), `race-${outbox}`]);
+        await conn.query(`INSERT INTO app.customer_portal_grant(tenant_id,id,company_id,job_id,customer_id,party_binding_id,customer_revision_id,token_digest,
+          issuer_membership_id,outbox_id,issued_at,expires_at,quote_document_id,quote_document_version,quote_document_hash)
+          VALUES ($1,$2,$3,$4,$5,$3,$3,$6,$7,$8,now(),now()+interval '30 days',$9,1,repeat('c',64))`,
+          [t1, grant, id(next++), job, customer, grant.replaceAll("-", "").repeat(2), who.member, outbox, doc]);
+        await conn.query("SELECT set_config('probe.actor',$1,true), set_config('probe.outbox',$2,true)", [who.member, outbox]);
+        return conn.query("SELECT app.v2_pilot_issue_customer_link($1,$2,$3,$4,$5,$6,$7,NULL) AS o",
+          [t1, job, customer, who.digest, "e".repeat(64), `customer-quote-signin-reference.v1:${t1}/${job}/${customer}/${doc}/${"n".repeat(43)}`, command])
+          .then(() => "sent", error => error.message);
+      };
+      try {
+        const pid = (await two.query("SELECT pg_backend_pid() AS p")).rows[0].p;
+        assert.equal(await start(one, firm, jobs[0], docs[0]), "sent", "the first request keeps its link (not yet committed)");
+        const second = start(two, firm, jobs[1], docs[1]);
+        // Another firm with the same id never waits on this firm's request, and gets its own link.
+        assert.equal(await start(three, other, otherJob, otherDoc), "sent");
+        await three.query("COMMIT");
+        // The second request is waiting on the first, not racing past it.
+        let waiting = false;
+        for (let i = 0; i < 50 && !waiting; i += 1) {
+          waiting = (await client.query("SELECT count(*)::int AS n FROM pg_locks WHERE pid=$1 AND NOT granted", [pid])).rows[0].n > 0;
+          if (!waiting) await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        assert.equal(waiting, true, "the second request waits for the first");
+        await one.query("COMMIT");
+        assert.match(await second, /COMMAND_CONFLICT/u, "the second request finds the first and sends nothing");
+        await two.query("ROLLBACK");
+        assert.deepEqual((await client.query("SELECT job_id::text AS j FROM app.v2_pilot_link_command WHERE command_id=$1 ORDER BY job_id", [command])).rows,
+          [{ j: jobs[0] }, { j: otherJob }]);
+        assert.equal(Number((await client.query("SELECT count(*) AS n FROM app.customer_portal_grant WHERE job_id = ANY($1)", [jobs])).rows[0].n), 1, "one link");
+        assert.equal(Number((await client.query("SELECT count(*) AS n FROM app.action_outbox WHERE provider_effect_key LIKE 'race-%'")).rows[0].n), 2,
+          "one email action for this firm, one for the other");
+      } finally {
+        for (const conn of [one, two, three]) { await conn.query("ROLLBACK").catch(() => undefined); conn.release(); }
+        await racers.end();
+      }
+    });
   } finally {
     if (savedMode === undefined) delete process.env.JOBGUARD_ENV; else process.env.JOBGUARD_ENV = savedMode;
     if (client) { await client.query("ROLLBACK").catch(() => undefined); client.release(); }

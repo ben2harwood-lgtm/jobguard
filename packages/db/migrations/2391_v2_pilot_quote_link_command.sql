@@ -8,7 +8,8 @@
 -- 2. app.v2_pilot_issue_customer_link(..., command, replaces) is the only issuer runtime may call. It runs 2348's issuer
 --    (unchanged, now callable by its owner only) and then, in the same transaction:
 --    - the caller's own session, firm and job are checked first; only then is the command looked up, and only among this
---      builder's own jobs;
+--      firm's own commands (a command id is unique per firm, and requests carrying one id wait for each other, so two
+--      sent at the same moment for different jobs can't both get past the lookup);
 --    - the same command again for the same job, version and recipient answers CUSTOMER_LINK_ALREADY_SENT before any
 --      write (a retry or a replay sends nothing); the same command for anything else answers COMMAND_CONFLICT;
 --    - a first send for a quote version that already had a link to the same address (live or ended) answers
@@ -29,9 +30,11 @@ BEGIN
     command_id uuid NOT NULL, replaces_grant_id uuid,
     -- What the command sent, so a reused command id is matched against it (never trusted on its id alone).
     job_id uuid NOT NULL, quote_revision_id uuid NOT NULL, recipient text NOT NULL,
+    -- The firm behind the send (the builder's practice session digest, which the job carries): one command id per firm.
+    firm_digest text NOT NULL,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (tenant_id, grant_id),
-    UNIQUE (tenant_id, job_id, command_id),
+    CONSTRAINT v2_pilot_link_command_firm_command UNIQUE (tenant_id, firm_digest, command_id),
     UNIQUE (tenant_id, replaces_grant_id),
     CHECK (replaces_grant_id IS DISTINCT FROM grant_id),
     FOREIGN KEY (tenant_id, grant_id) REFERENCES app.customer_portal_grant (tenant_id, id),
@@ -68,10 +71,12 @@ BEGIN
    IF NOT EXISTS(SELECT 1 FROM app.job WHERE tenant_id=t AND id=j AND practice_session_digest=session_digest) THEN
     RAISE EXCEPTION 'CUSTOMER_REFUSED' USING ERRCODE='42501'; END IF;
    IF command IS NULL THEN RAISE EXCEPTION 'CUSTOMER_REFUSED' USING ERRCODE='42501'; END IF;
-   -- Then the command, among this builder's own jobs only.
-   SELECT k.* INTO earlier FROM app.v2_pilot_link_command k JOIN app.job jb ON (jb.tenant_id,jb.id)=(k.tenant_id,k.job_id)
-    WHERE k.tenant_id=t AND k.command_id=command AND jb.practice_session_digest=session_digest
-    ORDER BY k.created_at LIMIT 1;
+   -- Then the command, among this firm's own commands only. Requests carrying the same command id for this firm queue
+   -- here until the first one commits or rolls back, so the lookup below always sees an earlier send (whatever its job);
+   -- the firm's unique command id is the backstop.
+   PERFORM pg_advisory_xact_lock(hashtextextended('v2_pilot_link_command|'||t::text||'|'||session_digest||'|'||command::text, 0));
+   SELECT k.* INTO earlier FROM app.v2_pilot_link_command k
+    WHERE k.tenant_id=t AND k.firm_digest=session_digest AND k.command_id=command;
    -- The same command again (a double tap, a retry, an old request replayed long after): never a second link, and
    -- nothing runs. The same id for another job, quote version or recipient is a different request: refused.
    IF earlier.grant_id IS NOT NULL THEN
@@ -96,8 +101,8 @@ BEGIN
    IF replaces IS NULL AND newest IS NOT NULL THEN RAISE EXCEPTION 'CUSTOMER_LINK_ENDED' USING ERRCODE='P0001'; END IF;
    -- Sending again names the link it replaces, which must be this version's newest (2348 has already refused a live one).
    IF replaces IS NOT NULL AND newest IS DISTINCT FROM replaces THEN RAISE EXCEPTION 'QUOTE_CHANGED' USING ERRCODE='P0001'; END IF;
-   INSERT INTO app.v2_pilot_link_command(tenant_id,grant_id,kind,command_id,replaces_grant_id,job_id,quote_revision_id,recipient)
-   VALUES (t,g.id,'quote',command,replaces,j,revision_id,recipient);
+   INSERT INTO app.v2_pilot_link_command(tenant_id,grant_id,kind,command_id,replaces_grant_id,job_id,quote_revision_id,recipient,firm_digest)
+   VALUES (t,g.id,'quote',command,replaces,j,revision_id,recipient,session_digest);
    RETURN o;
   END $issue$;
   REVOKE ALL ON FUNCTION app.v2_pilot_issue_customer_link(uuid,uuid,uuid,text,text,text,uuid,uuid) FROM PUBLIC;

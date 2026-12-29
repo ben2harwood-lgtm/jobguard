@@ -73,10 +73,10 @@ export class V2PilotQuoteSendRepository {
           input.replacesLinkId])).rows[0]!.id;
       return { outboxId };
     }).catch(error => {
-      // Two requests with one command racing past the first check: the second meets the unique command and sent nothing.
-      // (Identical requests wait on 2348's job lock and answer "already sent" there; this is only a mismatched reuse.)
+      // Requests with one command id queue on 2391's per-firm command lock, so this is only a backstop: the firm's unique
+      // command id refused a second link and nothing was kept or sent.
       if ((error as { code?: string })?.code === "23505"
-        && (error as { constraint?: string }).constraint === "v2_pilot_link_command_tenant_id_job_id_command_id_key") throw new Error("COMMAND_CONFLICT");
+        && (error as { constraint?: string }).constraint === "v2_pilot_link_command_firm_command") throw new Error("COMMAND_CONFLICT");
       throw error;
     });
   }
