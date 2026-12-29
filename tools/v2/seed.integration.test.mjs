@@ -12320,7 +12320,19 @@ test("Q99: a V2 practice job issues a customer link; the customer signs in, read
   assert.deepEqual([closed.status, await closed.json()], [401, { code: "UNAUTHENTICATED" }]);
   const command = { version: "customer-quote-acceptance.v1", commandId: randomUUID(), jobId: w.job, expectedJobRevision: view.jobRevision,
     target: { kind: "quote", id: view.quote.id, revision: view.quote.revision, hash: view.quote.hash } };
-  const accepted = await json(await request("/api/customer-portal/quote-accept", { cookies: signedIn.cookie, body: command }));
+  const acceptanceAudit = async () => (await admin.query(
+    "SELECT id, payload->'references'->>'acceptanceId' AS acceptance_id FROM app.audit_event WHERE subject_ref = $1 AND event_type = 'quote.acceptance.customer_authenticated'",
+    [w.documentId])).rows;
+  assert.equal((await q99Accept(signedIn.cookie, { ...view, jobRevision: view.jobRevision + 1 })).status, 401);
+  assert.equal((await admin.query("SELECT id FROM app.quote_acceptance WHERE job_id = $1", [w.job])).rowCount, 0);
+  assert.deepEqual(await acceptanceAudit(), []);
+  const submit = () => request("/api/customer-portal/quote-accept", { cookies: signedIn.cookie, body: command });
+  const accepted = await json(await submit());
+  const events = await acceptanceAudit();
+  assert.deepEqual(events.map(row => row.acceptance_id), [accepted.acceptanceId]);
+  assert.deepEqual(await json(await submit()), accepted);
+  assert.deepEqual(await acceptanceAudit(), events);
+  assert.equal((await admin.query("SELECT id FROM app.quote_acceptance WHERE job_id = $1", [w.job])).rowCount, 1);
   assert.deepEqual([accepted.version, accepted.method], ["customer-quote-accepted.v1", "customer_authenticated"]);
   const { rows: [job] } = await admin.query("SELECT status, accepted_quote_version_id FROM app.job WHERE id = $1", [w.job]);
   assert.deepEqual(job, { status: "accepted", accepted_quote_version_id: w.documentId });

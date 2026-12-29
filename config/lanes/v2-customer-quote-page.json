@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-customer-quote-page": {
+      "branches": ["codex/sandbox/cdx-pm5-quote-page"],
+      "note": "RED cdx-pm5-quote-page. Pilot quote totals, confirmation and accessibility.",
+      "allow": [
+        "apps/web/app/customer/quote/pilot-quote.tsx",
+        "apps/web/app/customer/quote/pilot-quote.module.css",
+        "apps/web/app/customer/quote/pilot-quote.test.tsx",
+        "tools/v2/customer-quote-page.browser.test.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
