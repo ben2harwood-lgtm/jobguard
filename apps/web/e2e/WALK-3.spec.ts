@@ -218,8 +218,8 @@ test("WALK-3 accepts a manually approved £150 extra", async ({ page }) => {
   await expect(tour).toContainText("Step 6 of 9");
   await page.locator('.variation-entry input:not([aria-label])').fill("Fictional extra preparation");
   await page.getByLabel("Variation price (£, optional)").fill("150.00");
-  await page.getByRole("button", { name: "Add proposed variation", exact: true }).click();
-  await page.getByRole("button", { name: "Approve exact revision", exact: true }).click();
+  await page.getByRole("button", { name: "Add extra", exact: true }).click();
+  await page.getByRole("button", { name: "Approve this price", exact: true }).click();
   await expect(page.getByTestId("approved-additions")).toHaveText("£150.00");
   await page.reload();
   // Server-verified proof resumes at extras. Revisit evidence to check that

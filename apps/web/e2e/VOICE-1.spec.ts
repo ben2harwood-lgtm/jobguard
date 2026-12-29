@@ -1,5 +1,6 @@
 import {expect,test,type Page} from "@playwright/test";
 import {openCapture} from "./helpers/capture-journey";
+import { openLineMore } from "./helpers/line-more";
 
 test.setTimeout(120_000);
 const spoken=`JOB: Practice decorating
@@ -23,6 +24,7 @@ test("local-only dictation is reviewed, persisted once, and confirmed",async({pa
   await page.screenshot({path:`test-results/VOICE-1-${test.info().project.name}.png`,fullPage:true});
   const reviewed=page.getByLabel("Words to review");await expect(reviewed).toHaveValue(spoken);await reviewed.fill(`${spoken}\n`);await page.getByRole("button",{name:"Use these words"}).click();await expect(page.getByLabel("Work details")).toHaveValue(`${spoken}\n`);
   const responsePromise=page.waitForResponse(r=>r.url().endsWith("/api/jobs/capture")&&r.request().method()==="POST");await page.getByRole("button",{name:"Make my draft"}).click();const response=await responsePromise;const body=await response.json();expect(body.source).toMatchObject({kind:"browser_local_transcript",text:`${spoken}\n`,audioByteLength:0,acquisition:{processLocally:true,audioUploaded:false,audioStored:false,humanEdited:true}});expect(speechRequests).toEqual([]);
+  await openLineMore(page, "Replace shelves");
   await page.getByRole("button",{name:"Check and edit my draft"}).click();for(const name of["Protect room","Prepare walls","Paint walls","Finish trim","Clean site"])await page.getByRole("button",{name:`Accept ${name}`}).click();await page.getByRole("button",{name:"Dismiss Replace shelves"}).click();await page.getByLabel("Dismissal reason Replace shelves").fill("Not in this practice quote");await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes waste");await page.getByRole("button",{name:"Confirm scope"}).click();await page.reload();await expect(page.getByTestId("capture-method")).toHaveText("On-device dictation · checked by you");
 });
 

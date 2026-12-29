@@ -1,0 +1,63 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw08-slim-price-check": {
+      "branches": [
+        "claude/project-thread-trp08u-cw08"
+      ],
+      "note": "CW-08 (plan to 10, wave 2): on the designed check screen ('Check the work items') each row shows what, how many, price and a tick (Accept); its wording, unit, trade, room, Merge, Split and Dismiss move under the row's own More, and Add a room / Merge selected / Add omitted line / often-missed prompts under one 'Add or combine rows'. A question naming a captured row shows first on that row. Layout only: no saved field, command or server change. The classic review (not designed) is unchanged. e2e specs open a row's More before using an action that moved (helpers/line-more.ts, a no-op on the classic review). Local 360px browser test tools/v2/price-check.browser.test.mjs. CW-26 owns the footer and the customer-details step.",
+      "allow": [
+        "apps/web/app/(designed)/design-fit.css",
+        "apps/web/app/ui/review-proposal.test.tsx",
+        "apps/web/app/ui/review-proposal.tsx",
+        "apps/web/e2e/DEMO-A1-scenarios.spec.ts",
+        "apps/web/e2e/M2-1-order-screen.spec.ts",
+        "apps/web/e2e/M2-2-S.spec.ts",
+        "apps/web/e2e/M4-1-S.spec.ts",
+        "apps/web/e2e/M4-3-S.spec.ts",
+        "apps/web/e2e/M4-7-S.spec.ts",
+        "apps/web/e2e/PRACTICE-FACTS-1.spec.ts",
+        "apps/web/e2e/SBOX-SESSION-1.spec.ts",
+        "apps/web/e2e/SBOX-resume.spec.ts",
+        "apps/web/e2e/SPOKEN-QUOTE-ROWS.spec.ts",
+        "apps/web/e2e/TOMMY-money-gaps.spec.ts",
+        "apps/web/e2e/UIWIRE-15-READ-RECOVERY.spec.ts",
+        "apps/web/e2e/V2-DUI-1a.spec.ts",
+        "apps/web/e2e/V2-DUI-1b.spec.ts",
+        "apps/web/e2e/V2-DUI-2.spec.ts",
+        "apps/web/e2e/V2-DUI-4-found-extra-to-paid.spec.ts",
+        "apps/web/e2e/V2-DUI-4-own-job-to-paid.spec.ts",
+        "apps/web/e2e/V2-SQ-D-rooms.spec.ts",
+        "apps/web/e2e/V2-SQ-E-rooms-quote.spec.ts",
+        "apps/web/e2e/V2-SQ-N-focused-review.spec.ts",
+        "apps/web/e2e/VOICE-1.spec.ts",
+        "apps/web/e2e/helpers/capture-journey.ts",
+        "apps/web/e2e/helpers/customer-invoice-journey.ts",
+        "apps/web/e2e/helpers/line-more.ts",
+        "apps/web/e2e/helpers/recovery-sources.ts",
+        "apps/web/e2e/helpers/spoken-quote-journey.ts",
+        "apps/web/e2e/real-customer-link-recipient.spec.ts",
+        "apps/web/e2e/real-diary-extra-link.spec.ts",
+        "apps/web/e2e/real-fc-recovery-screen-now.spec.ts",
+        "apps/web/e2e/real-fc-typed-recovery.spec.ts",
+        "apps/web/e2e/real-found-extra-to-paid.spec.ts",
+        "apps/web/e2e/real-gap-proof-by-trade.spec.ts",
+        "apps/web/e2e/real-journey-money-status.spec.ts",
+        "apps/web/e2e/real-journey-next-state.spec.ts",
+        "apps/web/e2e/real-journey-next-to-paid.spec.ts",
+        "apps/web/e2e/real-journey-receipt-balance-now.spec.ts",
+        "apps/web/e2e/real-overview-paid-status.spec.ts",
+        "apps/web/e2e/real-own-job-promise.spec.ts",
+        "apps/web/e2e/real-own-job-to-paid.spec.ts",
+        "apps/web/e2e/real-practice-firm-name-invoice.spec.ts",
+        "apps/web/e2e/real-practice-firm-name.spec.ts",
+        "apps/web/e2e/real-proof-keeps-finished.spec.ts",
+        "apps/web/e2e/real-quote-firm-sequence-screen.spec.ts",
+        "apps/web/e2e/real-quote-firm-sequence-server.spec.ts",
+        "apps/web/e2e/real-split-review-recovery.spec.ts",
+        "apps/web/e2e/real-words-natural-items.spec.ts",
+        "tools/v2/price-check.browser.test.mjs"
+      ]
+    }
+  }
+}

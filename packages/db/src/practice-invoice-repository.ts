@@ -8,6 +8,42 @@ import { recordV2CloseOutActor } from "./v2-close-out-authority.js";
 
 const amounts = `to_char(i.issued_on,'YYYY-MM-DD') issued_date,COALESCE((SELECT sum(c.amount_pence) FROM app.customer_credit_note c WHERE(c.tenant_id,c.invoice_id)=(i.tenant_id,i.id)),0) credited_pence,
  COALESCE((SELECT sum(p.amount_pence) FROM app.customer_payment p WHERE(p.tenant_id,p.invoice_id)=(i.tenant_id,i.id) AND NOT EXISTS(SELECT 1 FROM app.customer_payment_reversal r WHERE(r.tenant_id,r.payment_id)=(p.tenant_id,p.id))),0) paid_pence`;
+type Querier = { query<R extends Record<string, unknown> = any>(sql: string, values?: unknown[]): Promise<{ rows: R[] }> };
+/**
+ * Q149B: on the V2 database a final invoice deducts the stage invoices already issued for its job (2322's
+ * app.v2_final_invoice_deduction, written with it and printed on its paper by 2323). Those amounts were invoiced and
+ * are paid on the stage invoices, so they are not owed on the final invoice: they come off its balance, and a receipt
+ * for the amount now due clears it. Main's databases have no such table, so there the column is always 0.
+ */
+export async function finalInvoiceDeductedColumn(client: Querier, alias = "i"): Promise<string> {
+ const present = (await client.query<{ present: boolean }>("SELECT to_regclass('app.v2_final_invoice_deduction') IS NOT NULL AS present")).rows[0]?.present === true;
+ return present
+  ? `COALESCE((SELECT sum(x.net_pence+x.tax_pence) FROM app.v2_final_invoice_deduction x WHERE(x.tenant_id,x.final_invoice_id)=(${alias}.tenant_id,${alias}.id)),0) deducted_pence`
+  : "0::bigint deducted_pence";
+}
+/**
+ * Codex P1 at 27dc9f9e (Q149B): a job's money is its final invoice's reduced balance PLUS its stage invoices.
+ * Stage invoices live in their own V2 tables (2322), so every job-level total and payment label adds them here:
+ * each stage invoice with its unreversed receipts. Main's databases have no such table, so there it is empty.
+ */
+export type StageInvoiceFact = { id: string; number: string; totalPence: number; paidPence: number; creditedPence: 0; balancePence: number; customerCreditPence: number };
+export async function stageInvoiceFacts(client: Querier, tenantId: string, jobIds: readonly string[]): Promise<Map<string, StageInvoiceFact[]>> {
+ const facts = new Map<string, StageInvoiceFact[]>();
+ if (jobIds.length === 0) return facts;
+ const present = (await client.query<{ present: boolean }>("SELECT to_regclass('app.v2_stage_invoice') IS NOT NULL AS present")).rows[0]?.present === true;
+ if (!present) return facts;
+ const rows = (await client.query<any>(`SELECT s.job_id,s.id,s.invoice_number,s.total_pence,
+   COALESCE((SELECT sum(p.amount_pence) FROM app.v2_stage_invoice_payment p WHERE(p.tenant_id,p.job_id,p.stage_invoice_id)=(s.tenant_id,s.job_id,s.id)
+    AND NOT EXISTS(SELECT 1 FROM app.v2_stage_invoice_payment_reversal x WHERE(x.tenant_id,x.payment_id)=(p.tenant_id,p.id))),0) paid_pence
+  FROM app.v2_stage_invoice s WHERE s.tenant_id=$1 AND s.job_id=ANY($2::uuid[]) ORDER BY s.job_id,s.created_at,s.id`, [tenantId, jobIds])).rows;
+ for (const row of rows) {
+  const total = checkedPence(row.total_pence), paid = checkedPence(row.paid_pence);
+  const list = facts.get(row.job_id) ?? [];
+  list.push({ id: row.id, number: row.invoice_number, totalPence: total, paidPence: paid, creditedPence: 0, balancePence: Math.max(0, total - paid), customerCreditPence: Math.max(0, paid - total) });
+  facts.set(row.job_id, list);
+ }
+ return facts;
+}
 function checkedPence(value: unknown): number {
   const n = Number(value);
   if (!Number.isSafeInteger(n) || n < 0 || n > 1_000_000_000_000) throw new Error("INVOICE_AMOUNT_INVALID");
@@ -21,11 +57,18 @@ function calendarDate(value: string | Date): string {
 export class PracticeInvoiceRepository {
  constructor(readonly pool: Pool) {}
  private map(row: any) {
-  const total=checkedPence(row.total_pence), credited=checkedPence(row.credited_pence??0), paid=checkedPence(row.paid_pence??0), debt=Math.max(0,total-credited);
-  return {id:row.id,number:row.invoice_number,issuedOn:calendarDate(row.issued_date??row.issued_on),recipient:"practice-customer@example.invalid",pdfSha256:row.pdf_sha256.trim(),finalAccountRevisionId:row.final_account_revision_id,sourceHash:row.source_hash.trim(),netPence:checkedPence(row.net_pence),taxPence:checkedPence(row.tax_pence),totalPence:total,balancePence:Math.max(0,debt-paid),customerCreditPence:Math.max(0,paid-debt),paidPence:paid,creditedPence:credited,delivery:"simulated_delivery" as const};
+  const total=checkedPence(row.total_pence), credited=checkedPence(row.credited_pence??0), paid=checkedPence(row.paid_pence??0), deducted=checkedPence(row.deducted_pence??0), debt=Math.max(0,total-credited-deducted);
+  return {id:row.id,number:row.invoice_number,issuedOn:calendarDate(row.issued_date??row.issued_on),recipient:"practice-customer@example.invalid",pdfSha256:row.pdf_sha256.trim(),finalAccountRevisionId:row.final_account_revision_id,sourceHash:row.source_hash.trim(),netPence:checkedPence(row.net_pence),taxPence:checkedPence(row.tax_pence),totalPence:total,balancePence:Math.max(0,debt-paid),customerCreditPence:Math.max(0,paid-debt),paidPence:paid,creditedPence:credited,deductedPence:deducted,delivery:"simulated_delivery" as const};
  }
  async list(context:VerifiedTenantContext,jobId:string) {
-  return withTenant(this.pool,context,async db=>(await db.$client.query<any>(`SELECT i.*,${amounts} FROM app.customer_invoice i WHERE i.tenant_id=$1 AND i.job_id=$2 ORDER BY i.created_at,i.id`,[context.tenantId,jobId])).rows.map(row=>this.map(row)));
+  return withTenant(this.pool,context,async db=>(await db.$client.query<any>(`SELECT i.*,${amounts},${await finalInvoiceDeductedColumn(db.$client)} FROM app.customer_invoice i WHERE i.tenant_id=$1 AND i.job_id=$2 ORDER BY i.created_at,i.id`,[context.tenantId,jobId])).rows.map(row=>this.map(row)));
+ }
+ /** The job's final invoices and its stage invoices, read in one transaction so the job-level payment label sees one moment. */
+ async listWithStages(context:VerifiedTenantContext,jobId:string) {
+  return withTenant(this.pool,context,async db=>{
+   const invoices=(await db.$client.query<any>(`SELECT i.*,${amounts},${await finalInvoiceDeductedColumn(db.$client)} FROM app.customer_invoice i WHERE i.tenant_id=$1 AND i.job_id=$2 ORDER BY i.created_at,i.id`,[context.tenantId,jobId])).rows.map(row=>this.map(row));
+   return {invoices,stageInvoices:(await stageInvoiceFacts(db.$client,context.tenantId,[jobId])).get(jobId)??[]};
+  });
  }
  async listForJobs(context:VerifiedTenantContext,jobIds:readonly string[],digest:string) {
   if(!/^[0-9a-f]{64}$/u.test(digest))throw new PracticeAccessError("UNAUTHENTICATED");
@@ -34,7 +77,7 @@ export class PracticeInvoiceRepository {
    // The owned job anchors the LEFT JOIN: an authorized empty group is a fact,
    // whereas absent ownership never manufactures an empty invoice list.
    const rows=(await db.$client.query<any>(`${practiceOwnedJobsSql("$2")}
-    SELECT j.id group_job_id,i.*,${amounts} FROM app.job j
+    SELECT j.id group_job_id,i.*,${amounts},${await finalInvoiceDeductedColumn(db.$client)} FROM app.job j
     LEFT JOIN app.customer_invoice i ON(i.tenant_id,i.job_id)=(j.tenant_id,j.id)
     WHERE j.tenant_id=$1 AND j.id=ANY($3::uuid[]) AND j.id IN(SELECT id FROM practice_owned_job)
     AND NOT EXISTS(SELECT 1 FROM app.sandbox_run r WHERE(r.tenant_id,r.job_id)=(j.tenant_id,j.id))
@@ -46,7 +89,8 @@ export class PracticeInvoiceRepository {
     groups.set(row.group_job_id,invoices);
    }
    if(jobIds.some(id=>!groups.has(id)))throw new PracticeAccessError("NOT_FOUND");
-   return [...groups].map(([jobId,invoices])=>({jobId,invoices}));
+   const stages=await stageInvoiceFacts(db.$client,context.tenantId,[...groups.keys()]);
+   return [...groups].map(([jobId,invoices])=>({jobId,invoices,stageInvoices:stages.get(jobId)??[]}));
   });
  }
  async issue(context:VerifiedTenantContext,input:{jobId:string;finalAccountRevisionId:string;actorMembershipId:string;commandId:string;recipient:string;issuedOn:string}) {
@@ -64,7 +108,7 @@ export class PracticeInvoiceRepository {
    const r=(await db.$client.query<any>(`SELECT * FROM app.issue_practice_customer_invoice($1,$2,$3,$4,$5,$6,$7::date)`,[context.tenantId,input.jobId,input.finalAccountRevisionId,input.actorMembershipId,input.commandId,input.recipient,input.issuedOn])).rows[0];
    const seen=(await db.$client.query(`SELECT 1 FROM app.audit_event WHERE tenant_id=$1 AND event_type='customer_invoice.synthetic_issued' AND payload->'references'->>'invoiceId'=$2`,[context.tenantId,r.invoice_id])).rowCount;
    if(!seen)await appendAuditBatch(db,[{id:randomUUID(),version:"audit.v1",actorRef:`membership:${input.actorMembershipId}`,eventType:"customer_invoice.synthetic_issued",subjectType:"job",subjectRef:input.jobId,payload:{references:{invoiceId:r.invoice_id,finalAccountRevisionId:input.finalAccountRevisionId},hashes:{pdfSha256:r.pdf_sha256,sourceHash:r.source_hash},classifications:{action:"commercial",delivery:"operational"}}}]);
-   return this.map((await db.$client.query<any>(`SELECT i.*,${amounts} FROM app.customer_invoice i WHERE i.tenant_id=$1 AND i.id=$2`,[context.tenantId,r.invoice_id])).rows[0]);
+   return this.map((await db.$client.query<any>(`SELECT i.*,${amounts},${await finalInvoiceDeductedColumn(db.$client)} FROM app.customer_invoice i WHERE i.tenant_id=$1 AND i.id=$2`,[context.tenantId,r.invoice_id])).rows[0]);
   });
  }
  async artifact(context:VerifiedTenantContext,jobId:string,invoiceId:string) {
@@ -73,7 +117,7 @@ export class PracticeInvoiceRepository {
  async creditView(context:VerifiedTenantContext,jobId:string,invoiceId:string) {
   return withTenant(this.pool,context,async db=>{
    // Balance and history must share a statement snapshot under READ COMMITTED.
-   const invoice=(await db.$client.query<any>(`SELECT i.*,${amounts},COALESCE((
+   const invoice=(await db.$client.query<any>(`SELECT i.*,${amounts},${await finalInvoiceDeductedColumn(db.$client)},COALESCE((
     SELECT jsonb_agg(jsonb_build_object('id',c.id,'credit_number',c.credit_number,'net_pence',c.net_pence,
      'tax_pence',c.tax_pence,'total_pence',c.total_pence,'reason',c.reason,'pdf_sha256',c.pdf_sha256,
      'approved_at',c.approved_at,'source_invoice_hash',c.source_invoice_hash) ORDER BY c.created_at,c.id) FROM app.customer_credit_note c
@@ -131,7 +175,7 @@ export class PracticeInvoiceRepository {
   // One SQL statement means balances and their receipt history use one snapshot,
   // including when another connection records or reverses a payment concurrently.
   return withTenant(this.pool,context,async db=>{
-   const row=(await db.$client.query<any>(`SELECT i.*,${amounts},COALESCE((
+   const row=(await db.$client.query<any>(`SELECT i.*,${amounts},${await finalInvoiceDeductedColumn(db.$client)},COALESCE((
     SELECT jsonb_agg(jsonb_build_object(
      'id',p.id,'paidOn',to_char(p.paid_on,'YYYY-MM-DD'),'amountPence',p.amount_pence,
      'method',p.method,'reference',p.reference,'recordedAt',p.created_at,

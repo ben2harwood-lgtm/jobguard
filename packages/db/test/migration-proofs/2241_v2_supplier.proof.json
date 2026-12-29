@@ -1,6 +1,0 @@
-{
-  "migration": "2241_v2_supplier.sql",
-  "lp0": [],
-  "upgrade": [],
-  "tenancy": []
-}

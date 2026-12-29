@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-pilot-money-reads": {
+      "note": "Opus: in the pilot, the job's Money tab and value page no longer ask for the value receipt (its fees are an illustration), and Business value leaves out the illustrated fees and subscription and has no button on Money for now; a payment schedule read before the quote is accepted is a plain note, not an error.",
+      "branches": [
+        "claude/project-thread-fwjnnb-pilot-money-reads",
+        "claude/pilot-money-reads-local"
+      ],
+      "allow": [
+        "apps/web/app/(designed)/home-screens.tsx",
+        "apps/web/app/(designed)/jobs/[id]/money/page.test.tsx",
+        "apps/web/app/(designed)/jobs/[id]/money/page.tsx",
+        "apps/web/app/(designed)/money/page.tsx",
+        "apps/web/app/(designed)/real-designed-screens.test.tsx",
+        "apps/web/app/api/jobs/[id]/payment-schedule/route.test.ts",
+        "apps/web/app/api/jobs/[id]/payment-schedule/route.ts",
+        "apps/web/app/jobs/[id]/value/page.tsx",
+        "apps/web/app/ui/business-value-v3.test.tsx",
+        "apps/web/app/ui/business-value-v3.tsx",
+        "apps/web/app/ui/mapped-value-receipt.tsx",
+        "apps/web/app/ui/v2-payment-schedule-poll.test.tsx",
+        "apps/web/app/ui/v2-payment-schedule.tsx",
+        "apps/web/app/value/page.tsx"
+      ]
+    }
+  }
+}

@@ -1,3 +1,4 @@
+import { CrewBriefTranslationApplication } from "./crew-brief-translation.application.js";
 // V2-K5A: builder-only working payment schedule.
 import { PaymentScheduleApplication } from "./payment-schedule.application.js";
 import { V2CloseOutApplication } from "./v2-close-out.application.js";
@@ -49,6 +50,7 @@ import { QuoteApplication } from "../quote/quote.application.js";
 import { WorkPlanApplication } from "./work-plan.application.js";
 import { MeasurementApplication } from "./measurement.application.js";
 import { MaterialsApplication } from "./materials.application.js";
+import { FirmDefaultApplication } from "./firm-default.application.js";
 // V2 b1a walk session record
 import { WalkApplication } from "./walk.application.js";
 import { CrewContactApplication } from "./crew-contact.application.js";
@@ -62,6 +64,7 @@ import { CrewBriefApplication } from "./crew-brief.application.js";
 import { CrewDayListApplication } from "./crew-day-list.application.js";
 import { PriceBookApplication } from "./price-book.application.js";
 import { CustomerImportApplication } from "./customer-import.application.js";
+import { PracticeJobApplication } from "./practice-job.application.js";
 import { SiteAttendanceApplication } from "./site-attendance.application.js";
 // V2-C6
 import { QuoteAddLineApplication } from "./quote-add-line.application.js";
@@ -165,6 +168,8 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     jobChanges: new V2JobChangesApplication(dependencies.pool, dependencies.sessionId),
     // V2-DF-11: read-only accounts CSV export.
     accountsExport: new AccountsExportApplication(dependencies.pool, dependencies.sessionId),
+    // V2-D4B: request-scoped practice translation.
+    crewBriefTranslations: new CrewBriefTranslationApplication(dependencies.pool, dependencies.sessionId),
     // V2-K5A
     paymentSchedule: new PaymentScheduleApplication(dependencies.pool, dependencies.sessionId),
     closeOut: new V2CloseOutApplication(dependencies.pool, dependencies.sessionId),
@@ -183,6 +188,8 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     suppliers: new SupplierApplication(dependencies.pool, dependencies.sessionId),
     // V2-K8: no outbound actions.
     hires: new HireApplication(dependencies.pool, dependencies.sessionId),
+    // Q147 V2-DF-16: the firm's own defaults, pre-fill only, builder-only.
+    firmDefaults: new FirmDefaultApplication(dependencies.pool, dependencies.sessionId),
     // V2-E1 open facts.
     openFacts: new OpenFactApplication(dependencies.pool, dependencies.sessionId),
     // V2-DF-12: how long the job is kept, its export, and erasing saved words once that time is over.
@@ -195,6 +202,8 @@ export function createWorkspaceApplication(dependencies: { pool: Pool; sessionId
     invoiceNumberRun: new InvoiceNumberRunApplication(dependencies.pool, dependencies.sessionId), siteAttendance, quoteLines,
     // Q151 V2-DF-6a: bring your customers in from a pasted list.
     customerImport: new CustomerImportApplication(dependencies.pool, dependencies.sessionId),
+    // CW-22 guided first job: the firm's practice job.
+    practiceJobs: new PracticeJobApplication(dependencies.pool, dependencies.sessionId),
     materialsEnquiry: new MaterialsApplication(dependencies.pool, dependencies.sessionId),
     // V2-B1A walk session record.
     walk: new WalkApplication(dependencies.pool, dependencies.sessionId), commercialIntegrityV3: Object.freeze({

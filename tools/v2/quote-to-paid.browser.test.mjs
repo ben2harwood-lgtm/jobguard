@@ -3,6 +3,7 @@
 // the job finished on site. Every money figure is checked to the penny; a second firm sees none of the job at each
 // step; and the only message, the quote, goes to the local catcher. The rest stops at the named blockers below.
 import assert from "node:assert/strict";
+import { registerVoiceMethodProof } from "./test/one-voice-method.mjs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -124,9 +125,12 @@ for (const width of [360, 1280]) {
       const disposal = page.getByLabel(/Answer Confirm disposal/u);
       if (await disposal.count()) await disposal.fill("Builder removes fictional waste");
       await click("Confirm scope");
+      // Under next dev the first /confirm compiles its route (about 30 s here, longer on a busy runner), so the
+      // 60 s default wait for "Price the work" was flaky (20 and 22 Dec). Give it the slow wait.
+      await expect(page.getByRole("button", { name: "Price the work", exact: true })).toBeEnabled(slow);
       await click("Price the work");
       await expect(page.locator(".quote-editor")).toHaveAttribute("data-quote-ready", "true", slow);
-      await expect(page.getByTestId("quote-net")).toHaveText(`GBP ${pounds(net)}`);
+      await expect(page.getByTestId("quote-net")).toHaveText(`£${pounds(net)}`);
       await click("Save draft revision");
       await expect(page.getByTestId("quote-revision")).toHaveText("1", slow);
       const previewed = page.waitForResponse(response => response.url().endsWith(`/api/jobs/${jobId}/quotes/preview`), slow);
@@ -230,3 +234,5 @@ for (const width of [360, 1280]) {
     assert.deepEqual(offOrigin, [], "every request stays on the practice origin");
   });
 }
+
+registerVoiceMethodProof(() => ({ browser, session: builderSession }));

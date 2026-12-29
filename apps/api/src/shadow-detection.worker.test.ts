@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { parseObservation, sha256 } from "@jobguard/core";
-import { ShadowDetectionWorker, type ShadowWorkerPorts } from "./shadow-detection.worker.js";
+import { ShadowDetectionWorker, startsShadowDetection, type ShadowWorkerPorts } from "./shadow-detection.worker.js";
 const { testTenantContext } = await import(new URL("../../../packages/db/test/tenant-context-test-utils.ts", import.meta.url).href);
 const tenantId = "10000000-0000-4000-8000-000000000001", jobId = "10000000-0000-4000-8000-000000000002";
 const task = { version: "shadow-detection-task.v1", tenantId, jobId };
@@ -176,4 +176,16 @@ describe("SV-3 structural isolation of every builder success/error/effect path",
    expect(forbidden.test(`SELECT * FROM app.${name}`)).toBe(true);
   expect(capabilities.has("ShadowObservationReader")).toBe(true);expect(capabilities.has("ShadowDetectionRepository")).toBe(true);
  });
+});
+describe("PH-1 pilot worker start", () => {
+  it("skips shadow detection's start only in V2 pilot mode; a queued task there still refuses", async () => {
+    expect(startsShadowDetection({ JOBGUARD_LOCAL_V2: "1", JOBGUARD_ENV: "pilot_no_charge" })).toBe(false);
+    for (const env of [{}, { JOBGUARD_ENV: "pilot_no_charge" }, { JOBGUARD_LOCAL_V2: "1", JOBGUARD_ENV: "synthetic_demo" }, { JOBGUARD_ENV: "production" }]) {
+      expect(startsShadowDetection(env)).toBe(true);
+    }
+    const p = ports(), worker = new ShadowDetectionWorker(p, "pilot_no_charge", () => at);
+    await expect(worker.start()).rejects.toThrow("SHADOW_SYNTHETIC_ONLY");
+    await expect(worker.execute(testTenantContext(tenantId), task)).rejects.toThrow("SHADOW_SYNTHETIC_ONLY");
+    expect(p.read).not.toHaveBeenCalled();
+  });
 });

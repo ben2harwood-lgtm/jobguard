@@ -24,6 +24,9 @@ export const paymentScheduleTaskDoneV1 = z.strictObject({
   version: z.literal("payment-schedule-task-done.v1"), commandId: z.uuid(), jobId: z.uuid(),
   quoteRevisionId: z.uuid(), expectedVersion: z.number().int().min(1).max(2_147_483_647),
   scopeItemId: z.uuid(), taskKey: z.string().min(1).max(40),
+  // PS-04: an approved extra's task names the approved revision the builder was shown. A later approval (an extra
+  // that grew) makes it stale, so the confirmation is refused rather than freezing money for work never confirmed.
+  variationRevisionId: z.uuid().optional(),
 });
 // V2-K5B-1: a draft of a deposit or stage invoice, made from the stage's frozen row. Never issued or sent.
 export const stageDraftCommandV1 = z.strictObject({
@@ -40,7 +43,7 @@ export type PaymentScheduleSet = z.infer<typeof paymentScheduleSetV1>;
 export class PaymentScheduleError extends Error {
   constructor(readonly code: "SCHEDULE_INVALID" | "SCHEDULE_STALE" | "SCHEDULE_REPLAY_CONFLICT" |
     "SCHEDULE_ACCEPTANCE_REQUIRED" | "SCHEDULE_BUILDER_REQUIRED" | "STAGE_NOT_DUE" | "STAGE_DRAFT_LIVE" |
-    "STAGE_DRAFT_NOT_FOUND" | "STAGE_DRAFT_COMMAND_CONFLICT") { super(code); }
+    "STAGE_DRAFT_NOT_FOUND" | "STAGE_DRAFT_COMMAND_CONFLICT" | "SCHEDULE_RECONCILE_CONFLICT") { super(code); }
 }
 export const pounds = (pence: number) => {
   const exact = BigInt(money(pence).pence);
@@ -135,6 +138,7 @@ export function replayPaymentSchedule(total: number, stages: PaymentStage[], fac
   const amounts = initialStageAmounts(total, stages);
   const agreed = [...amounts];
   const due = stages.map(() => false);
+  const allocations = stages.map(() => new Map<string, number>());
   const variations = new Map<string, number>();
   const priorVariations = new Map<string, number>();
   let extras = 0;
@@ -155,6 +159,10 @@ export function replayPaymentSchedule(total: number, stages: PaymentStage[], fac
     // The rounding remainder goes to the last stage with a share, so an agreed 0% stage never receives money.
     const last = planned.reduce((found, index, position) => weights[index]! > 0 ? position : found, planned.length - 1);
     const change = money(unallocated + delta).pence;
+    // PS-06 (desktop Codex P2 at 45f4d78c): a change of no money (a description-only revision, or an addition that
+    // only clears a carried shortfall) leaves every planned stage exactly as it is. Re-sharing the same total over the
+    // stages still planned would move rounding pennies from one stage to another.
+    if (change === 0) { unallocated = 0; return; }
     const target = money(current + change).pence;
     // Desktop Codex P1 at 297ca189: when every planned stage was agreed at nothing (a 0% completion after a 100%
     // deposit), a change has no agreed share to follow, so it is carried as unscheduled, never put on a 0% stage.
@@ -191,17 +199,28 @@ export function replayPaymentSchedule(total: number, stages: PaymentStage[], fac
     const delta = money(fact.pence).pence - (variations.get(fact.variationId) ?? 0);
     variations.set(fact.variationId, fact.pence);
     extras = money(extras + delta).pence;
+    // Counted approvals order the replay. Only the pennies actually shared into this stage
+    // belong on its draft, net of any revisions to the same extra.
+    const previous = [...amounts];
     share(delta);
+    if (delta === 0) continue; // Re-rounding the remaining stages isn't a share of a free change.
+    amounts.forEach((amount, index) => {
+      if (amount === previous[index]) return;
+      const stage = allocations[index]!;
+      const net = (stage.get(fact.variationId) ?? 0) + (amount - previous[index]!);
+      if (net === 0) stage.delete(fact.variationId);
+      else stage.set(fact.variationId, net);
+    });
   }
   const before = [...priorVariations.values()].reduce((sum, pence) => money(sum + pence).pence, 0);
-  return { amounts, due, extrasBeforeSchedule: before, extrasSinceSchedule: extras, unscheduledExtras: unallocated };
+  return { amounts, due, allocations, extrasBeforeSchedule: before, extrasSinceSchedule: extras, unscheduledExtras: unallocated };
 }
 
 export function projectPaymentSchedule(total: number, stages: PaymentStage[], facts: ScheduleFact[], now: string,
   frozen: FrozenStage[] = []) {
   const result = replayPaymentSchedule(total, stages, facts, now, frozen);
   const frozenIndexes = new Set(frozen.map(row => row.index));
-  return { stages: stages.map((stage, index) => ({ ...stage, amount: pounds(result.amounts[index]!),
+  return { allocations: result.allocations, stages: stages.map((stage, index) => ({ ...stage, amount: pounds(result.amounts[index]!),
     status: result.due[index] ? "due" as const : "planned" as const, frozen: frozenIndexes.has(index) })),
   extrasBeforeSchedule: pounds(result.extrasBeforeSchedule),
   extrasSinceSchedule: pounds(result.extrasSinceSchedule), unscheduledExtras: pounds(result.unscheduledExtras) };

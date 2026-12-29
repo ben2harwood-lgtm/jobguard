@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw23-suggest-days": {
+      "branches": [
+        "claude/cw23-suggest-days-4lzypu"
+      ],
+      "note": "CW-23 (plan to 10 wave 2): \"Suggest days\" on the work plan. A pure core rule fills each task that has no day from its time and plan order, Monday to Friday, skipping England and Wales bank holidays, from the start day the builder picks. The days are saved as ordinary work-plan edits together (one transaction, the plan version the builder saw). Days already set stay. Nothing is sent. No migration.",
+      "allow": [
+        "packages/core/src/suggest-days.ts",
+        "packages/core/src/suggest-days.test.ts",
+        "packages/core/src/index.ts",
+        "apps/api/src/workspace/work-plan.application.ts",
+        "apps/api/src/workspace/work-plan-suggest-days.application.test.ts",
+        "apps/web/app/api/v2-backend/jobs/[id]/work-plan/suggest-days/route.ts",
+        "apps/web/app/api/v2-backend/jobs/[id]/work-plan/suggest-days/route.test.ts",
+        "apps/web/app/(designed)/jobs/[id]/work/work-plan.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/work-plan.test.tsx",
+        "tools/v2/suggest-days.browser.test.mjs"
+      ]
+    }
+  }
+}

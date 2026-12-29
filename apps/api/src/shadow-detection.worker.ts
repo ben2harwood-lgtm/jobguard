@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { AiGatewayError } from "@jobguard/ai";
-import { detectShadowObservations, type Observation, type ShadowCapture, type ShadowProposal } from "@jobguard/core";
+import { detectShadowObservations, v2FeatureMode, type Observation, type ShadowCapture, type ShadowProposal } from "@jobguard/core";
 import type { VerifiedTenantContext } from "@jobguard/db";
 const taskV1 = z.object({ version: z.literal("shadow-detection-task.v1"), tenantId: z.guid({ error: "Invalid uuid" }), jobId: z.guid({ error: "Invalid uuid" }) }).strict();
 export class ShadowWorkerError extends Error {
@@ -12,6 +12,15 @@ export interface ShadowWorkerPorts {
   read(context: VerifiedTenantContext, request: { version: "shadow-observation-read.v1"; jobId: string }): Promise<{ observations: readonly Observation[]; captures: readonly ShadowCapture[] }>;
   propose(observation: Observation, fixtureId: string, at: string): Promise<{ proposals: readonly ShadowProposal[] }>;
   persist(context: VerifiedTenantContext, request: { version: "shadow-detection-batch.v1"; jobId: string; observations: readonly Observation[]; captures: readonly ShadowCapture[]; proposals: readonly ShadowProposal[] }): Promise<unknown>;
+}
+/**
+ * PH-1: the V2 pilot worker (JOBGUARD_LOCAL_V2=1 + pilot_no_charge) runs without shadow detection, which is synthetic
+ * fixtures only: its start check would otherwise stop the whole worker. Every other environment still starts it, so
+ * anything that isn't synthetic_demo still refuses at start, as before. In the pilot any queued shadow task still
+ * refuses in execute (SHADOW_SYNTHETIC_ONLY).
+ */
+export function startsShadowDetection(env: Readonly<Record<string, string | undefined>>): boolean {
+  return v2FeatureMode(env) !== "pilot";
 }
 /** Context is supplied per invocation; never stored on the service or inside a port container. */
 export class ShadowDetectionWorker {

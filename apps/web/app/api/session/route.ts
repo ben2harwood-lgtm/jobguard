@@ -4,10 +4,12 @@ import { issuePracticeSession } from "@jobguard/db";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { pageSessionBinding } from "../../lib/page-session";
+import { practiceModeOpen } from "../../lib/practice-mode";
 import { syntheticPool, hasSyntheticSession, syntheticWorkspace } from "../../lib/synthetic-server";
 
 export async function GET() {
-  if (process.env.JOBGUARD_ENV !== "synthetic_demo") return NextResponse.json({code:"UNAUTHENTICATED"},{status:401});
+  // CW-46: the V2 pilot reads its linked practice session too. POST (a new anonymous practice session) stays rehearsal only.
+  if (!practiceModeOpen()) return NextResponse.json({code:"UNAUTHENTICATED"},{status:401});
   const sessionId = (await cookies()).get("jg_session")?.value;
   if (!sessionId || !hasSyntheticSession(sessionId)) return NextResponse.json({ code: "UNAUTHENTICATED" }, { status: 401 });
   // `pageSession` binds the page to this session: reads like Sent send it back, so a later account switch in another tab is refused.
