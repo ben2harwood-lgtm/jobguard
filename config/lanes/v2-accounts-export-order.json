@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-accounts-export-order": {
+      "branches": ["codex/sandbox/cdx-q2-export-number-order"],
+      "note": "RED cdx-q2-export-number-order. Numeric order within each issue day for the accounts export. Read only.",
+      "allow": [
+        "packages/db/src/v2-accounts-export.ts",
+        "packages/db/src/v2-accounts-export.test.ts",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

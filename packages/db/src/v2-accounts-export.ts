@@ -273,6 +273,12 @@ export class AccountsExportRepository {
     // H1 EX-01: the read stops one past the largest limit, so check that before QuickBooks' credits are taken out;
     // otherwise a period full of credits could hide the invoices or bills after the read stopped.
     if (all.length > accountsExportLimit("payments", "xero")) throw new AccountsExportError("ACCOUNTS_EXPORT_TOO_MANY_ROWS", limit);
+    // Keep issue day first. Within a day compare document numbers naturally (INV-99 before INV-100)
+    // before QuickBooks separates the credits. Equal numbers retain the query's byte order.
+    if (query.kind === "invoices") {
+      const numbers = new Intl.Collator("en-GB", { numeric: true });
+      (all as InvoiceRow[]).sort((a, b) => a.date.localeCompare(b.date) || numbers.compare(a.number, b.number));
+    }
     const { rows, leftOut } = splitForFormat(query.format, all);
     if (rows.length > limit) throw new AccountsExportError("ACCOUNTS_EXPORT_TOO_MANY_ROWS", limit);
     if (leftOut.length > ACCOUNTS_EXPORT_LEFT_OUT_LIMIT) {
