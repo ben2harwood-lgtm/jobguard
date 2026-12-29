@@ -19704,6 +19704,11 @@ test("Q147: 2358 is safe to run twice and the defaults table is firm-locked, own
   assert.match(resolver.prosrc, /WHEN 'inbound_mail' THEN/u, "2184's arms are kept");
   assert.match(resolver.prosrc, /WHEN 'imported_party' THEN/u, "2303's arm is kept");
   assert.deepEqual([resolver.prosecdef, resolver.runtime], [true, false]);
+  // 2358 alone takes Q146's later supplier arm back out; the bootstrap runs 2397 after it (-- v2-after 2358), so rerun it
+  // here too, and later tests see the resolver as a started stack has it.
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2397_v2_supplier.sql", import.meta.url), "utf8"));
+  const { rows: [after] } = await admin.query("SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_audit_event_firm(uuid, text, text)'::regprocedure");
+  assert.match(after.prosrc, /WHEN 'firm_default' THEN[\s\S]*WHEN 'supplier' THEN/u, "2397 keeps 2358's arm and adds the supplier's");
 });
 
 // Q98 V2-FL-CATALOG, folded into #1110: last, so every flow above has left its rows in the practice tenant.
