@@ -2,7 +2,9 @@
 // on every action, so a grant lost mid-upload stops the next step. Real PostgreSQL. Made-up data only.
 import { createHash, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { ResumableEvidenceService, SiteExtraRepository, withTenant, type AuthenticatedMembership } from "../src/index.js";
+import { applyMigration, startBeforeMigration } from "./contractor-practice-session-fixtures.js";
+import { fixture } from "./extra-fixtures.js";
+import { EvidenceService, generatePracticePng, ResumableEvidenceService, SiteExtraRepository, withTenant, type AuthenticatedMembership } from "../src/index.js";
 import * as audit from "../src/audit.js";
 import { testActorContext } from "./tenant-context-test-utils.js";
 import { cluster, siteFixture, input, command, type SiteFixture } from "./site-extra-fixtures.js";
@@ -148,3 +150,60 @@ describe("E-b resumable evidence re-checks contractor job cover on every action"
     expect(String(row.sha256).trim()).toBe(sha);
   });
 });
+
+it("0834 ends unfinished legacy transfers and preserves completed evidence and ordinary uploads", async () => {
+  const migration = "0834_evidence_upload_actor.sql";
+  const legacy = await startBeforeMigration(migration, "jobguard_synthetic_demo");
+  try {
+    const { ctx, p, jobId } = await fixture(legacy);
+    const { tenantId, membershipId, identityUserId } = p;
+    const png = generatePracticePng(), digest = createHash("sha256").update(png).digest("hex");
+    const ordinary = new EvidenceService(legacy.runtime, {
+      createUploadUrl: async () => "synthetic.invalid", createDownloadUrl: async () => "synthetic.invalid",
+      deleteExactVersion: async () => undefined,
+      readExactVersion: async (key, versionId) => ({ key, versionId, bytes: png, byteLength: png.length, contentType: "image/png" }),
+    });
+    const begin = async () => (await ordinary.beginUpload(ctx, { jobId, contentType: "image/png",
+      expectedSha256: digest, maximumBytes: png.length, expiresAt: new Date(Date.now() + 3600000) })).id;
+    const finish = (uploadId: string) => ordinary.finalize(ctx, { uploadId, objectVersionId: "v1", evidenceType: "site_photo" });
+    const empty = await begin(), partial = await begin(), quarantined = await begin(), complete = await begin(), standard = await begin();
+    await withTenant(legacy.runtime, ctx, async db => {
+      for (const id of [partial, quarantined, complete]) {
+        await db.$client.query("INSERT INTO app.synthetic_evidence_chunk(tenant_id,upload_id,byte_offset,bytes) VALUES($1,$2,0,$3)",
+          [tenantId, id, id === partial ? png.subarray(0, 10) : png]);
+      }
+      await db.$client.query("UPDATE app.evidence_upload SET state='quarantined',object_version_id='v1' WHERE tenant_id=$1 AND id IN ($2,$3)",
+        [tenantId, quarantined, standard]);
+    });
+    await finish(complete);
+    const snapshot = async () => (await legacy.admin.query(`SELECT to_jsonb(u) - 'starter_membership_id' - 'is_resumable' AS upload,
+      to_jsonb(e) AS evidence, c.bytes FROM app.evidence_upload u
+      JOIN app.evidence_object e ON (e.tenant_id,e.upload_id)=(u.tenant_id,u.id)
+      JOIN app.synthetic_evidence_chunk c ON (c.tenant_id,c.upload_id)=(u.tenant_id,u.id)
+      WHERE u.tenant_id=$1 AND u.id=$2`, [tenantId, complete])).rows;
+    const before = await snapshot();
+    expect(before).toHaveLength(1);
+    await applyMigration(legacy, migration);
+    expect(await snapshot()).toEqual(before);
+    const service = new ResumableEvidenceService(legacy.runtime, true), actor = { membershipId, identityUserId };
+    for (const uploadId of [empty, partial, quarantined]) {
+      const access = { version: "resumable-evidence.v1", uploadId, jobId, actorMembershipId: membershipId };
+      expect((await legacy.admin.query("SELECT state,is_resumable,starter_membership_id FROM app.evidence_upload WHERE tenant_id=$1 AND id=$2",
+        [tenantId, uploadId])).rows).toEqual([{ state: "rejected", is_resumable: true, starter_membership_id: null }]);
+      await expect(service.append(ctx, actor, { ...access, offset: uploadId === partial ? 10 : 0, bytes: png.subarray(10) }))
+        .rejects.toMatchObject({ code: "NOT_FOUND" });
+      await expect(service.finalize(ctx, actor, { ...access, commandId: randomUUID(), evidenceType: "site_photo" }))
+        .rejects.toMatchObject({ code: "NOT_FOUND" });
+      await expect(finish(uploadId)).rejects.toMatchObject({ code: "UPLOAD_NOT_FOUND" });
+      await withTenant(legacy.runtime, ctx, async db => {
+        expect((await db.$client.query("UPDATE app.evidence_upload SET state='pending' WHERE tenant_id=$1 AND id=$2",
+          [tenantId, uploadId])).rowCount).toBe(0);
+      });
+      await expect(withTenant(legacy.runtime, ctx, db => db.$client.query(
+        "SELECT app.verify_evidence_upload($1,$2,'v1','image/png',$3)", [tenantId, uploadId, png])))
+        .rejects.toMatchObject({ code: "42501" });
+    }
+    expect((await finish(standard)).id).toBe(standard);
+    expect(await snapshot()).toEqual(before);
+  } finally { await legacy.close(); }
+}, 180000);

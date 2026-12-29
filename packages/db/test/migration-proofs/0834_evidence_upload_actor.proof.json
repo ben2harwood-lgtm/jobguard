@@ -4,12 +4,12 @@
     {
       "section": "policies",
       "before": null,
-      "after": "app.evidence_upload|upload_starter_insert|RESTRICTIVE|INSERT|jobguard_runtime|a6e99b7452448270"
+      "after": "app.evidence_upload|upload_starter_insert|RESTRICTIVE|INSERT|jobguard_runtime|a93ecd127dba8c60"
     },
     {
       "section": "policies",
       "before": null,
-      "after": "app.evidence_upload|upload_starter_update|RESTRICTIVE|UPDATE|jobguard_runtime|e5dcd61eca2cf179"
+      "after": "app.evidence_upload|upload_starter_update|RESTRICTIVE|UPDATE|jobguard_runtime|32c5b1615d0266f0"
     },
     {
       "section": "policies",
@@ -49,7 +49,7 @@
         "runtimeExecute": true,
         "publicExecute": false,
         "otherExecute": [],
-        "definitionSha256": "b576de7d678b51851ab714259e3ad9d012a2b5a5d44e84fc284b55d1e5a33e1e",
+        "definitionSha256": "8348529168f630411f45566d615841a3d410081e249bcaf3224173b01e7d8fa6",
         "staticWrites": [
           "app.evidence_upload"
         ],
@@ -72,7 +72,7 @@
         "roles": "{jobguard_runtime}",
         "cmd": "INSERT",
         "qual": null,
-        "with_check": "((starter_membership_id IS NULL) OR (starter_membership_id = app.current_actor()))"
+        "with_check": "((NOT is_resumable) OR (starter_membership_id = app.current_actor()))"
       }
     },
     {
@@ -85,7 +85,7 @@
         "permissive": "RESTRICTIVE",
         "roles": "{jobguard_runtime}",
         "cmd": "UPDATE",
-        "qual": "((starter_membership_id IS NULL) OR (starter_membership_id = app.current_actor()))",
+        "qual": "((NOT is_resumable) OR (starter_membership_id = app.current_actor()))",
         "with_check": null
       }
     },

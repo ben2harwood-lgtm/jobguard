@@ -64,7 +64,7 @@ export function hasCompletePcmWav(bytes: Uint8Array): boolean {
     (b.length-44)%(channels*2)===0;
 }
 
-type UploadRow = { starter_membership_id?: string | null; id:string; tenant_id:string; job_id:string; scope_item_id:string|null; object_key:string;
+type UploadRow = { is_resumable?: boolean; starter_membership_id?: string | null; id:string; tenant_id:string; job_id:string; scope_item_id:string|null; object_key:string;
  expected_sha256:string; expected_content_type:string; maximum_bytes:string; retention_class:string; state:string;
  rejection_code:string|null; object_version_id:string|null; device_captured_at:Date|null; server_received_at:Date; server_verified_at:Date|null; expires_at:Date };
 
@@ -115,7 +115,8 @@ export class EvidenceService {
     const keys = [tenantId, uploadId];
     type Target = { job_id: string; expected_content_type: string; scope_item_id?: string | null };
     // Historical upgrade fixtures also run ordinary uploads before the starter column exists.
-    const ownership = this.resumable ? "starter_membership_id=app.current_actor()" : "to_jsonb(evidence_upload)->>'starter_membership_id' IS NULL";
+    const ownership = this.resumable ? "is_resumable AND starter_membership_id=app.current_actor()"
+      : "NOT coalesce((to_jsonb(evidence_upload)->>'is_resumable')::boolean,false)";
     const scope = this.pilotJobId ? ",scope_item_id" : "";
     const target = (await db.$client.query<Target>(
       `SELECT job_id,expected_content_type${scope} FROM app.evidence_upload WHERE tenant_id=$1 AND id=$2 AND ${ownership}`, keys)).rows[0];
@@ -144,12 +145,12 @@ export class EvidenceService {
     const result = await withTenant(this.pool, context, async db => { await this.requirePilotUpload(db,input.jobId,input.scopeItemId,context.tenantId);await this.assertSyntheticMedia(db,input.jobId,input.contentType === "audio/wav");await checkPostLockSourceLifecycle(db,input.jobId);await requireLiveJob(db,input.jobId);await lockJobProofAuthority(db,input.jobId);
       const claim = await claimCommandIdentity(db,{tenantId:context.tenantId,commandId:id,jobId:input.jobId,kind:"evidence.begin_upload",requestHash:requestHashFor("evidence.begin_upload",input.jobId,request)});
       const inserted = await db.$client.query<UploadRow>(`INSERT INTO app.evidence_upload
-      (id,tenant_id,job_id,scope_item_id,object_key,expected_sha256,expected_content_type,maximum_bytes,retention_class,device_captured_at,expires_at${this.resumable ? ",starter_membership_id" : ""})
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11${this.resumable ? ",app.current_actor()" : ""}) ON CONFLICT (tenant_id,id) DO UPDATE SET id=EXCLUDED.id
+      (id,tenant_id,job_id,scope_item_id,object_key,expected_sha256,expected_content_type,maximum_bytes,retention_class,device_captured_at,expires_at${this.resumable ? ",is_resumable,starter_membership_id" : ""})
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11${this.resumable ? ",true,app.current_actor()" : ""}) ON CONFLICT (tenant_id,id) DO UPDATE SET id=EXCLUDED.id
       ${this.resumable ? "WHERE evidence_upload.starter_membership_id=EXCLUDED.starter_membership_id" : ""}
       RETURNING *`, [id,context.tenantId,input.jobId,input.scopeItemId,objectKey,input.expectedSha256,input.contentType,input.maximumBytes,input.retentionClass,input.deviceCapturedAt,input.expiresAt]);
       const stored=inserted.rows[0];
-      if (!stored || Boolean(stored.starter_membership_id) !== this.resumable) throw new EvidenceError("UPLOAD_NOT_FOUND");
+      if (!stored || (stored.is_resumable ?? false) !== this.resumable || Boolean(stored.starter_membership_id) !== this.resumable) throw new EvidenceError("UPLOAD_NOT_FOUND");
       if(stored.job_id!==input.jobId || stored.scope_item_id!==input.scopeItemId || stored.expected_sha256.trim()!==input.expectedSha256 || stored.expected_content_type!==input.contentType || Number(stored.maximum_bytes)!==input.maximumBytes || stored.retention_class!==input.retentionClass || (stored.device_captured_at?.getTime() ?? null)!==(input.deviceCapturedAt?.getTime() ?? null))throw new EvidenceError("COMMAND_CONFLICT");
       if(persistOriginal) await persistOriginal(db,{id:stored.id,objectKey:stored.object_key},claim === "new"); return inserted; }).catch(rethrowJobWorkState);
     const row=result.rows[0]!;

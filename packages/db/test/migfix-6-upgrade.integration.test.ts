@@ -51,7 +51,7 @@ it("upgrades populated v1 history without changing rows, RLS, grants or unrelate
     ...laterEmptyTables,
     ...before,
     "app.command_type_registry": registry,
-    "app.evidence_upload": before["app.evidence_upload"]!.map(row => ({ ...row, verified_byte_length: 1, starter_membership_id: null })),
+    "app.evidence_upload": before["app.evidence_upload"]!.map(row => ({ ...row, verified_byte_length: 1, starter_membership_id: null, is_resumable: false })),
   });
   await legacy.reverse(p.allocationId, 40000);
   expect((await legacy.derivations(w.job)).at(-1)).toMatchObject({ landed: 60000, credit: 0, liability: 6000, delta: -4000 });

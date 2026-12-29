@@ -3,7 +3,7 @@ import type { Pool } from "pg";
 import { syntheticSpeechAudio } from "@jobguard/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ResumableEvidenceService } from "./resumable-evidence.js";
-import { beginEvidenceUploadSchema, hasCompletePcmWav } from "./evidence.js";
+import { EvidenceService, beginEvidenceUploadSchema, hasCompletePcmWav } from "./evidence.js";
 import { verifiedTenantContextFromMembership, verifiedTenantContextForQueuedJob } from "./tenant-context.js";
 
 vi.mock("./watchdog.js", () => ({ requireLiveJob: vi.fn(), commandIdFor: vi.fn(), requestHashFor: vi.fn(),
@@ -17,7 +17,7 @@ const context = verifiedTenantContextFromMembership({ tenantId: tenant, ...actor
 const input = { version: "resumable-evidence.v1", uploadId: randomUUID(), jobId: randomUUID(), actorMembershipId: member };
 function fixture() {
   let allowed = true;
-  const row = { id: input.uploadId, starter_membership_id: member as string | null, object_key: "synthetic-original", expected_content_type: "image/png",
+  const row = { id: input.uploadId, is_resumable: true, starter_membership_id: member as string | null, object_key: "synthetic-original", expected_content_type: "image/png",
     expected_sha256: "0".repeat(64), job_id: input.jobId, scope_item_id: randomUUID(),
     object_version_id: null as string|null, device_captured_at: new Date(0), server_received_at: new Date(), maximum_bytes: "4", state: "pending", expires_at: new Date("2099-01-01") };
   const parts: { byte_offset: number; bytes: Buffer }[] = [];
@@ -101,6 +101,16 @@ describe("dark resumable transfer orchestration (SQL isolation is tested in CI)"
     await expect(f.service.status(context, actor, input)).resolves.toMatchObject({ nextOffset: 0 });
     const wrongUser = { identityUserId: randomUUID(), membershipId: member };
     await expect(f.service.status(context, wrongUser, input)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+  it("does not issue an ordinary upload URL for a legacy resumable transfer", async () => {
+    const f = fixture();
+    f.row.starter_membership_id = null;
+    const storage = f.service.storageForProof(context, actor, input);
+    const url = vi.spyOn(storage, "createUploadUrl");
+    const { version: _version, actorMembershipId: _actor, ...request } = beginRequest();
+    await expect(new EvidenceService(f.pool, storage).beginUpload(context, request))
+      .rejects.toMatchObject({ code: "UPLOAD_NOT_FOUND" });
+    expect(url).not.toHaveBeenCalled();
   });
   it.each([randomUUID(), null])("refuses a different or unknown starter (%s) before reading bytes", async starter => {
     const f = fixture();
