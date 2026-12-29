@@ -15984,8 +15984,12 @@ test("G3 acknowledging twice is one row, and both tables refuse UPDATE and DELET
   const { result } = await g3.direct(f, g3.release(1));
   const first = await g3.acknowledge(result.token);
   assert.equal(first.replayed, false);
-  // Only the linked practice cookie remains on the second tap, without its matching sign-in.
-  const again = await g3.acknowledge(result.token, 200, `jg_session=${f.owner.sessionId}`);
+  // Revoke a separate practice session so the suite's shared owner stays signed in.
+  const stale = await enterPractice(f.owner.signedIn, f.owner.csrfToken);
+  assert.notEqual(stale.sessionId, f.owner.sessionId);
+  await admin.query("UPDATE control_plane.practice_session SET revoked_at = clock_timestamp() WHERE token_digest = $1", [auth1Digest(stale.sessionId)]);
+  await assert.rejects(authenticatePracticeSession(runtime, stale.sessionId), { code: "UNAUTHENTICATED" });
+  const again = await g3.acknowledge(result.token, 200, `jg_session=${stale.sessionId}`);
   assert.deepEqual([again.replayed, again.acknowledgedAt], [true, first.acknowledgedAt]);
   const withoutCookie = await g3.acknowledge(result.token);
   assert.deepEqual([withoutCookie.replayed, withoutCookie.acknowledgedAt], [true, first.acknowledgedAt]);
