@@ -42,6 +42,12 @@ describe("MON-5 exact customer extra approval", () => {
    expect(f.query.mock.calls[2]).toEqual(["SELECT identity.v2_pilot_customer_extra($1,$2,$3,$4) result",[tenant,job,customer,`hmac:customer-session:${token}`]]);
    const g=fixture("pilot_no_charge");await g.app.run("variation-approvals",command,{headers});
    expect(g.query.mock.calls.map(c=>String(c[0])).some(sql=>sql.includes("v2_pilot_customer_extra"))).toBe(false);
+   // Outside review BA12-3: main's list of every priced extra (sent or not) never reaches a pilot customer.
+   const h=fixture("pilot_no_charge");
+   h.query.mockResolvedValueOnce({rows:[{result:{version:"customer-session.v1",jobId:job}}]})
+    .mockResolvedValueOnce({rows:[{result:{version:"customer-variations.v1",jobId:job,jobRevision:5,variations:[{id:"unsent-extra",amount:{pence:90000}}]}}]})
+    .mockResolvedValueOnce({rows:[{result:null}]});
+   expect(await h.app.run("variations/read",read,{headers})).toEqual({version:"customer-variations.v1",jobId:job,jobRevision:5,variations:[],pilot:null});
    const r=fixture();await r.app.run("variations/read",read,{headers});
    expect(r.query.mock.calls.map(c=>String(c[0])).some(sql=>sql.includes("v2_pilot_customer_extra"))).toBe(false);
   }finally{vi.unstubAllEnvs();}

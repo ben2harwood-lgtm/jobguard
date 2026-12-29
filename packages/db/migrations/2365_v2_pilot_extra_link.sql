@@ -8,6 +8,13 @@
 --    builder is looking at, to the job's saved customer email (a real address). One live link per extra revision
 --    (EXTRA_LINK_ALREADY_SENT), the same one-minute pace as the quote link, 30 days. An older link for the same extra
 --    is ended. Other links on the job (another extra, the quote) are left alone. Returns the outbox action to deliver.
+--    Outside review BA12-2: every link records the builder's command (unique per firm; requests carrying one command id
+--    wait for each other), so one command issues at most one link, and an old request replayed after a withdrawal sends
+--    nothing (EXTRA_LINK_ALREADY_SENT). The command is looked up only after the caller's session, firm and job are
+--    checked, and only among the firm's own commands; the same id for another extra, revision or address is refused
+--    (COMMAND_CONFLICT). A revision
+--    that already had a link goes again only by a command naming that revision's newest, ended link (EXTRA_LINK_ENDED
+--    otherwise), at most once per ended link.
 -- 3. app.v2_pilot_extra_link_state: the builder's read of the newest link per extra. Withdrawing names ONE link with
 --    2348's app.v2_pilot_withdraw_customer_link (unchanged).
 -- 4. identity.v2_pilot_customer_extra: the customer's read of the ONE extra their link was sent for, and nothing else.
@@ -28,6 +35,10 @@ BEGIN
     -- Outside review P1: the VAT the customer is asked to agree to, fixed when the builder sends (never worked out again).
     vat_charged boolean NOT NULL, vat_pence bigint NOT NULL, total_pence bigint NOT NULL,
     CHECK (total_pence = signed_delta_pence + vat_pence), CHECK (vat_charged OR vat_pence = 0),
+    -- Outside review BA12-2: the builder's command behind this link, and the ended link it replaces (if any).
+    -- firm_digest is the builder's practice session digest (the job carries it): one command id per firm.
+    command_id uuid NOT NULL, replaces_grant_id uuid, firm_digest text NOT NULL,
+    CONSTRAINT v2_pilot_extra_link_firm_command UNIQUE (tenant_id, firm_digest, command_id), UNIQUE (tenant_id, replaces_grant_id), CHECK (replaces_grant_id IS DISTINCT FROM grant_id),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (tenant_id, grant_id),
     FOREIGN KEY (tenant_id, grant_id) REFERENCES app.customer_portal_grant (tenant_id, id),
@@ -66,9 +77,10 @@ BEGIN
   GRANT EXECUTE ON FUNCTION app.v2_pilot_extra_vat(jsonb,bigint) TO jobguard_runtime;
   DROP FUNCTION IF EXISTS app.v2_pilot_issue_extra_link(uuid,uuid,uuid,text,text,text,uuid,integer);
   DROP FUNCTION IF EXISTS app.v2_pilot_issue_extra_link(uuid,uuid,uuid,text,text,text,uuid,integer,bigint);
+  DROP FUNCTION IF EXISTS app.v2_pilot_issue_extra_link(uuid,uuid,uuid,text,text,text,uuid,integer,bigint,text);
   -- Outside review A9.2: expected_recipient is the address the builder confirmed; it is compared with the locked binding's email.
   CREATE OR REPLACE FUNCTION app.v2_pilot_issue_extra_link(t uuid, j uuid, c uuid, session_digest text, link_digest text, content text,
-    extra uuid, extra_revision integer, expected_total bigint, expected_recipient text) RETURNS uuid
+    extra uuid, extra_revision integer, expected_total bigint, expected_recipient text, command uuid, replaces uuid) RETURNS uuid
    LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $issue$
 BEGIN
  PERFORM app.current_actor();
@@ -80,9 +92,10 @@ BEGIN
 DECLARE actor record; m app.membership; b app.job_party_binding; recipient text; v app.variation; r app.variation_revision;
  doc app.quote_document_version; price record;
  g uuid:=gen_random_uuid(); o uuid:=gen_random_uuid(); d uuid:=gen_random_uuid(); res uuid:=gen_random_uuid(); a uuid:=gen_random_uuid();
- ts timestamptz; hash text;
+ ts timestamptz; hash text; newest uuid; earlier record;
 BEGIN
  IF current_database()<>'jobguard_v2_local' OR t IS DISTINCT FROM '11111111-1111-4111-8111-111111111111'::uuid OR NOT app.v2_is_pilot() THEN RAISE EXCEPTION 'PILOT_SEND_UNAVAILABLE' USING ERRCODE='42501'; END IF;
+ IF command IS NULL THEN RAISE EXCEPTION 'CUSTOMER_REFUSED' USING ERRCODE='42501'; END IF;
  -- Before the final account only: once it is locked, extras take main's post-lock path, which the pilot doesn't email.
  IF EXISTS(SELECT 1 FROM app.final_account_lock WHERE tenant_id=t AND job_id=j) THEN RAISE EXCEPTION 'CUSTOMER_REFUSED' USING ERRCODE='42501'; END IF;
  SELECT membership_id AS member_id,identity_user_id AS user_id INTO actor FROM app.authenticate_practice_session(session_digest,t);
@@ -127,10 +140,29 @@ BEGIN
  -- Persist the same independent delivery reference the quote link uses, so the bearer derives the same way.
  content:='customer-signin-reference.v1:'||t::text||'/'||j::text||'/'||c::text||'/'||split_part(content,'/',5);
  ts:=clock_timestamp();
+ -- Outside review BA12-2: the same command again (a retry, or an old request replayed long after a withdrawal) never
+ -- issues a second link, whatever happened to the first. Looked up only now (the caller, firm and job are checked above),
+ -- among this firm's own commands. Requests carrying one command id for this firm wait here for each other, so two sent
+ -- at the same moment for different jobs can't both pass; the firm's unique command id is the backstop.
+ PERFORM pg_advisory_xact_lock(hashtextextended('v2_pilot_extra_link|'||t::text||'|'||session_digest||'|'||command::text, 0));
+ SELECT l.job_id, l.revision_id, lower(ob.recipient) AS recipient INTO earlier FROM app.v2_pilot_extra_link l
+   JOIN app.customer_portal_grant x ON (x.tenant_id,x.id)=(l.tenant_id,l.grant_id)
+   JOIN app.action_outbox ob ON (ob.tenant_id,ob.id)=(x.tenant_id,x.outbox_id)
+  WHERE l.tenant_id=t AND l.firm_digest=session_digest AND l.command_id=command;
+ IF FOUND THEN
+  -- The same id for another job, extra revision or address is a different request: refused, nothing sent.
+  IF earlier.job_id IS DISTINCT FROM j OR earlier.revision_id IS DISTINCT FROM r.id OR earlier.recipient IS DISTINCT FROM recipient THEN
+   RAISE EXCEPTION 'COMMAND_CONFLICT' USING ERRCODE='P0001'; END IF;
+  RAISE EXCEPTION 'EXTRA_LINK_ALREADY_SENT' USING ERRCODE='P0001'; END IF;
  -- One tap, one email: a live link for this exact extra revision was already sent, so nothing is sent again.
  IF EXISTS(SELECT 1 FROM app.v2_pilot_extra_link l JOIN app.customer_portal_grant x ON (x.tenant_id,x.id)=(l.tenant_id,l.grant_id)
    WHERE l.tenant_id=t AND l.revision_id=r.id AND x.revoked_at IS NULL AND x.expires_at>ts) THEN
   RAISE EXCEPTION 'EXTRA_LINK_ALREADY_SENT' USING ERRCODE='P0001'; END IF;
+ -- A revision that was already sent goes again only by naming its newest (ended) link: the builder's "Send a new link".
+ SELECT l.grant_id INTO newest FROM app.v2_pilot_extra_link l JOIN app.customer_portal_grant x ON (x.tenant_id,x.id)=(l.tenant_id,l.grant_id)
+  WHERE l.tenant_id=t AND l.revision_id=r.id ORDER BY x.issued_at DESC, l.grant_id DESC LIMIT 1;
+ IF replaces IS NULL AND newest IS NOT NULL THEN RAISE EXCEPTION 'EXTRA_LINK_ENDED' USING ERRCODE='P0001'; END IF;
+ IF replaces IS NOT NULL AND newest IS DISTINCT FROM replaces THEN RAISE EXCEPTION 'EXTRA_CHANGED' USING ERRCODE='P0001'; END IF;
  IF EXISTS(SELECT 1 FROM app.customer_portal_grant WHERE tenant_id=t AND job_id=j AND issued_at>ts-interval '1 minute') THEN RAISE EXCEPTION 'CUSTOMER_LINK_RATE_LIMITED' USING ERRCODE='P0001'; END IF;
  -- An older link for the same extra (an earlier revision) ends now. Links for other extras and the quote stay.
  UPDATE app.action_outbox SET status='cancelled',updated_at=ts WHERE tenant_id=t AND status IN('pending','retryable') AND id IN(
@@ -147,16 +179,16 @@ BEGIN
  VALUES(o,t,a,'brevo_customer_link','customer-signin:'||g::text,'customer_portal.signin.send',recipient,hash,content,b.revision,'customer-link.pilot.v1',ts+interval '30 days');
  INSERT INTO app.customer_portal_grant(tenant_id,id,company_id,job_id,customer_id,party_binding_id,customer_revision_id,token_digest,issuer_membership_id,outbox_id,issued_at,expires_at)
  VALUES(t,g,m.account_id,j,c,b.id,b.customer_revision_id,link_digest,m.id,o,ts,ts+interval '30 days');
- INSERT INTO app.v2_pilot_extra_link(tenant_id,grant_id,job_id,variation_id,revision_id,revision,content_hash,signed_delta_pence,vat_charged,vat_pence,total_pence)
- VALUES(t,g,j,v.id,r.id,r.revision,r.content_hash,r.signed_delta_pence,price.vat_charged,price.vat_pence,price.total_pence);
+ INSERT INTO app.v2_pilot_extra_link(tenant_id,grant_id,job_id,variation_id,revision_id,revision,content_hash,signed_delta_pence,vat_charged,vat_pence,total_pence,command_id,replaces_grant_id,firm_digest)
+ VALUES(t,g,j,v.id,r.id,r.revision,r.content_hash,r.signed_delta_pence,price.vat_charged,price.vat_pence,price.total_pence,command,replaces,session_digest);
  IF NOT app.customer_portal_current((SELECT x FROM app.customer_portal_grant x WHERE tenant_id=t AND id=g)) THEN RAISE EXCEPTION 'CUSTOMER_REFUSED' USING ERRCODE='42501'; END IF;
  PERFORM app.customer_portal_audit(t,g,'issued');
  RETURN o;
 END;
 END
 $issue$;
-  REVOKE ALL ON FUNCTION app.v2_pilot_issue_extra_link(uuid,uuid,uuid,text,text,text,uuid,integer,bigint,text) FROM PUBLIC;
-  GRANT EXECUTE ON FUNCTION app.v2_pilot_issue_extra_link(uuid,uuid,uuid,text,text,text,uuid,integer,bigint,text) TO jobguard_runtime;
+  REVOKE ALL ON FUNCTION app.v2_pilot_issue_extra_link(uuid,uuid,uuid,text,text,text,uuid,integer,bigint,text,uuid,uuid) FROM PUBLIC;
+  GRANT EXECUTE ON FUNCTION app.v2_pilot_issue_extra_link(uuid,uuid,uuid,text,text,text,uuid,integer,bigint,text,uuid,uuid) TO jobguard_runtime;
 
   -- 3. The builder's read: the newest link for each extra on their own job, and whether the customer agreed to it.
   CREATE OR REPLACE FUNCTION app.v2_pilot_extra_link_state(t uuid, j uuid, session_digest text) RETURNS jsonb
@@ -192,7 +224,7 @@ $issue$;
   CREATE OR REPLACE FUNCTION identity.v2_pilot_customer_extra(t uuid,j uuid,c uuid,digest text) RETURNS jsonb
    LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $extra$
   DECLARE job app.job; s app.customer_portal_session; l app.v2_pilot_extra_link; v app.variation; r app.variation_revision;
-   doc app.quote_document_version; agreed timestamptz; result jsonb;
+   doc app.quote_document_version; agreed timestamptz; recorded timestamptz; result jsonb;
   BEGIN
    IF current_database()<>'jobguard_v2_local' OR t IS DISTINCT FROM '11111111-1111-4111-8111-111111111111'::uuid OR NOT app.v2_is_pilot() THEN
     RAISE EXCEPTION 'CUSTOMER_REFUSED' USING ERRCODE='42501';
@@ -208,7 +240,15 @@ $issue$;
    SELECT * INTO v FROM app.variation WHERE tenant_id=t AND job_id=j AND id=l.variation_id;
    SELECT * INTO r FROM app.variation_revision WHERE tenant_id=t AND job_id=j AND id=l.revision_id;
    SELECT * INTO doc FROM app.quote_document_version WHERE tenant_id=t AND job_id=j AND id=job.accepted_quote_version_id;
-   SELECT va.approved_at INTO agreed FROM app.variation_approval va WHERE va.tenant_id=t AND va.revision_id=l.revision_id;
+   -- Outside review BA12-1: "you agreed" only for the customer's own answer through this link; an approval the builder
+   -- recorded by hand (or any other way) is shown as the builder's record, never as the customer's own agreement.
+   SELECT va.approved_at INTO agreed FROM app.variation_approval va
+     JOIN app.customer_variation_approval cva ON (cva.tenant_id,cva.variation_approval_id)=(va.tenant_id,va.id)
+     JOIN app.customer_portal_session cs ON (cs.tenant_id,cs.id)=(cva.tenant_id,cva.customer_session_id)
+    WHERE va.tenant_id=t AND va.revision_id=l.revision_id AND va.method='customer_authenticated' AND cs.grant_id=l.grant_id;
+   IF agreed IS NULL THEN
+    SELECT va.approved_at INTO recorded FROM app.variation_approval va WHERE va.tenant_id=t AND va.revision_id=l.revision_id;
+   END IF;
    result:=jsonb_build_object('version','pilot-customer-extra.v1','jobId',j,'jobRevision',job.revision,'jobTitle',job.title,
     'firmName',doc.snapshot->'issuer'->>'name','reference',doc.snapshot->>'reference',
     -- Outside review P1: the VAT and total stored when the builder sent it, exactly what the customer agrees to.
@@ -219,7 +259,7 @@ $issue$;
     -- Still the extra's current revision and open for an answer; otherwise the page asks for a new link.
     'current',v.current_revision_id=l.revision_id AND v.state IN('priced','approved')
       AND NOT EXISTS(SELECT 1 FROM app.variation_rejection x WHERE x.tenant_id=t AND x.revision_id=l.revision_id),
-    'agreedAt',agreed);
+    'agreedAt',agreed,'recordedAt',recorded);
    PERFORM app.lp11_close_customer_scope();
    RETURN result;
   END $extra$;

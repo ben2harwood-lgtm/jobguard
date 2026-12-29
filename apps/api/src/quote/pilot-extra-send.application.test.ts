@@ -33,7 +33,8 @@ vi.mock("../practice-access.js", () => ({ PracticeAccess: class { async job() { 
 const { PilotExtraSendApplication } = await import("./pilot-extra-send.application.js");
 const { pilotQuoteSendFailure } = await import("./pilot-quote-send.application.js");
 const job = "5cc8d134-3b1f-41be-91f2-0f5b2a70cb6d";
-const command = { version: "pilot-extra-send.v1", extraId, revision: 2, expectedRecipient: "sam@example.com", expectedTotalPence: 10200 };
+const commandId = "6b2f7e3a-9c1d-4e5f-8a7b-0c1d2e3f4a5b", endedLink = "7c3a8f4b-0d2e-4f6a-9b8c-1d2e3f4a5b6c";
+const command = { version: "pilot-extra-send.v1", extraId, revision: 2, expectedRecipient: "sam@example.com", expectedTotalPence: 10200, commandId };
 const saved = { customer: { customerId: "c1", name: "Sam Lee", email: "sam@example.com" }, firm: { name: "Lee & Sons", email: "office@lee.example.com" } };
 const tile = (vatCharged = true, state = "priced") => ({ extra: { id: extraId, revisionId: "11111111-2222-4333-8444-555555555555", revision: 2, hash: "a".repeat(64),
   description: "Replace the cracked floor tile", pence: 8500, state }, vatCharged, reference: "Q-0007" });
@@ -167,5 +168,26 @@ describe("outside review P1 (Part 12): the extras send pins what the builder was
 
   it("a command without the shown address and total is refused", async () => {
     await expect(app().app.send(job, { version: "pilot-extra-send.v1", extraId, revision: 2 })).rejects.toMatchObject({ code: "INVALID_PILOT_SEND" });
+  });
+
+  // Outside review BA12-2: one command id per confirmed send; a send again names the ended link it replaces.
+  it("passes the builder's command id and the ended link to the database; without a command id nothing is sent", async () => {
+    await app().app.send(job, { ...command, replacesLinkId: endedLink });
+    expect(h.issued.at(-1)).toMatchObject({ commandId, replacesLinkId: endedLink });
+    await app().app.send(job, command);
+    expect(h.issued.at(-1)).toMatchObject({ commandId, replacesLinkId: null });
+    const { commandId: _omit, ...bare } = command;
+    await expect(app().app.send(job, bare)).rejects.toMatchObject({ code: "INVALID_PILOT_SEND" });
+  });
+
+  it("an old request replayed, a link that ended, or a reused id sends no email", async () => {
+    for (const [error, expected] of [["EXTRA_LINK_ALREADY_SENT", null], ["EXTRA_LINK_ENDED", 409], ["COMMAND_CONFLICT", 409]] as const) {
+      const mail = email();
+      h.issueError = new Error(error);
+      const run = app(mail).app.send(job, command);
+      if (expected === null) await expect(run).resolves.toMatchObject({ outcome: "already_sent" });
+      else { const failure = await run.catch(caught => pilotQuoteSendFailure(caught)); expect(failure).toEqual({ status: 409, code: error }); }
+      expect(mail.deliver).not.toHaveBeenCalled();
+    }
   });
 });
