@@ -4,6 +4,12 @@ import { multiplyRatio } from "./rational.js";
 
 export const CANDIDATE_M1_TAX_POLICY_VERSION = "candidate_m1_standard_v1" as const;
 export type TaxTreatment = "standard_rate_20";
+/**
+ * CW-11c (V2 only): the treatment a builder who isn't VAT-registered prices with. No VAT is charged, so the tax is 0.
+ * The tax policy below still refuses it: only a caller that has checked the firm's registration (the V2 quote save)
+ * may use it, through evaluateDraftQuote's allowNotVatRegistered. Main never does.
+ */
+export const NOT_VAT_REGISTERED = "not_vat_registered" as const;
 export class UnsupportedTaxTreatmentError extends Error { readonly code = "unsupported_tax_treatment"; }
 export interface TaxPolicy { readonly version: string; calculateGroup(net: Money, treatment: string): Money; }
 

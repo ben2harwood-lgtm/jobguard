@@ -40,7 +40,7 @@ const jobId = "11111111-1111-4111-8111-111111111111";
 const otherJobId = "22222222-2222-4222-8222-222222222222";
 const response = (body: unknown, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
 
-async function valuePage(replyJobId: string, foundAfterLock: unknown[] = []) {
+async function valuePage(replyJobId: string, foundAfterLock: unknown[] = [], pilot = false) {
   vi.stubGlobal("React", React);
   const outcome = { pence: 12500, basis: "net", sources: [] };
   // Both replies are schema-valid: only the job binding differs.
@@ -51,7 +51,7 @@ async function valuePage(replyJobId: string, foundAfterLock: unknown[] = []) {
   });
   const fetch = vi.fn(async () => response(value));
   vi.stubGlobal("fetch", fetch);
-  const render = () => { hooks.render(); const tree = ValuePage({ jobId }); hooks.effects(); return renderToStaticMarkup(tree); };
+  const render = () => { hooks.render(); const tree = ValuePage({ jobId, pilot }); hooks.effects(); return renderToStaticMarkup(tree); };
   expect(render()).toContain("Loading your persisted money position");
   await new Promise<void>(resolve => setImmediate(resolve));
   return { html: render(), fetch };
@@ -96,4 +96,11 @@ it("adds no found line for an empty projection", async () => {
 it("defaults older value responses to an empty catch projection", () => {
  const outcome = { pence: null, basis: "net", sources: [] };
  expect(jobValueResponseV1.parse({ version: "job-value.v1", environment: "synthetic_demo", jobId, approvedExtras: outcome, approvedReductions: outcome, invoicedGross: outcome, recordedGross: outcome, outstandingGross: outcome, pendingExtras: [], quoteCoverage: [], blockedActions: [] }).foundAfterLock).toEqual([]);
+});
+
+// G1 walk fault 1b (28 Dec): the pilot's Money pages said "Practice sandbox" and "Synthetic practice facts".
+it("in the pilot, uses the pilot's own words and never the practice ones", async () => {
+  const { html } = await valuePage(jobId, [], true);
+  expect(html).toContain("Your own real jobs and records · your customer gets an email only when you tap Send · nothing is charged");
+  expect(html).not.toMatch(/practice|synthetic|fictional|made-up|simulated/iu);
 });

@@ -9,6 +9,8 @@ import {
 } from "@jobguard/core";
 import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
 import { assertV2CloseOutOnV2Database, recordV2CloseOutActor } from "./v2-close-out-authority.js";
+import { freezePilotFinalInvoice } from "./v2-pilot-invoice-repository.js";
+import type { PilotBillingAddress } from "@jobguard/core";
 
 export const FINAL_LOCK_UPLOAD_WAIT_MS = 5000;
 const uuid = z.guid({ error: "Invalid uuid" });
@@ -110,7 +112,8 @@ export class FinalAccountLockRepository {
    catch { return { verified: false, mismatches: ["digest"] as const }; }
   }); } catch (error) { return typed(error); }
  }
- async issueInvoice(context: VerifiedTenantContext, raw: z.infer<typeof invoiceInput>) {
+ /** `noVat` (Q152, V2 only): the V2 VAT checklist recorded no VAT number, so the issue routine charges no VAT. */
+ async issueInvoice(context: VerifiedTenantContext, raw: z.infer<typeof invoiceInput>, options: { noVat?: boolean; pilot?: { vatNumber: string | null; billingAddress?: PilotBillingAddress } } = {}) {
   const c = parse(invoiceInput, raw);
   // Command-level guard and routine-level guard are separate: SQL rechecks under serialization.
   const view = await this.read(context,c.jobId);
@@ -125,13 +128,15 @@ export class FinalAccountLockRepository {
    // Reuse the merged exact money and tax primitives; disagreement rolls back every issue effect.
    const lines = (await db.$client.query<{ final_account_line_id: string; net_pence: string; tax_pence: string; gross_pence: string }>(`SELECT final_account_line_id,net_pence::text,tax_pence::text,gross_pence::text FROM app.final_account_invoiced_line WHERE tenant_id=$1 AND job_id=$2 AND invoice_id=$3 ORDER BY final_account_line_id`,[context.tenantId,c.jobId,result.invoiceId])).rows;
    const net = lines.reduce((sum,l)=>addMoney(sum,money(Number(l.net_pence))),money(0));
-   const tax = candidateM1TaxPolicy.calculateGroup(net,"standard_rate_20");
+   const tax = options.noVat ? money(0) : candidateM1TaxPolicy.calculateGroup(net,"standard_rate_20");
    const allocation = allocateSignedInvoiceTax(tax,lines.map(l=>({id:l.final_account_line_id,net:money(Number(l.net_pence))})));
    const matches = (split: ReadonlyMap<string, { readonly pence: number }>) => lines.every(l=>split.get(l.final_account_line_id)?.pence===Number(l.tax_pence));
    const historicalReplay = priorInvoice===result.invoiceId && !matches(allocation) && matches(allocateGroupTax(tax,lines.map(l=>({id:l.final_account_line_id,net:money(Number(l.net_pence))}))));
    if (net.pence!==result.netPence || tax.pence!==result.taxPence || addMoney(net,tax).pence!==result.totalPence || (!matches(allocation) && !historicalReplay) || lines.some(l=>addMoney(money(Number(l.net_pence)),money(Number(l.tax_pence))).pence!==Number(l.gross_pence))) throw new Error("INVOICE_AMOUNT_INVALID");
    // Q74-D (jobguard_v2_local only): the V2 record of who issued, in this transaction.
    await recordV2CloseOutActor(db, { event: "invoice", tenantId: context.tenantId, jobId: c.jobId, rowId: result.invoiceId, commandId: c.commandId });
+   // PILOT-INVOICE (pilot only): the plain invoice is frozen in this transaction; a missing detail refuses the whole issue.
+   if (options.pilot) await freezePilotFinalInvoice(db, context.tenantId, c.jobId, result.invoiceId, options.pilot.vatNumber, options.pilot.billingAddress);
    return result;
   }); } catch (error) {
    // Classify only the new revoked-member replay refusal, after SQL's original

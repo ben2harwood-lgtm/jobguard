@@ -59,10 +59,10 @@ export function JobsList({ workspace }: { workspace: Workspace }) {
 }
 
 /** practice: whether ?practice=1 starts the guided practice job (off in the V2 pilot for now). */
-export function DesignedNewJob({ hostedSpeech = false, practice: practiceOffered = true }: { hostedSpeech?: boolean; practice?: boolean } = {}) {
-  return <Screen title="Start a new job." active="jobs">{workspace => <NewJob workspace={workspace} hostedSpeech={hostedSpeech} practiceOffered={practiceOffered}/>}</Screen>;
+export function DesignedNewJob({ hostedSpeech = false, pilot = false, practice: practiceOffered = true }: { hostedSpeech?: boolean; pilot?: boolean; practice?: boolean } = {}) {
+  return <Screen title="Start a new job." active="jobs">{workspace => <NewJob workspace={workspace} hostedSpeech={hostedSpeech} pilot={pilot} practiceOffered={practiceOffered}/>}</Screen>;
 }
-function NewJob({ workspace, hostedSpeech, practiceOffered }: { workspace: Workspace; hostedSpeech: boolean; practiceOffered: boolean }) {
+function NewJob({ workspace, hostedSpeech, pilot, practiceOffered }: { workspace: Workspace; hostedSpeech: boolean; pilot: boolean; practiceOffered: boolean }) {
   const router = useRouter();
   // CW-22: /jobs/new?practice=1 is the guided first job's first step. It starts from the sample note, and the server
   // makes the draft and marks it as the firm's practice job in one transaction, so a refusal leaves no ordinary draft.
@@ -79,7 +79,7 @@ function NewJob({ workspace, hostedSpeech, practiceOffered }: { workspace: Works
   };
   return <Shell workspace={workspace} title="Start a new job." subtitle="Describe the work in your own words. Complete Works makes a draft for you to check — nothing is sent yet." active="jobs">
     {practice && <Note><strong>Practice job.</strong> Nothing on it is sent, and it isn't counted in your figures.</Note>}
-    <WalkIt key={practice ? "practice" : "own"} designed mode="own" hostedSpeech={hostedSpeech} tenantId={workspace.tenantId} close={() => router.push("/jobs")} reviewHref={id => `/jobs/${id}/review`}
+    <WalkIt key={practice ? "practice" : "own"} designed mode="own" hostedSpeech={hostedSpeech} pilot={pilot} tenantId={workspace.tenantId} close={() => router.push("/jobs")} reviewHref={id => `/jobs/${id}/review`}
       {...(practice ? { initialText: SAMPLE_NOTE, onCaptured: captured, practiceJob: true, pageSession: workspace.session.pageSession } : {})}/>
   </Shell>;
 }
@@ -154,7 +154,7 @@ function JobFrame({ workspace, jobId, tab, plan, stages, planned, fridayUpdate, 
     {summary?.practice && <Note><strong>Practice job.</strong> Nothing on it is sent, and it isn't counted in your figures.</Note>}
     <div className="job-header"><Head kicker={`JOB ${job.id.slice(0, 8).toUpperCase()}`} title={job.title} text={[site || "Site details needed", customer || "Customer details needed"].join(" · ")}/></div>
     <div className="job-caption" style={{ margin: "-12px 0 19px" }} data-testid={`designed-job-${tab}`} data-job-id={job.id}>{statusTag(job.status)} {detail.attentionReasons.length ? <Tag tone="amber">Needs attention</Tag> : detail.attentionComplete ? <Tag tone="green">No current alerts</Tag> : <Tag>{detail.attentionFailed ? "Some job checks could not be loaded. Refresh the page to try again." : "Loading job checks…"}</Tag>} <span>Updated {shortDate(job.updatedAt)}</span></div>
-    <JobProgressBar jobId={job.id} status={job.status} delivery={summary?.document.delivery}/>
+    <JobProgressBar jobId={job.id} status={job.status} delivery={summary?.document.delivery} payment={detail.facts?.payment}/>
     {/* CW-13: money at risk on this job, one plain line each, each a link to the place to sort it out. */}
     <MoneyAtRiskList lines={risk?.[job.id]}/>
     <nav className="job-tabs" aria-label="Job sections">{tabs.map(([id, label]) => <button key={id} type="button" className={id === tab ? "active" : ""} aria-current={id === tab ? "page" : undefined} onClick={() => router.push(`/jobs/${job.id}/${id}`)}>{label}</button>)}</nav>
@@ -185,7 +185,7 @@ function nextAction(job: Detail["job"], summary: JobSummary | null, facts?: JobF
 function MoneyBlocks({ value, wide = false }: { value: JobValue | null; wide?: boolean }) {
   return <div className="detail-grid">
     <div className="detail-block"><small>Approved extras</small><strong>{money(value?.approvedExtras.pence)}</strong><p>Not automatically invoiced.</p></div>
-    <div className="detail-block"><small>Invoiced</small><strong>{money(value?.invoicedGross.pence)}</strong><p>Including VAT.</p></div>
+    <div className="detail-block"><small>Invoiced</small><strong>{money(value?.invoicedGross.pence)}</strong><p>Including any VAT.</p></div>
     <div className="detail-block"><small>Recorded as paid</small><strong>{money(value?.recordedGross.pence)}</strong><p>Entered by hand, not bank-confirmed.</p></div>
     <div className="detail-block"><small>Still owed</small><strong>{money(value?.outstandingGross.pence)}</strong><p>Invoiced but not yet recorded as paid.</p></div>
     <div className={`detail-block ${wide ? "" : "wide"}`}><small>Priced extras waiting for a customer decision</small><strong>{value ? value.pendingExtras.length : "Not recorded yet"}</strong><p>Not included in the approved amounts above.</p></div>

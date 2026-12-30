@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-fl3a-firm-lock": {
+      "branches": [
+        "claude/project-thread-kzttow-fl3a"
+      ],
+      "note": "FL-3A (RED firm, migration 2385): the restrictive firm lock on material_requirement, rate_book_observation and activation_acceptance_operation_use, the first three FL-3 tables. Lock and proofs only.",
+      "allow": [
+        "packages/db/migration-notes/2385_v2_fl3_materials_rates_acceptance_firm_lock.md",
+        "packages/db/migrations/2385_v2_fl3_materials_rates_acceptance_firm_lock.sql",
+        "packages/db/test/migration-proofs/2385_v2_fl3_materials_rates_acceptance_firm_lock.proof.json",
+        "tools/v2/firm-lock/FL-3A.checks.mjs",
+        "tools/v2/firm-lock/pending/FL-3.json"
+      ]
+    }
+  }
+}

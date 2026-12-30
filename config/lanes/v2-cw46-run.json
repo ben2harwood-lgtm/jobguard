@@ -1,0 +1,47 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw46-run": {
+      "branches": [
+        "claude/project-thread-qd5g8m-cw46-run"
+      ],
+      "allow": [
+        "apps/api/src/customer-invoice.application.ts",
+        "apps/api/src/job-work-state.application.test.ts",
+        "apps/api/src/job-work-state.application.ts",
+        "apps/api/src/workspace/close-out-read-pilot.application.test.ts",
+        "apps/api/src/workspace/crew-brief.application.ts",
+        "apps/api/src/workspace/crew-day-list.application.test.ts",
+        "apps/api/src/workspace/crew-day-list.application.ts",
+        "apps/api/src/workspace/fact-reminder.application.ts",
+        "apps/api/src/workspace/fact-reply-pilot.application.test.ts",
+        "apps/api/src/workspace/fact-reply.application.ts",
+        "apps/api/src/workspace/pilot-invoice-off.application.test.ts",
+        "apps/api/src/workspace/stage-invoice.application.ts",
+        "apps/api/src/workspace/swap-tell.application.test.ts",
+        "apps/api/src/workspace/swap-tell.application.ts",
+        "apps/api/src/workspace/v2-close-out.application.ts",
+        "apps/web/app/(designed)/jobs/[id]/work/afternoon-check.test.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/afternoon-check.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/crew-lists.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/page.tsx",
+        "apps/web/app/api/jobs/[id]/customer-invoices/route.test.ts",
+        "apps/web/app/api/jobs/[id]/customer-invoices/route.ts",
+        "apps/web/app/api/jobs/[id]/fact-reminders/route.ts",
+        "apps/web/app/api/jobs/[id]/fact-replies/route.ts",
+        "apps/web/app/api/jobs/[id]/final-account/lock/route.test.ts",
+        "apps/web/app/api/jobs/[id]/final-account/lock/route.ts",
+        "apps/web/app/lib/v2-fact-reply-server.ts",
+        "apps/web/app/ui/v2-fact-replies.test.tsx",
+        "apps/web/app/ui/v2-fact-replies.tsx",
+        "packages/db/src/v2-crew-day-list-repository.ts",
+        "packages/db/src/v2-fact-reminder-repository.ts",
+        "packages/db/src/v2-fact-reply-repository.ts",
+        "packages/db/src/v2-stage-invoice-repository.ts",
+        "packages/db/src/v2-swap-tell-repository.ts",
+        "tools/v2/seed.integration.test.mjs"
+      ],
+      "note": "CW-46 run area (RED, Opus, Builder D): Work-tab run features open in the V2 pilot for linked practice sessions, each behind PracticeAccess.job. In the pilot nothing is sent: a swap applies and remakes the briefs but asks nobody; fact reply requests, reminders and crew day list sends are refused before any write. No migration. Stacked on CW-46 core #1643."
+    }
+  }
+}

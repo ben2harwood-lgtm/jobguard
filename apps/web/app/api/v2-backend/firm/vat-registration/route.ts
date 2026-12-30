@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { v2FeatureMode } from "@jobguard/core";
 import { VatGateError, vatRegistrationV1 } from "@jobguard/api/workspace";
 import { hasSyntheticSession, practiceFailure } from "../../../../lib/synthetic-server";
 import { workspaceApplication } from "../../../../lib/workspace-server";
@@ -13,10 +14,21 @@ function failure(error: unknown) {
   return practiceFailure(error) ?? reply({ code: "VAT_REGISTRATION_UNAVAILABLE" }, 503);
 }
 
-export async function GET() {
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+export async function GET(request: Request) {
   if (!enabled()) return reply({ code: "NOT_FOUND" }, 404);
   if (!hasSyntheticSession((await cookies()).get("jg_session")?.value)) return reply({ code: "UNAUTHENTICATED" }, 401);
-  try { return reply({ registration: await (await workspaceApplication()).vatRegistration.read() }); }
+  // G1 walk fault 9: with ?jobId=, also the answers that job's last issued invoice was given, so the next starts from them.
+  const jobId = new URL(request.url).searchParams.get("jobId");
+  if (jobId !== null && !uuid.test(jobId)) return reply({ code: "VAT_REGISTRATION_INVALID" }, 400);
+  // PILOT-INVOICE: the issue panel asks for the billing address only in the pilot.
+  try {
+    const application = (await workspaceApplication()).vatRegistration;
+    const registration = await application.read();
+    const lastAnswers = jobId === null ? undefined : await application.lastIssuedAnswers(jobId.toLowerCase());
+    return reply({ registration, ...(lastAnswers ? { lastAnswers } : {}),
+      ...(v2FeatureMode(process.env) === "pilot" ? { pilot: true } : {}) });
+  }
   catch (error) { return failure(error); }
 }
 

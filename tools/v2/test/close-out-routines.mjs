@@ -75,7 +75,23 @@ export const finalDeductionsPdf = { name: "app.issue_lock_bound_customer_invoice
   anchor: "'Total GBP: '||to_char(gross::numeric/100,'FM999999999990.00')||chr(10)||",
   line: "\n  app.v2_final_deduction_text(p_tenant,p_job,p_kind,net,tax)||" };
 
-/** What a V2 body must be once 2322 and 2323 have run: 2222's body, plus exactly one of the changes above. */
+/** Q152 (2324): a no-VAT final invoice charges net only (one added line straight after main's total check, which still
+ * compares the final account's full figures), and its paper prints no VAT line. */
+export const noVatInvoice = { name: "app.issue_lock_bound_customer_invoice",
+  anchor: " IF p_kind='final' AND ROW(net,tax,gross) IS DISTINCT FROM ROW(final_row.net_pence,final_row.tax_pence,final_row.total_pence) THEN RAISE EXCEPTION 'FINAL_ACCOUNT_TOTAL_MISMATCH'; END IF;",
+  line: "\n IF app.v2_invoice_no_vat(p_tenant,p_job,p_command) THEN tax:=0; gross:=net; END IF;",
+  vatFrom: "'VAT GBP: '||to_char(tax::numeric/100,'FM999999999990.00')||chr(10)||",
+  vatTo: "CASE WHEN tax=0 AND app.v2_invoice_no_vat(p_tenant,p_job,p_command) THEN '' ELSE 'VAT GBP: '||to_char(tax::numeric/100,'FM999999999990.00')||chr(10) END||" };
+
+/** CW-11c (2360, Codex BA17): main's total check as 2360 leaves it, word for word. */
+export const movedTotalCheck = " IF p_kind='final' AND ROW(net,tax,gross) IS DISTINCT FROM ROW(final_row.net_pence,final_row.tax_pence,final_row.total_pence) AND NOT (tax=0 AND gross=net AND net=final_row.net_pence AND final_row.total_pence=final_row.net_pence+final_row.tax_pence AND app.v2_invoice_no_vat(p_tenant,p_job,p_command) AND NOT EXISTS (SELECT FROM app.quote_acceptance qa JOIN app.quote_document_version qd ON (qd.tenant_id,qd.job_id,qd.id)=(qa.tenant_id,qa.job_id,qa.document_id) WHERE (qa.tenant_id,qa.job_id)=(p_tenant,p_job) AND COALESCE((qd.snapshot->>'noVat')::boolean,false))) THEN RAISE EXCEPTION 'FINAL_ACCOUNT_TOTAL_MISMATCH'; END IF;";
+
+/** SUPP-INV (2368): the firm's run numbers each invoice from the issue routine as its own kind, final or supplementary. */
+export const supplementaryNumber = {
+  from: "number:=app.v2_allocate_invoice_number(p_tenant,'final',invoice_id);",
+  to: "number:=app.v2_allocate_invoice_number(p_tenant,p_kind,invoice_id);" };
+
+/** What a V2 body must be once 2322, 2323, 2324, 2360 and 2368 have run: 2222's body, plus exactly one of the changes above. */
 export function expectedV2Body(name, pair) {
   const body = expectedCloseOutBody(name, pair);
   if (name === invoiceNumberRun.name) {
@@ -86,7 +102,17 @@ export function expectedV2Body(name, pair) {
     const recorded = run.split(anchor).join(line + anchor);
     const pdf = finalDeductionsPdf;
     if (recorded.split(pdf.anchor).length !== 2) throw new Error(`${name}: the Total line must appear exactly once`);
-    return recorded.split(pdf.anchor).join(pdf.anchor + pdf.line);
+    const printed = recorded.split(pdf.anchor).join(pdf.anchor + pdf.line);
+    const vat = noVatInvoice;
+    if (printed.split(vat.anchor).length !== 2) throw new Error(`${name}: main's total check must appear exactly once`);
+    if (printed.split(vat.vatFrom).length !== 2) throw new Error(`${name}: the VAT line must appear exactly once`);
+    const q152 = printed.split(vat.anchor).join(vat.anchor + vat.line).split(vat.vatFrom).join(vat.vatTo);
+    // CW-11c (2360): the no-VAT line moves to just before main's total check (a no-VAT final account has tax 0), and
+    // the check also accepts a no-VAT final invoice of a pre-CW-11c account priced with VAT (Codex BA17, 29 Dec).
+    const cw11c = q152.split(vat.anchor + vat.line).join(vat.line.slice(1) + "\n" + movedTotalCheck);
+    // SUPP-INV (2368): the run numbers an invoice as its own kind, so an invoice for extra work is 'supplementary'.
+    if (cw11c.split(supplementaryNumber.from).length !== 2) throw new Error(`${name}: 2308's number line must appear exactly once`);
+    return cw11c.split(supplementaryNumber.from).join(supplementaryNumber.to);
   }
   if (name === practiceInvoiceRefusal.name) {
     const { anchor, line } = practiceInvoiceRefusal;

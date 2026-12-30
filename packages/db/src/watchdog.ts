@@ -68,7 +68,11 @@ async function assertNotLegacyOwned(database: TenantTransaction, spec: { tenantI
   // Upgrade fixtures execute commands before 0164 creates source tables. Resolve
   // their presence before parsing a query that names them; do not cache across upgrades.
   const sources = (await database.$client.query<{ name: string }>(
-    "SELECT name FROM unnest(ARRAY['app.job_diary_entry','app.customer_message_source']) AS source(name) WHERE pg_catalog.to_regclass(name) IS NOT NULL")).rows;
+    `SELECT name FROM unnest(ARRAY['app.job_diary_entry','app.customer_message_source']) AS source(name) WHERE pg_catalog.to_regclass(name) IS NOT NULL
+     UNION ALL SELECT 'elsewhere' WHERE pg_catalog.to_regprocedure('app.v2_watchdog_command_elsewhere(uuid,uuid)') IS NOT NULL`)).rows;
+  // Commercial firms share a tenant, and row security hides another firm's rows from the reads below (2388).
+  if (sources.some(row => row.name === "elsewhere") && (await database.$client.query<{ held: boolean }>(
+    "SELECT app.v2_watchdog_command_elsewhere($1,$2) AS held", [spec.commandId, spec.jobId])).rows[0]!.held) throw new WatchdogError("IDEMPOTENCY_CONFLICT");
   const owners = (await database.$client.query<{ kind: string; job_id: string | null }>(LEGACY_COMMAND_OWNERS, [spec.tenantId, spec.commandId])).rows;
   if (sources.some(row => row.name === "app.job_diary_entry")) {
     owners.push(...(await database.$client.query<{ kind: string; job_id: string | null }>(
