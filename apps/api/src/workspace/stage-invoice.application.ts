@@ -1,5 +1,5 @@
 import { renderPilotInvoicePdf, v2FeatureMode } from "@jobguard/core";
-import { PilotInvoiceRepository, PracticeAccessError, StageInvoiceRepository } from "@jobguard/db";
+import { PilotInvoiceRepository, PracticeAccessError, StageInvoiceError, StageInvoiceRepository, stageInvoiceIssueV1 } from "@jobguard/db";
 import type { Pool } from "pg";
 import { PracticeAccess } from "../practice-access.js";
 
@@ -35,13 +35,17 @@ export class StageInvoiceApplication {
   async command(jobId: string, raw: unknown) {
     const { context, sessionId } = await this.authorize(jobId);
     switch ((raw as { version?: unknown } | null)?.version) {
-      case "v2-stage-invoice.issue.v1": return this.repo.issue(context, jobId, sessionId, raw);
       case "v2-stage-receipt.record.v1": return this.repo.recordReceipt(context, jobId, sessionId, raw);
       case "v2-stage-receipt.reverse.v1": return this.repo.reverseReceipt(context, jobId, sessionId, raw);
       // CREDIT-NOTE B (2373): preview and issue a credit note against an issued deposit or stage invoice.
       case "v2-stage-invoice.credit-preview.v1": return this.repo.previewCredit(context, jobId, sessionId, raw);
       case "v2-stage-invoice.credit.v1": return this.repo.issueCredit(context, jobId, sessionId, raw);
-      default: return this.repo.issue(context, jobId, sessionId, raw);
+      case "v2-stage-invoice.issue.v1":
+      default:
+        // Only a complete issue command can reach the pilot's transactional invoice freeze.
+        if (v2FeatureMode(process.env) === "pilot" && !stageInvoiceIssueV1.safeParse(raw).success)
+          throw new StageInvoiceError("PILOT_INVOICE_NOT_YET");
+        return this.repo.issue(context, jobId, sessionId, raw);
     }
   }
 

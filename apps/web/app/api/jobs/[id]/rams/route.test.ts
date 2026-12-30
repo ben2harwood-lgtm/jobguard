@@ -33,8 +33,15 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 describe("Q06 RAMS thin Next adapter", () => {
-  it("returns 404 without composing any application when V2 is off or outside synthetic demo", async () => {
-    for (const [key, value] of [["JOBGUARD_LOCAL_V2", "0"], ["JOBGUARD_ENV", "pilot_no_charge"], ["JOBGUARD_ENV", "production_billing"]]) {
+  it("CW-46 plan area: the V2 pilot reaches the same application as rehearsal", async () => {
+    vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+    read.mockResolvedValue({ version: "rams-screen.v1" });
+    const response = await GET(new Request(url), context);
+    expect(response.status).toBe(200);
+    expect(read).toHaveBeenCalledWith("fictional-job");
+  });
+  it("returns 404 without composing any application when V2 is off or outside rehearsal and the pilot", async () => {
+    for (const [key, value] of [["JOBGUARD_LOCAL_V2", "0"], ["JOBGUARD_ENV", "production_billing"], ["JOBGUARD_ENV", "synthetic"]]) {
       vi.stubEnv("JOBGUARD_LOCAL_V2", "1"); vi.stubEnv("JOBGUARD_ENV", "synthetic_demo"); vi.stubEnv(key!, value!);
       expect((await GET(new Request(url), context)).status).toBe(404);
       expect((await POST(new Request(url, { method: "POST" }), context)).status).toBe(404);

@@ -232,3 +232,23 @@ describe("MON-5 customer credential boundary (transport tests; PostgreSQL author
   });
 
 });
+describe("CW-47: a real customer opens a builder's emailed link in the V2 pilot", () => {
+  it("admits sign-in, read and sign-out in the V2 pilot only; issue and revoke stay with the builder's own pilot routes", async () => {
+    const saved = process.env.JOBGUARD_LOCAL_V2;
+    try {
+      process.env.JOBGUARD_LOCAL_V2 = "1";
+      const f = fixture("pilot_no_charge");
+      await expect(f.app.run("read", { version: "customer-read.v1", jobId: job }, { headers })).resolves.toBeDefined();
+      expect(f.query).toHaveBeenCalledTimes(1);
+      for (const action of ["issue", "revoke"] as const) {
+        const g = fixture("pilot_no_charge");
+        await expect(g.app.run(action, action === "issue" ? { version: "customer-link-issue.v1", ...scope } : { version: "customer-link-revoke.v1", tenantId: tenant, jobId: job, grantId: customer }, { headers: { origin } })).rejects.toBeInstanceOf(CustomerRefused);
+        expect(g.query).not.toHaveBeenCalled();
+      }
+      delete process.env.JOBGUARD_LOCAL_V2;
+      const off = fixture("pilot_no_charge");
+      await expect(off.app.run("read", { version: "customer-read.v1", jobId: job }, { headers })).rejects.toBeInstanceOf(CustomerRefused);
+      expect(off.query).not.toHaveBeenCalled();
+    } finally { if (saved === undefined) delete process.env.JOBGUARD_LOCAL_V2; else process.env.JOBGUARD_LOCAL_V2 = saved; }
+  });
+});

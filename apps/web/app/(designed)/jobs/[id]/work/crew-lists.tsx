@@ -31,6 +31,7 @@ const STATE: Record<State, readonly [string, string]> = {
 };
 const MESSAGES: Record<string, string> = {
   CREW_LIST_TOO_EARLY: "Crew lists go from 6pm. Nothing was sent.",
+  CREW_LIST_SENDING_OFF: "Sending is switched off in the pilot for now. Nothing was sent: give your crew tomorrow's list yourself.",
   CREW_LIST_WORKDAY_UNKNOWN: "Tomorrow's date isn't known, so no list was sent.",
 };
 
