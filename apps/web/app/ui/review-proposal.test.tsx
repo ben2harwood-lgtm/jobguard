@@ -740,6 +740,32 @@ it("SQ-29 narrowed: a bare-amount question has a confirm button, and only its an
   expect(answer.props.value).toBe("Yes, £600 is right");
   expect(p.button(p.render(), "Yes, £600 is right").props["aria-pressed"]).toBe(true);
 });
+it.each(["draft", "quoting"] as const)("HS-04: a %s quote saved as text (including hosted speech) is not labelled Typed notes", status => {
+  const base = { ...validFixture(), status };
+  const label = (result: ReviewCaptureResult) => { hooks.reset(); return text(all(panel(result).render(), n => n.props["data-testid"] === "capture-method")[0]); };
+  const notes = label({ ...base, source: { kind: "text", text: base.source.text, version: 1, acquisition: null, audioByteLength: 0 } });
+  expect(notes).toBe("Notes · checked by you");
+  expect(notes).not.toContain("Typed notes");
+  expect(label({ ...base, source: { kind: "browser_local_transcript", text: base.source.text, version: 1, acquisition: null, audioByteLength: 0 } })).toBe("On-device dictation · checked by you");
+  expect(label({ ...base, source: { ...base.source, kind: "deepgram_transcript" } as ReviewCaptureResult["source"] })).toBe("Deepgram fixture transcript · checked by you");
+});
+it("#1570 review: the Scope confirmed shortcuts use section navigation, so the mounted editor and its unsaved text stay", () => {
+  const result = { ...validFixture(), status: "live" as const };
+  const onSection = vi.fn();
+  const tree = panel(result).render({ onSection });
+  for (const [testId, target] of [["open-extras", "#variations-title"], ["open-final-account", "#final-account-title"]] as const) {
+    const link = all(tree, n => n.props["data-testid"] === testId)[0]!;
+    const preventDefault = vi.fn();
+    link.props.onClick({ preventDefault });
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(onSection).toHaveBeenLastCalledWith(target);
+  }
+  // Without the workspace's navigation (a plain page), the link keeps its ordinary anchor behaviour.
+  const plain = all(panel(result).render(), n => n.props["data-testid"] === "open-extras")[0]!;
+  const preventDefault = vi.fn();
+  plain.props.onClick({ preventDefault });
+  expect(preventDefault).not.toHaveBeenCalled();
+});
 describe("CW-02 LATER (b): only a press marks the answer; the button's words typed by hand are not a press", () => {
   const question = "You said “six hundred” with no pounds. Is that £600 for “Fit the vanity unit”?";
   function quote() {

@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 /** Gated in the CI v2-seed job already, so not run again here. */
-export const gatedElsewhere = ["quote-to-paid.browser.test.mjs", "prices.browser.test.mjs"];
+export const gatedElsewhere = ["quote-to-paid.browser.test.mjs", "prices.browser.test.mjs", "reading-age.browser.test.mjs"];
 /** The Friday update proof is a Playwright spec with its own config, not a node:test file. */
 export const fridaySpec = "friday-update";
 // Order inside a shard matters, because each shard shares one seeded job:
@@ -59,8 +59,12 @@ export function reportProblem(file, output) {
   }
   const count = name => [...plain.matchAll(new RegExp(`^ℹ ${name} ([0-9]+)$`, "gmu"))].reduce((sum, match) => sum + Number(match[1]), 0);
   if (!/^ℹ tests [0-9]+$/mu.test(plain) || count("tests") === 0) return "no test ran";
-  if (count("skipped") > 0) return "a test was skipped";
-  if (count("todo") > 0) return "a test is only a todo";
+  // A file with no test of its own is reported as one passing test named after the file itself.
+  const passedNames = [...plain.matchAll(/^✔ (.+?) \([0-9.]+m?s\)$/gmu)].map(match => match[1]);
+  if (count("tests") === 1 && passedNames.length === 1 && passedNames[0].endsWith(file)) return "no test ran";
+  // describe.skip and describe.todo groups are not in the counts, only marked on their own line.
+  if (count("skipped") > 0 || /# SKIP\b/u.test(plain)) return "a test was skipped";
+  if (count("todo") > 0 || /# TODO\b/u.test(plain)) return "a test is only a todo";
   return null;
 }
 
@@ -70,6 +74,7 @@ function runOne(file) {
     const started = Date.now();
     const child = spawn(bin, args, { cwd: new URL(`${directory}/`, `file://${root}`), stdio: ["ignore", "pipe", "pipe"], detached: true, env: process.env });
     let output = "";
+    child.stdout.setEncoding("utf8");
     child.stdout.on("data", chunk => { output += chunk; process.stdout.write(chunk); });
     child.stderr.on("data", chunk => { process.stderr.write(chunk); });
     const timer = setTimeout(() => { try { process.kill(-child.pid, "SIGKILL"); } catch { /* already gone */ } }, fileLimitMs);

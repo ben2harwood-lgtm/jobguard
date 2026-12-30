@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "h1-sq23-per-row-figures": {
+      "branches": [
+        "claude/h1-sq23-per-row-figures-1797810000"
+      ],
+      "note": "SQ-23: the spoken-quote stress-test regression check reads each saved row against its own work's figures (matched by the answer key's work word), not the whole quote's. Never weaker: a row naming no keyed work keeps the pooled check. Test only; a case that now fails is reported as an open finding, never loosened.",
+      "test": "packages/ai/src/redteam/sq-23-per-row.test.ts",
+      "allow": [
+        "packages/ai/src/redteam/sq-st-regression.ts",
+        "packages/ai/src/redteam/sq-st-02.test.ts",
+        "packages/ai/src/redteam/sq-23-per-row.test.ts",
+        "packages/ai/src/redteam/sq-st/SQ-ST-01-said-totals.v1.json"
+      ]
+    }
+  }
+}

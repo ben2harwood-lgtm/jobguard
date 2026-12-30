@@ -34,7 +34,14 @@ describe("V2 stock position", () => {
 });
 
 afterEach(() => vi.unstubAllEnvs());
-it.each(["pilot_no_charge", "production_billing", "provider_sandbox"])("refuses stock outside synthetic mode: %s", async mode => {
+it("CW-46 plan area: the V2 pilot passes the mode check (the job check is next)", async () => {
+  vi.stubEnv("JOBGUARD_LOCAL_V2", "1");
+  vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+  const app = new StockApplication({ connect: vi.fn() } as unknown as Pool);
+  const error = await app.read("unused", { version: "v2-stock-query.v1" }).then(() => null, (cause: { code?: string }) => cause);
+  expect(error?.code).not.toBe("SYNTHETIC_MODE_REQUIRED");
+});
+it.each(["production_billing", "provider_sandbox"])("refuses stock outside rehearsal and the pilot: %s", async mode => {
   vi.stubEnv("JOBGUARD_LOCAL_V2", "1");
   vi.stubEnv("JOBGUARD_ENV", mode);
   const connect = vi.fn();

@@ -8,6 +8,37 @@ type StageDraft = { label: string; kind: "percentage" | "fixed"; value: string;
   trigger: "acceptance" | "date" | "task"; date: string; task: string };
 const blank = (index: number): StageDraft => ({ label: ["Deposit", "Stage", "Completion"][index] ?? "Stage",
   kind: "percentage", value: ["30", "40", "30"][index] ?? "0", trigger: index ? "date" : "acceptance", date: "", task: "" });
+const percent = (basisPoints: number) => {
+  const whole = Math.trunc(basisPoints / 100), part = String(basisPoints % 100).padStart(2, "0").replace(/0+$/u, "");
+  return part ? `${whole}.${part}` : String(whole);
+};
+/**
+ * Q147 (DF-16): the stages a new schedule starts from. With the firm's default deposit, a deposit of that much on
+ * acceptance and the rest on completion (a deposit of 100% is the only stage); with none, the usual three. The builder
+ * still checks and saves them: nothing is saved until they press Save.
+ */
+export function startingStages(depositBasisPoints: number | null): StageDraft[] {
+  if (depositBasisPoints === null) return [blank(0), blank(1), blank(2)];
+  const deposit = { ...blank(0), value: percent(depositBasisPoints) };
+  return depositBasisPoints === 10_000 ? [deposit] : [deposit, { ...blank(2), value: percent(10_000 - depositBasisPoints) }];
+}
+/**
+ * Q147, Codex #1376 P2: what the defaults lookup means for a new schedule. Someone with no defaults to read (not the
+ * owner, or signed out) starts from the usual stages; any other answer is a failed lookup the form says out loud,
+ * never a silent 30% deposit.
+ */
+export function defaultsOutcome(status: number, body: unknown): { depositBasisPoints: number | null } | "failed" {
+  if (status === 401 || status === 403 || status === 404) return { depositBasisPoints: null };
+  if (status !== 200 || !body || typeof body !== "object" || !("defaults" in body)) return "failed";
+  const { defaults } = body as { defaults: { depositBasisPoints?: number | null } | null };
+  return { depositBasisPoints: defaults?.depositBasisPoints ?? null };
+}
+/** Q147 outside review (V6): the firm's default deposit is used only when it was read for the same session as the schedule. */
+export function sameSession(schedule: unknown, defaults: unknown): boolean {
+  return typeof schedule === "string" && schedule.length > 0 && schedule === defaults;
+}
+export const DEFAULTS_SWITCHED_MESSAGE = "You're signed in as another account in another tab, so your firm's default deposit wasn't used. Reload this page before you set the schedule.";
+export const DEFAULTS_FAILED_MESSAGE = "JobGuard couldn't read your default deposit, so these are the usual stages (30% deposit). Check them before you save.";
 /** CW-06: a stage date in plain words ("1 Feb 2027"). "Date not set" only when there is no date. */
 export function stageDate(date: string): string {
   const day = /^\d{4}-\d{2}-\d{2}$/u.test(date) ? new Date(`${date}T12:00:00Z`) : null;
@@ -30,12 +61,15 @@ export function DateStageLine({ label, amount, date }: { label: string; amount: 
  * shows another accepted quote (one cancelled, another accepted), the form is cleared so the old stages are never
  * saved against the new quote's revision without the builder seeing the new total first.
  */
-export function formForRevision(shownRevision: string | null, loadedRevision: string, stages: StageDraft[]) {
+export function formForRevision(shownRevision: string | null, loadedRevision: string, stages: StageDraft[],
+  start: StageDraft[] = startingStages(null)) {
   const changed = shownRevision !== null && shownRevision !== loadedRevision;
-  return { changed, stages: changed ? [blank(0), blank(1), blank(2)] : stages };
+  return { changed, stages: changed ? start : stages };
 }
 /** PS-05: a schedule an older draft left half-frozen can't freeze anything more; reloading won't change that. */
 export const RECONCILE_MESSAGE = "This payment schedule needs reconciling before any more stages can fall due. Reloading won't fix it: contact support.";
+/** Before the customer says yes there is nothing to schedule: the next step, shown as a plain note and never as an alert. */
+export const ACCEPT_FIRST_MESSAGE = "You can set a payment schedule once your customer accepts the quote.";
 const failure = (code: unknown, fallback: string) => code === "SCHEDULE_RECONCILE_CONFLICT" ? RECONCILE_MESSAGE : fallback;
 export const QUOTE_CHANGED_MESSAGE = "The accepted quote changed, so the form was cleared. Check the new total and enter the stages again.";
 
@@ -77,6 +111,34 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
   const [busy, setBusy] = useState(false);
   const pending = useRef<{ fingerprint: string; commandId: string } | null>(null);
   const formRevision = useRef<string | null>(null);
+  // Q147: the firm's default deposit, once, for the owner only (anyone else gets no defaults and the usual stages).
+  // Save waits for the answer (at most 5 seconds), and a failed lookup is said, not hidden (Codex #1376 P2).
+  const start = useRef(startingStages(null)), touched = useRef(false);
+  const [defaults, setDefaults] = useState<"loading" | "ready" | "failed" | "switched">("loading");
+  // Outside review (V6): the defaults answer and the schedule read each name their session. The deposit is used only
+  // once both are in and name the same one; a mismatch (another account signed in elsewhere) is said and blocks Save.
+  const bound = useRef<{ schedule?: string | null; defaults?: { session: unknown; depositBasisPoints: number | null } }>({});
+  // Outside review (X3): this runs on every schedule read, not only the first, and a defaults answer that names
+  // another session blocks Save even with no deposit. Once switched it stays switched until the page is reloaded, and
+  // the stages go back to the usual ones even if the builder changed them, so no other account's deposit stays on show.
+  const switched = useRef(false);
+  const settle = () => {
+    const { schedule, defaults: read } = bound.current;
+    if (schedule === undefined || read === undefined) return;
+    const named = typeof read.session === "string" && read.session.length > 0;
+    if (switched.current || (named && !sameSession(schedule, read.session))
+      || (read.depositBasisPoints !== null && !sameSession(schedule, read.session))) {
+      switched.current = true;
+      start.current = startingStages(null);
+      setStages(start.current);
+      setDefaults("switched"); return;
+    }
+    if (read.depositBasisPoints !== null) {
+      start.current = startingStages(read.depositBasisPoints);
+      if (!touched.current) setStages(start.current);
+    }
+    setDefaults("ready");
+  };
   const shownRevisions = useRef<Record<string, string>>({});
   const [changedTasks, setChangedTasks] = useState<string[]>([]);
   const showTasks = (data: PaymentScheduleView) => {
@@ -87,13 +149,31 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
   const path = `/api/jobs/${jobId}/payment-schedule`;
   useEffect(() => {
     let active = true;
+    const abort = new AbortController(), timer = setTimeout(() => abort.abort(), 5_000);
+    void fetch("/api/v2-backend/firm/defaults", { cache: "no-store", signal: abort.signal }).then(async response => {
+      const body = await response.json().catch(() => null);
+      const outcome = defaultsOutcome(response.status, body);
+      if (!active) return;
+      if (outcome === "failed") { setDefaults("failed"); return; }
+      bound.current.defaults = { session: (body as { session?: unknown } | null)?.session, depositBasisPoints: outcome.depositBasisPoints };
+      settle();
+    }).catch(() => { if (active) setDefaults("failed"); }).finally(() => clearTimeout(timer));
+    return () => { active = false; clearTimeout(timer); abort.abort(); };
+  }, []);
+  useEffect(() => {
+    let active = true;
     const load = async () => {
       try {
         const response = await fetch(path, { cache: "no-store" });
         const data = await response.json();
         if (!active) return;
-        if (!response.ok) { setError(data.code === "SCHEDULE_ACCEPTANCE_REQUIRED" ? "Accept the quote before setting a payment schedule." : failure(data.code, "Payment schedule unavailable. Try again.")); return; }
-        const form = formForRevision(formRevision.current, data.quoteRevisionId, []);
+        if (data.code === "SCHEDULE_ACCEPTANCE_REQUIRED") { setError(ACCEPT_FIRST_MESSAGE); return; }
+        if (!response.ok) { setError(failure(data.code, "Payment schedule unavailable. Try again.")); return; }
+        // Outside review (X3): the session is checked before the form is rebuilt, so a cleared form starts from the
+        // stages this read allows, never from a deposit read for the account signed in before.
+        bound.current.schedule = typeof data.session === "string" ? data.session : null;
+        settle();
+        const form = formForRevision(formRevision.current, data.quoteRevisionId, [], start.current);
         formRevision.current = data.quoteRevisionId;
         if (form.changed) { setStages(form.stages); pending.current = null; }
         if (form.changed) shownRevisions.current = {};
@@ -104,12 +184,16 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
     const timer = setInterval(() => { void load(); }, 30_000);
     return () => { active = false; clearInterval(timer); };
   }, [path]);
-  const change = (index: number, patch: Partial<StageDraft>) => setStages(current => current.map((stage, i) => i === index ? { ...stage, ...patch } : stage));
+  const change = (index: number, patch: Partial<StageDraft>) => {
+    touched.current = true;
+    setStages(current => current.map((stage, i) => i === index ? { ...stage, ...patch } : stage));
+  };
   const undo = useUndo();
   /** CW-35: removing the last stage offers Undo, which puts the same stage back where it was. */
   const removeLastStage = () => {
     const index = stages.length - 1, stage = stages[index];
     if (index < 1 || !stage) return;
+    touched.current = true;
     setStages(current => current.slice(0, -1));
     undo.offer({ message: `Stage ${index + 1} removed.`, restore: () => setStages(current => [...current.slice(0, index), stage, ...current.slice(index)]) });
   };
@@ -179,7 +263,7 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
     <h2 id="payment-schedule-heading">Payment schedule</h2>
     <p>Practice sandbox — synthetic data; nothing is sent or charged.</p>
     <p>Plan only. No invoice is issued or sent. A due stage can have a draft to check. Every amount here is ex-VAT; VAT is added only on an invoice.</p>
-    {error && <p role="alert">{error}</p>}
+    {error && <p role={error === ACCEPT_FIRST_MESSAGE ? "status" : "alert"}>{error}</p>}
     {!view && !error && <p>Loading payment schedule…</p>}
     {view && <p>Accepted quote total: £{view.acceptedTotal} ex-VAT</p>}
     {view?.schedule ? <>
@@ -231,9 +315,11 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
           <option value="">Choose a task</option>{view.tasks.map(task => <option key={`${task.scopeItemId}/${task.taskKey}`} value={`${task.scopeItemId}/${task.taskKey}`}>{task.taskKey}</option>)}
         </select></label>}
       </fieldset>)}
-      <button type="button" disabled={stages.length >= 20 || busy} onClick={() => setStages(current => [...current, blank(current.length)])}>Add stage</button>{" "}
+      <button type="button" disabled={stages.length >= 20 || busy} onClick={() => { touched.current = true; setStages(current => [...current, blank(current.length)]); }}>Add stage</button>{" "}
       <button type="button" disabled={stages.length <= 1 || busy} onClick={removeLastStage}>Remove last stage</button>{" "}
-      <button type="submit" disabled={busy}>{busy ? "Saving…" : "Set payment schedule"}</button>
+      {defaults === "failed" && <p role="status">{DEFAULTS_FAILED_MESSAGE}</p>}
+      {defaults === "switched" && <p role="alert">{DEFAULTS_SWITCHED_MESSAGE}</p>}
+      <button type="submit" disabled={busy || defaults === "loading" || defaults === "switched"}>{busy ? "Saving…" : defaults === "loading" ? "Loading your defaults…" : "Set payment schedule"}</button>
       <UndoBar undo={undo}/>
     </form>}
   </section>;

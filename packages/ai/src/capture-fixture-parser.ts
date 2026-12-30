@@ -354,8 +354,17 @@ export function bareAmountPrice(said: string): boolean {
 /** Q137 pre-review round 3: a bare amount is pre-filled as pounds but never saved silently; the builder confirms it. */
 export const bareAmountQuestion = (said: string, pence: number, description: string) =>
   `You said “${said.trim().slice(0, 80)}” with no pounds. Is that £${String(Math.round(pence / 100)).replace(/\B(?=(\d{3})+(?!\d))/gu, ",")} for “${description.trim().slice(0, 300)}”?`;
+export const consecutiveDigitSeparators = /\d[,.]{2,}\d/u;
+
 /** Runs a reader with the note's bare spoken prices known to amounts(), which reads slices of the note. */
 export function withBareAmounts<T>(text: string, read: () => T): T {
+  // C8: check complete runs once, before either reader can retry a suffix after consecutive separators.
+  // RT-01 still treats a single malformed currency literal (e.g. £150..50) as an open price question.
+  for (const [run] of text.matchAll(/[£€$]?\d[\d,.]*/gu)) {
+    if (consecutiveDigitSeparators.test(run) && !/^[£€$]\d+[,.]{2,}\d+[,.]*$/u.test(run)) {
+      throw new CaptureFixtureError("INVALID_FIXTURE_SOURCE");
+    }
+  }
   const before = bareSaid;
   bareSaid = bareAmountsOf(text);
   try { return read(); } finally { bareSaid = before; }
