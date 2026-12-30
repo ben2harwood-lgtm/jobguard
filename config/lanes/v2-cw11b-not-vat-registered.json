@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw11b-not-vat-registered": {
+      "branches": [
+        "claude/project-thread-trp08u-cw11b"
+      ],
+      "note": "CW-11b (RED money UI, no migration; after C13 and CW-11a/Q152): the V2 issue panel asks once whether the builder is VAT-registered; No is saved as not registered with no number, and the final invoice then issues with no VAT number shown (2324 issues it net only). A registered builder's screen is unchanged.",
+      "allow": [
+        "apps/web/app/ui/v2-invoice-issue.tsx",
+        "apps/web/app/ui/v2-invoice-issue-c13.test.tsx"
+      ]
+    }
+  }
+}
