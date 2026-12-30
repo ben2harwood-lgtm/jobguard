@@ -230,7 +230,9 @@ export async function northsideExtras(pool: Pool, member: AuthenticatedMembershi
       const steps = ((r.requirement?.steps ?? []) as Array<{ index: number; role: string }>).map(s => ({ index: s.index, role: s.role, done: ((r.done ?? []) as number[]).includes(s.index) }));
       const next = r.outcome ? undefined : steps.find(s => !s.done);
       return { extraId: r.variation_id, jobId: r.job_id, orderReference: r.reference, description: r.description, note: r.capture_text, state: r.state, loggedAt: new Date(r.server_recorded_at).toISOString(),
-        hasPhoto: r.has_photo, residentConfirmed: r.confirmed, quotedPence: r.quoted === null || r.quoted === undefined ? null : Number(r.quoted), netPence: r.net === null || r.net === undefined ? null : Number(r.net), requestId: r.request_id ?? null, revisionHash: r.revision_hash ?? null,
+        hasPhoto: r.has_photo, residentConfirmed: r.confirmed, 
+        // An operative never receives a price (DB-E16).
+        quotedPence: role === "operative" || r.quoted === null || r.quoted === undefined ? null : Number(r.quoted), netPence: role === "operative" || r.net === null || r.net === undefined ? null : Number(r.net), requestId: r.request_id ?? null, revisionHash: r.revision_hash ?? null,
         steps, nextStepIndex: next?.index ?? null, nextStepRole: next?.role ?? null, clientRequired: steps.some(s => s.role === "client_approver"),
         linkIssued: !!r.link_issued, linkClosed: r.link_closed ?? null, outcome: r.outcome ?? null, clientApproverMembershipId: r.client_member ?? null, clientApproverEmail: r.client_email ?? null,
         // The entitlement step is the covered surveyor's: other roles (operative, client approver, supervisor, ...) never receive its fields.

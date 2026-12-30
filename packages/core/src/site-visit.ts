@@ -26,13 +26,27 @@ export const siteAssignedJobsV1 = z.object({
  jobs: z.array(z.object({ jobId: uuid, workOrderId: uuid, reference: z.string().min(1).max(100), priority: z.enum(["routine", "urgent", "emergency"]), issuedOn: day, dueOn: day.nullable(), openVisitId: uuid.nullable(), lastCompletedVisit: z.object({ visitId: uuid, closeoutAnswer: z.enum(closeoutAnswers) }).strict().nullable().optional() }).strict()).max(200),
  truncated: z.boolean(),
 }).strict();
+/** Where the job is. No resident, contact, owner or property reference number. */
+export const siteJobPlaceV1 = z.object({ lines: z.array(z.string().min(1).max(160)).min(1).max(5), town: z.string().min(1).max(160), postcode: z.string().min(5).max(8) }).strict();
+export const siteOrderedWorkMaxV1 = 20;
+/** DB-E16: the web list. v1 stays as it is because installed phones refuse unknown fields. It adds the site address and the
+ * first ordered lines in words, with the full number of lines. Still no price and no resident. */
+export const siteAssignedJobsV2 = z.object({
+ ...siteAssignedJobsV1.shape, version: z.literal("site-assigned-jobs.v2"),
+ jobs: z.array(siteAssignedJobsV1.shape.jobs.element.extend({ place: siteJobPlaceV1.nullable(),
+  orderedWork: z.array(z.object({ description: z.string().min(1), quantity: z.string().regex(/^(0|[1-9][0-9]{0,11})(\.[0-9]{1,6})?$/u), unit: z.string().min(1) }).strict()).max(siteOrderedWorkMaxV1),
+  orderedWorkCount: z.number().int().nonnegative() }).strict().refine(job => job.orderedWorkCount >= job.orderedWork.length, "The count covers every line")).max(200),
+}).strict();
 /** C4d: the signed-in member's own logged site extras, for any synthetic company (the Northside list stays for Northside).
  * `canRecordProceed` says whether the member's role may record "proceeding before approval" on their own extras
- * (an operative, as app.xa_proceed decides); the server still checks every record. */
+ * (an operative, as app.xa_proceed decides); the server still checks every record.
+ * DB-E16: an operative's `quotedPence` is always null. `rejectionReason` is the recorded reason code of a "not approved"
+ * answer; the approver's free-text note is not sent, because it may name a price. */
 export const siteMyExtrasV1 = z.object({
  version: z.literal("site-my-extras.v1"), ...head, canRecordProceed: z.boolean(),
  extras: z.array(z.object({ extraId: uuid, jobId: uuid, orderReference: z.string().min(1).max(100), description: z.string().max(500), state: z.string().min(1).max(40),
-  hasPhoto: z.boolean(), residentConfirmed: z.boolean(), quotedPence: z.number().int().nullable(), outcome: z.enum(["approved", "rejected", "withdrawn", "duplicate"]).nullable() }).strict()).max(100),
+  hasPhoto: z.boolean(), residentConfirmed: z.boolean(), quotedPence: z.number().int().nullable(), outcome: z.enum(["approved", "rejected", "withdrawn", "duplicate"]).nullable(),
+  rejectionReason: z.string().regex(/^[a-z][a-z0-9_]{0,39}$/u).nullable().optional() }).strict().refine(extra => !extra.rejectionReason || extra.outcome === "rejected", "Only a rejected extra has a reason")).max(100),
  truncated: z.boolean(),
 }).strict();
 export const siteOrderLinesV1 = z.object({
