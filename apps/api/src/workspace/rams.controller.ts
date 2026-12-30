@@ -1,3 +1,4 @@
+import { v2FeatureMode } from "@jobguard/core";
 import { createHash } from "node:crypto";
 import { ZodError } from "zod";
 import { Body, Controller, Get, HttpException, Inject, Param, Post, Req } from "@nestjs/common";
@@ -14,7 +15,7 @@ export class RamsController {
   constructor(@Inject(Pool) private readonly pool: Pool,
     @Inject(IDENTITY_APPLICATION) private readonly identity: () => IdentityApplication) {}
   private async execute(request: { headers: { cookie?: string } }, jobId: string, write: boolean, body?: unknown) {
-    if (process.env.JOBGUARD_LOCAL_V2 !== "1" || process.env.JOBGUARD_ENV !== "synthetic_demo") {
+    if (process.env.JOBGUARD_LOCAL_V2 !== "1" || v2FeatureMode(process.env) === null) {
       throw new HttpException({ code: "NOT_FOUND" }, 404);
     }
     const practice = practiceCookie(request.headers.cookie);
@@ -44,7 +45,7 @@ export class RamsController {
   @ApiParam({ name: "id", format: "uuid" })
   @ApiResponse({ status: 409, description: "Typed stale-plan, revision, replay or incomplete-section conflict" })
   async command(@Req() request: IdentityHttpRequest, @Param("id") id: string, @Body() body: unknown) {
-    if (process.env.JOBGUARD_LOCAL_V2 !== "1" || process.env.JOBGUARD_ENV !== "synthetic_demo") {
+    if (process.env.JOBGUARD_LOCAL_V2 !== "1" || v2FeatureMode(process.env) === null) {
       throw new HttpException({ code: "NOT_FOUND" }, 404);
     }
     if (request.headers.origin !== process.env.AUTH_ALLOWED_ORIGIN || !request.headers.origin) {
