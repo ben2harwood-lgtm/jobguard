@@ -191,7 +191,7 @@ export function PilotReceiptPanel({ cardBalance, balancePence, receipts, busy, e
   // The invoice list and its receipt history are separate reads. If the list changes,
   // require a fresh history before allowing another payment, including after a failed read.
   const previousCard = React.useRef(cardBalance);
-  const cardChanged = cardBalance !== previousCard.current;
+  const cardChanged = cardBalance !== undefined && cardBalance !== previousCard.current && cardBalance !== balancePence;
   React.useEffect(() => {
     if (previousCard.current === cardBalance) return;
     previousCard.current = cardBalance;
