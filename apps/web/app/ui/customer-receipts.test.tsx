@@ -619,3 +619,11 @@ it("reconciles a changed card balance before confirming a typed pilot payment", 
  expect(posts()).toHaveLength(0);
  expect(text()).toContain("£50.00 is more than the £40.00 still owed");
 });
+
+it("keeps payment enabled when the card catches up to fresh receipt history", async () => {
+ props = { ...props, pilot: true, cardBalance: 10000 } as typeof props;
+ await mount(4000); render();
+ props = { ...props, cardBalance: 4000 } as typeof props;
+ expect(button("Record payment").props.disabled).toBe(false);
+ expect(fetch).toHaveBeenCalledTimes(1);
+});
