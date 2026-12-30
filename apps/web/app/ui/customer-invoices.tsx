@@ -2,11 +2,14 @@
 import { jobPageFetch as fetch } from "./job-page-fetch";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { practiceInvoiceResponseV1, type PracticeInvoiceResponse } from "@jobguard/api/customer-invoice-contracts";
-import { CustomerCreditNotes } from "./customer-credit-notes";
+import { CustomerCreditNotes, PilotCreditNotes } from "./customer-credit-notes";
 import { CustomerReceipts } from "./customer-receipts";
 import { INVOICE_CHANGED_EVENT, notifyInvoiceChanged } from "./customer-payment-status";
 import { FINAL_CHECK_CHANGED_EVENT } from "./final-check-reveal-view";
 import { CustomerInvoicePayNow } from "./pay-now-synthetic";
+import { PilotInvoiceDownload, PilotInvoiceFacts } from "./pilot-invoice-facts";
+import { PilotStageReceipts } from "./pilot-receipts";
+import { PilotStageCreditNotes } from "./pilot-stage-credit-notes";
 // A saved-history refresh or account rebuild can remount an issuer. Neither
 // authorises a second command after a lost response in this page session.
 const uncertainIssues = new WeakMap<Window, Set<string>>();
@@ -17,6 +20,8 @@ function issueIsUncertain(jobId:string,mark=false):boolean {
  return jobs?.has(jobId)??false;
 }
 const INVOICE_ISSUE_UNCERTAIN_EVENT="jobguard:invoice-issue-uncertain";
+// PILOT-RECEIPTS: the pilot card shows money as £, the same as the payment form.
+const plainPounds=(p:number|string)=>`£${(Number(p)/100).toLocaleString("en-GB",{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 const pounds=(p:number)=>`GBP ${(p/100).toLocaleString("en-GB",{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 export const invoiceGuardMessages = {
  FINAL_ACCOUNT_LOCK_REQUIRED: "Complete the final account first",
@@ -39,7 +44,8 @@ function invoiceFailureMessage(code: string, unchangedLockedRevision = false): s
 }
 type LockInvoiceGuard = { code: "FINAL_ACCOUNT_LOCK_REQUIRED" | "FINAL_CHECK_NOT_COMPLETE" | "FINAL_CHECK_FAILED" | null; kind: "final" | "supplementary"; lockedRevision?:{id:string;sourceHash:string;issueBlocked:boolean} };
 // issueElsewhere (V2 only, Q133): the invoice is issued through the VAT check panel, so these issue buttons are hidden;
-// the saved invoices, receipts and credit notes still show here.
+// the saved invoices and receipts still show here. Credit notes and supplementary invoices are hidden there (C13); in the
+// pilot, the plain card below offers a real credit note (CREDIT-NOTE A, 2372) and SUPP-INV issues extra work elsewhere.
 export function CustomerInvoices({jobId,finalAccount,lockGuard,designed=false,issueElsewhere=false}:{jobId:string;finalAccount:{id:string;sourceHash:string;issueBlocked:boolean};lockGuard?:LockInvoiceGuard;designed?:boolean;issueElsewhere?:boolean}) {
  if(lockGuard)return <LockBoundCustomerInvoices jobId={jobId} finalAccount={finalAccount} guard={lockGuard} designed={designed} issueElsewhere={issueElsewhere}/>;
  return <PracticeCustomerInvoices jobId={jobId} finalAccount={finalAccount} designed={designed} issueElsewhere={issueElsewhere}/>;
@@ -91,6 +97,34 @@ function PracticeCustomerInvoices({jobId,finalAccount,designed,issueElsewhere}:{
  if(error&&!view)return <section role="alert"><h3>Customer invoice unavailable</h3><p>{error}</p><button className={designed ? "btn" : undefined} onClick={()=>void load()}>Try invoice history again</button></section>;
  const invoices=view?.invoices??[];
  const invoice=invoices.at(-1);
+ // PILOT-INVOICE: in the pilot the invoices are real and the app sends nothing, so the card shows who each invoice is to
+ // (from its frozen copy) and plain downloads; no practice wording, placeholder recipient, ids or hashes.
+ if(view?.pilot)return <section className="customer-invoice" data-testid="pilot-invoices"><h3>Customer invoice</h3>
+  {invoices.map(invoice=><article key={invoice.id} id={`invoice-${invoice.id}`} tabIndex={designed ? -1 : undefined}>
+   <PilotInvoiceFacts number={invoice.number} issuedOn={invoice.issuedOn} billTo={invoice.billTo} copy={invoice.copy}/><dl>
+    <div><dt>Invoice total</dt><dd data-testid="invoice-gross">{plainPounds(invoice.totalPence)}</dd></div>
+    {(invoice.deductedPence??0)>0&&<div><dt>Less deposit and stage invoices</dt><dd data-testid="invoice-deducted">{plainPounds(invoice.deductedPence??0)}</dd></div>}
+    <div><dt>Balance due</dt><dd data-testid="invoice-balance">{plainPounds(invoice.balancePence)}</dd></div>
+   </dl>
+   <PilotInvoiceDownload href={`/api/jobs/${jobId}/customer-invoices/${invoice.id}`} number={invoice.number} copy={invoice.copy} designed={designed}/>
+   <CustomerReceipts key={invoice.id} jobId={jobId} invoiceId={invoice.id} designed={designed} pilot onChanged={()=>void load(true)}/>
+   {/* CREDIT-NOTE A (2372): a mistake on an issued invoice is corrected with a credit note, never by editing it. */}
+   <PilotCreditNotes jobId={jobId} invoiceId={invoice.id} invoiceNumber={invoice.number} designed={designed} onChanged={()=>void load(true)}/>
+  </article>)}
+  {(view.stageInvoices??[]).map(stage=><article key={stage.id} data-testid="pilot-stage-invoice">
+   <PilotInvoiceFacts number={stage.number} kind={stage.kind} billTo={stage.billTo} copy={stage.copy}/><dl>
+    <div><dt>Invoice total</dt><dd>{plainPounds(stage.totalPence)}</dd></div>
+    {/* CREDIT-NOTE B: what credit notes took off this invoice; the balance below is already net of it. */}
+    {stage.creditedPence>0&&<div><dt>Less credit notes</dt><dd data-testid="pilot-stage-credited">{plainPounds(stage.creditedPence)}</dd></div>}
+    <div><dt>Balance due</dt><dd>{plainPounds(stage.balancePence)}</dd></div></dl>
+   <PilotInvoiceDownload href={`/api/jobs/${jobId}/stage-invoices/${stage.id}/pdf`} number={stage.number} copy={stage.copy} designed={designed}/>
+   {/* Keyed by what is credited, so a new credit note re-reads the balance the receipts panel offers. */}
+   <PilotStageReceipts key={`${stage.id}:${stage.creditedPence}`} jobId={jobId} stageInvoiceId={stage.id} designed={designed} onChanged={()=>void load(true)}/>
+   <PilotStageCreditNotes jobId={jobId} stageInvoiceId={stage.id} designed={designed} onChanged={()=>void load(true)}/>
+  </article>)}
+  {error&&<p role="alert" data-error-code={errorCode}>{error}</p>}
+  {error&&<button className={designed ? "btn" : undefined} type="button" disabled={busy} onClick={()=>void load(true)}>Refresh saved invoice history</button>}
+ </section>;
  return <section className="customer-invoice"><h3>Customer invoice</h3><p>Reference VAT is illustrative. This is not a real tax invoice.</p>
   {!invoice?(issueElsewhere?null:<button className={designed ? "btn primary" : "primary"} disabled={busy||uncertain.current||finalAccount.issueBlocked} onClick={()=>void issue()}>Issue and simulate this invoice</button>):invoices.map(invoice=><article key={invoice.id} id={`invoice-${invoice.id}`} tabIndex={designed ? -1 : undefined}>
    <p>Issued separately from delivery.</p><dl>
@@ -104,8 +138,8 @@ function PracticeCustomerInvoices({jobId,finalAccount,designed,issueElsewhere}:{
    <p>Artifact hash <code data-testid="invoice-artifact-hash">{invoice.pdfSha256}</code></p>
    <a href={`/api/jobs/${jobId}/customer-invoices/${invoice.id}`} download>Download synthetic invoice PDF</a>
    <CustomerInvoicePayNow/>
-   <p>Need to change it? Issue a correction; this snapshot and number cannot be edited.</p>
-   <CustomerCreditNotes jobId={jobId} invoiceId={invoice.id} onChanged={()=>void load(true)}/>
+   {!issueElsewhere&&<><p>Need to change it? Issue a correction; this snapshot and number cannot be edited.</p>
+   <CustomerCreditNotes jobId={jobId} invoiceId={invoice.id} onChanged={()=>void load(true)}/></>}
    <CustomerReceipts key={invoice.id} jobId={jobId} invoiceId={invoice.id} designed={designed} onChanged={()=>void load(true)}/>
   </article>)}
   {busy&&<p role="status">Issuing this invoice. Wait for the saved result before continuing.</p>}
@@ -176,8 +210,8 @@ function LockBoundCustomerInvoices({jobId,finalAccount,guard,designed,issueElsew
   {!issueElsewhere&&<><button className={designed ? "btn primary" : undefined} style={{minHeight:44,minWidth:44}} disabled={finalDisabled} onClick={()=>void issue("final")}>Issue final invoice</button>
   <button className={designed ? "btn" : undefined} style={{minHeight:44,minWidth:44}} disabled={supplementaryDisabled} onClick={()=>void issue("supplementary")}>Issue supplementary invoice</button></>}
   {busy&&<p role="status">Issuing this invoice. Wait for the saved result before continuing.</p>}
-  {issued&&!hasFinal&&<p>Issue the final invoice before adding a supplementary invoice.</p>}
-  {hasFinal&&finalAccount.id===guard.lockedRevision?.id&&<p>This is still the locked account. Approve the extra, then press “Update with approved extras” to create a later account for its supplementary invoice.</p>}
+  {!issueElsewhere&&issued&&!hasFinal&&<p>Issue the final invoice before adding a supplementary invoice.</p>}
+  {!issueElsewhere&&hasFinal&&finalAccount.id===guard.lockedRevision?.id&&<p>This is still the locked account. Approve the extra, then press “Update with approved extras” to create a later account for its supplementary invoice.</p>}
   {hasFinal&&!unbilled&&finalAccount.id!==guard.lockedRevision?.id&&<p>This account has already been billed. There are no new unbilled sources in this revision.</p>}
   {guard.code&&<p role="alert" data-error-code={guard.code}>{invoiceGuardMessages[guard.code]}</p>}
   {finalAccount.issueBlocked&&<p>Complete the required proof, then press “Update with approved extras” before issuing this bill.</p>}

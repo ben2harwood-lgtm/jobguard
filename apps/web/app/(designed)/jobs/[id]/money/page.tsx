@@ -17,9 +17,11 @@ export default async function JobMoneyPage({ params }: { params: Promise<{ id: s
   const { id } = await params;
   const jar = await cookies();
   const companyOnly = Boolean(jar.get("jobguard_session") && !jar.get("jg_session"));
+  // G1 walk fault 1b: the pilot's Money cards use the pilot's words, never the practice sandbox's.
+  const pilot = v2FeatureMode(process.env) === "pilot";
   return <DesignedJob jobId={id} tab="money" planned={process.env.JOBGUARD_LOCAL_V2 === "1"}>
-    {v2FeatureMode(process.env) !== null && !companyOnly && <>{process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGUARD_ENV === "synthetic_demo" && <JobProfitCard jobId={id}/>}<V2PaymentSchedule jobId={id}/></>}
-    {!companyOnly && <><JobInvoices jobId={id}/><ValuePage jobId={id} designed/></>}
+    {v2FeatureMode(process.env) !== null && !companyOnly && <>{process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGUARD_ENV === "synthetic_demo" && <JobProfitCard jobId={id}/>}<V2PaymentSchedule jobId={id} pilot={pilot}/></>}
+    {!companyOnly && <><JobInvoices jobId={id}/><ValuePage jobId={id} designed pilot={pilot}/></>}
     {v2FeatureMode(process.env) !== "pilot" && <Legacy label="Value receipt" cards><JobMappedValue jobId={id}/></Legacy>}
   </DesignedJob>;
 }

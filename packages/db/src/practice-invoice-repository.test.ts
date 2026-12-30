@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { describe, expect, it, vi } from "vitest";
-import { PracticeInvoiceRepository } from "./practice-invoice-repository.js";
+import { pilotInvoiceDocumentV1, renderPilotInvoicePdf } from "@jobguard/core";
+import { PracticeInvoiceRepository, creditFigures } from "./practice-invoice-repository.js";
 import { verifiedTenantContextFromMembership, type AuthenticatedMembership } from "./tenant-context.js";
 
 vi.mock("./audit.js", () => ({ appendAuditBatch: vi.fn(async () => []) }));
@@ -105,18 +106,34 @@ it("batch invoice projection uses one owned snapshot, explicit empty groups and 
   expect(statements[0]?.[0]).toContain("app.customer_payment_reversal");
 });
 it("Q149B: each job's stage invoices carry their unreversed receipts, balance and credit, by job", async () => {
-  const stage = randomUUID(), other = randomUUID();
+  const stage = randomUUID(), other = randomUUID(), credited = randomUUID();
   const { repo, query } = scriptedPool(sql => sql.includes("group_job_id") ? [{ id: null, group_job_id: jobId }]
-    : sql.includes("to_regclass('app.v2_stage_invoice')") ? [{ present: true }]
+    : sql.includes("to_regclass('app.v2_stage_invoice')") || sql.includes("to_regclass('app.v2_stage_credit_note')") ? [{ present: true }]
     : sql.includes("FROM app.v2_stage_invoice s") ? [
-      { job_id: jobId, id: stage, invoice_number: "INV-7", total_pence: "13680", paid_pence: "6840" },
-      { job_id: jobId, id: other, invoice_number: "INV-8", total_pence: "18240", paid_pence: "18340" }] : []);
+      { job_id: jobId, id: stage, invoice_number: "INV-7", total_pence: "13680", paid_pence: "6840", credited_pence: "0" },
+      { job_id: jobId, id: other, invoice_number: "INV-8", total_pence: "18240", paid_pence: "18340", credited_pence: "0" },
+      // CREDIT-NOTE B (2373): a credit note takes its total off what the invoice charges; paid beyond that is credit.
+      { job_id: jobId, id: credited, invoice_number: "INV-9", total_pence: "12000", paid_pence: "12000", credited_pence: "2400" }] : []);
   expect(await repo.listForJobs(context, [jobId], "d".repeat(64))).toEqual([{ jobId, invoices: [], stageInvoices: [
     { id: stage, number: "INV-7", totalPence: 13680, paidPence: 6840, creditedPence: 0, balancePence: 6840, customerCreditPence: 0 },
-    { id: other, number: "INV-8", totalPence: 18240, paidPence: 18340, creditedPence: 0, balancePence: 0, customerCreditPence: 100 }] }]);
+    { id: other, number: "INV-8", totalPence: 18240, paidPence: 18340, creditedPence: 0, balancePence: 0, customerCreditPence: 100 },
+    { id: credited, number: "INV-9", totalPence: 12000, paidPence: 12000, creditedPence: 2400, balancePence: 0, customerCreditPence: 2400 }] }]);
   const read = query.mock.calls.find(([sql]) => sql.includes("FROM app.v2_stage_invoice s"));
   expect(read?.[0]).toContain("app.v2_stage_invoice_payment_reversal");
+  expect(read?.[0]).toContain("FROM app.v2_stage_credit_note c");
   expect(read?.[1]).toEqual([tenantId, [jobId]]);
+});
+it("CREDIT-NOTE B: before 2373 a stage invoice has no credit notes; credited past its total is refused", async () => {
+  const stage = randomUUID();
+  const rows = (credited: string) => scriptedPool(sql => sql.includes("group_job_id") ? [{ id: null, group_job_id: jobId }]
+    : sql.includes("to_regclass('app.v2_stage_invoice')") ? [{ present: true }]
+    : sql.includes("to_regclass('app.v2_stage_credit_note')") ? [{ present: false }]
+    : sql.includes("FROM app.v2_stage_invoice s") ? [{ job_id: jobId, id: stage, invoice_number: "INV-7", total_pence: "13680",
+      paid_pence: "0", credited_pence: credited }] : []);
+  const before = rows("0");
+  expect((await before.repo.listForJobs(context, [jobId], "d".repeat(64)))[0]!.stageInvoices[0]!.creditedPence).toBe(0);
+  expect(before.query.mock.calls.find(([sql]) => sql.includes("FROM app.v2_stage_invoice s"))?.[0]).not.toContain("v2_stage_credit_note");
+  await expect(rows("13681").repo.listForJobs(context, [jobId], "d".repeat(64))).rejects.toThrow("INVOICE_AMOUNT_INVALID");
 });
 it("batch refuses missing owned groups and never reads all invoices for an empty list or invalid digest", async () => {
   const { repo, query } = scriptedPool(() => []);
@@ -137,4 +154,50 @@ it("guarded batch retains the practice material digest binding", async () => {
     expect(await guarded.listForJobs(context, [jobId], digest)).toEqual([{ jobId, invoices: [], stageInvoices: [] }]);
     expect(query.mock.calls).toContainEqual(["SELECT set_config('app.practice_material_digest', $1, true)", [digest]]);
   } finally { vi.unstubAllEnvs(); }
+});
+
+// Outside review R2 (A8.37): a V2 final invoice's credits are worked out on what it charged after its stage deductions,
+// the same way main's credit routine does once 2372 has run. Each case below was a penny out before.
+describe("CREDIT-NOTE A: credit VAT on what a final invoice charged after its deductions", () => {
+ const final = (net: number, tax: number, dNet = 0, dTax = 0, credits: [number, number][] = []) => ({
+  net_pence: net, tax_pence: tax, total_pence: net + tax, deducted_net: dNet, deducted_tax: dTax,
+  credited_net: credits.reduce((s, [n]) => s + n, 0), credited_tax: credits.reduce((s, [, t]) => s + t, 0),
+  credited: credits.reduce((s, [n, t]) => s + n + t, 0) });
+ it("the exact remaining net takes exactly the VAT left (£100.06 + £20.01 less £50.03 + £10.01: £50.03 + £10.00)", () => {
+  expect(creditFigures(final(10006, 2001, 5003, 1001), 5003)).toEqual({ tax: 1000, gross: 6003, available: 6003 });
+ });
+ it("the other rounding direction leaves no VAT penny behind (£100.04 + £20.01 less £50.02 + £10.00: £50.02 + £10.01)", () => {
+  expect(creditFigures(final(10004, 2001, 5002, 1000), 5002)).toEqual({ tax: 1001, gross: 6003, available: 6003 });
+ });
+ // Codex BA24: £400.08 + £80.02 less three stages of £100.02 + £20.00: the full £100.02 left takes the £20.02 VAT left,
+ // two pence over a fresh 20%, and its paper is a valid credit note that prints.
+ it("a full credit after three rounded stage deductions takes all the VAT left, and its credit note parses and renders", () => {
+  const { tax, gross } = creditFigures(final(40008, 8002, 30006, 6000), 10002);
+  expect([tax, gross]).toEqual([2002, 12004]);
+  const supplier = { name: "Harbour Joinery Ltd", addressLines: ["4 Quay Street", "Bristol"] };
+  const billTo = { name: "Sam Patel", email: "sam@example.test", address: { addressLines: ["7 Elm Road"], postcode: "BS6 2BB" } };
+  const document = { version: "pilot-invoice.v1", kind: "credit", number: "INV-5", issuedOn: "2027-03-05", supplyDate: "2027-03-05",
+   supplier, vatNumber: "GB123456789", billTo, site: { addressLines: ["7 Elm Road"], postcode: "BS6 2BB" },
+   lines: [{ description: "Credit for INV-4", netPence: 10002 }], netPence: 10002, taxPence: tax, totalPence: gross, billed: [],
+   due: { netPence: 10002, taxPence: tax, totalPence: gross }, corrects: { number: "INV-4", issuedOn: "2027-03-01", reason: "Work not done" } };
+  expect(() => renderPilotInvoicePdf(pilotInvoiceDocumentV1.parse(document))).not.toThrow();
+ });
+ it("credits in parts add up to exactly what was charged, never more", () => {
+  let row = final(10006, 2001, 5003, 1001);
+  const parts: [number, number][] = [];
+  for (const net of [1, 1999, 3003]) {
+   const { tax } = creditFigures(row, net);
+   parts.push([net, tax]);
+   row = final(10006, 2001, 5003, 1001, parts);
+  }
+  expect(parts.reduce((s, [n, t]) => s + n + t, 0)).toBe(6003);
+  expect(() => creditFigures(row, 1)).toThrow("CREDIT_EXCEEDS_AVAILABLE_AMOUNT");
+ });
+ it("one penny over what was charged is refused", () => {
+  expect(() => creditFigures(final(10006, 2001, 5003, 1001), 5004)).toThrow("CREDIT_EXCEEDS_AVAILABLE_AMOUNT");
+ });
+ it("an invoice with no deductions keeps main's own rule on its own figures", () => {
+  expect(creditFigures(final(10006, 2001), 10006)).toEqual({ tax: 2001, gross: 12007, available: 12007 });
+  expect(creditFigures(final(10006, 2001), 5003)).toEqual({ tax: 1001, gross: 6004, available: 12007 });
+ });
 });

@@ -36,7 +36,7 @@ it("in the pilot it says plainly that forwarding is off, with nothing to press o
 it("the pilot's mail route refuses reads and every write before the database is asked", async () => {
   mode("1", "pilot_no_charge");
   vi.stubEnv("AUTH_ALLOWED_ORIGIN", "https://pilot.example.test");
-  const read = await GET();
+  const read = await GET(new Request("http://localhost/api/v2/inbound-mail"));
   expect([read.status, await read.json()]).toEqual([404, { code: "V2_ONLY" }]);
   for (const action of ["address", "receive", "item"]) {
     const response = await POST(new Request("https://pilot.example.test/api/v2/inbound-mail", { method: "POST",

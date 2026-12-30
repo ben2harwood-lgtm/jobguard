@@ -2,6 +2,7 @@
 import { INVOICE_CHANGED_EVENT } from "./customer-payment-status";
 import { JOB_SAVED_EVENT } from "./job-page-fetch";
 import Link from "next/link";
+import { PILOT_FOOTER } from "./pilot-words";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { jobValueResponseV1, type JobValueResponse } from "@jobguard/api/value-contracts";
 const pounds=(pence:number)=>`£${(pence/100).toLocaleString("en-GB",{minimumFractionDigits:2,maximumFractionDigits:2})}`;
@@ -12,14 +13,15 @@ function sourceHref(href: string, jobId?: string) {
  const anchor = href.slice(prefix.length);
  return `/jobs/${jobId}/${anchor.startsWith("invoice-") ? "money" : "work"}#${anchor}`;
 }
-function Card({ testId, title, outcome, jobId }: {
- testId: string; title: string; outcome: JobValueResponse["approvedExtras"]; jobId?: string | undefined;
+function Card({ testId, title, outcome, jobId, pilot = false }: {
+ testId: string; title: string; outcome: JobValueResponse["approvedExtras"]; jobId?: string | undefined; pilot?: boolean;
 }) {
  const SourceLink = jobId ? "a" : Link;
  return <article className="value-card">
   <h2>{title}</h2>
   <strong data-testid={testId}>{outcome.pence === null ? "No recorded outcome yet" : pounds(outcome.pence)}</strong>
-  <p>{outcome.basis === "net" ? "Net — VAT excluded" : "Gross — VAT included"} · Synthetic practice facts</p>
+  {/* G1 walk fault 1b: in the pilot these are the builder's own records, so no practice words. */}
+  <p>{outcome.basis === "net" ? "Net — VAT excluded" : "Gross — VAT included"}{pilot ? "" : " · Synthetic practice facts"}</p>
   {outcome.sources.map(source => <SourceLink key={source.id} href={sourceHref(source.href, jobId)}>{source.label} · source {source.id}</SourceLink>)}
  </article>;
 }
@@ -28,7 +30,7 @@ type ReadState =
  | { jobId: string; status: "failed"; focusError: boolean }
  | { jobId: string; status: "ready"; value: JobValueResponse };
 
-export function ValuePage({jobId,designed=false}:{jobId:string;designed?:boolean}) {
+export function ValuePage({jobId,designed=false,pilot=false}:{jobId:string;designed?:boolean;pilot?:boolean}) {
  const [state, setState] = useState<ReadState>({ jobId, status: "loading" });
  const requestId = useRef(0);
  const heading = useRef<HTMLHeadingElement>(null);
@@ -76,7 +78,7 @@ export function ValuePage({jobId,designed=false}:{jobId:string;designed?:boolean
  const priced = value.foundAfterLock.filter(extra => extra.pence !== null);
  const Report = designed ? "section" : "main";
  return <Report id={designed ? "paid-report" : undefined} className={designed ? "card card-body designed-money-card value-page" : "workspace-page value-page"}>
-  {!designed && <><p className="sandbox-banner">Practice sandbox — synthetic data; nothing is sent or charged</p><Link href={`/jobs/${jobId}`}>← Back to job</Link></>}
+  {!designed && <><p className="sandbox-banner">{pilot ? PILOT_FOOTER : "Practice sandbox — synthetic data; nothing is sent or charged"}</p><Link href={`/jobs/${jobId}`}>← Back to job</Link></>}
   <header>
    <p className="eyebrow">Inspectable facts, not estimated savings</p>
    <h1>How Complete Works helps protect your money</h1>
@@ -88,11 +90,11 @@ export function ValuePage({jobId,designed=false}:{jobId:string;designed?:boolean
    <p>This page does not guess what the job earned you, and does not add approved extras to invoice totals. Each result below links to where it was saved.</p>
   </header>
   <section className="value-grid" aria-label="Job money position">
-   <Card testId="value-approved-extras" title="Approved extra work" jobId={designedJob} outcome={value.approvedExtras}/>
-   <Card testId="value-approved-reductions" title="Approved reductions" jobId={designedJob} outcome={value.approvedReductions}/>
-   <Card testId="value-invoiced-gross" title="Customer invoices" jobId={designedJob} outcome={value.invoicedGross}/>
-   <Card testId="value-recorded-gross" title="Customer receipts recorded" jobId={designedJob} outcome={value.recordedGross}/>
-   <Card testId="value-outstanding-gross" title="Still outstanding" jobId={designedJob} outcome={value.outstandingGross}/>
+   <Card testId="value-approved-extras" title="Approved extra work" jobId={designedJob} pilot={pilot} outcome={value.approvedExtras}/>
+   <Card testId="value-approved-reductions" title="Approved reductions" jobId={designedJob} pilot={pilot} outcome={value.approvedReductions}/>
+   <Card testId="value-invoiced-gross" title="Customer invoices" jobId={designedJob} pilot={pilot} outcome={value.invoicedGross}/>
+   <Card testId="value-recorded-gross" title="Customer receipts recorded" jobId={designedJob} pilot={pilot} outcome={value.recordedGross}/>
+   <Card testId="value-outstanding-gross" title="Still outstanding" jobId={designedJob} pilot={pilot} outcome={value.outstandingGross}/>
   </section>
   <section><h2>Quote coverage</h2>
    {value.quoteCoverage.length ? value.quoteCoverage.map(source => <Link key={source.id} href={sourceHref(source.href, designedJob)}>{source.label} · source {source.id}</Link>) : <p>No recorded outcome yet</p>}

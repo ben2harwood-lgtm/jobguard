@@ -32,3 +32,16 @@ describe("CW-46 close area: final invoice issuing in the V2 pilot", () => {
     expect(job).toHaveBeenCalledTimes(1);
   });
 });
+
+// With #1717, complete pilot requests must still pass the firm check before VAT or numbering.
+it.each([
+  { ...issue, billingAddress: { kind: "site" }, checklist: { ...issue.checklist, adaptationOrMobilityWork: false } },
+  { ...issue, checklist: { ...issue.checklist, vatNumberShown: "" } },
+])("refuses a complete pilot form for an inaccessible job before the VAT gate", async request => {
+  vi.stubEnv("JOBGUARD_LOCAL_V2", "1"); vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+  const denied = new Error("JOB_ACCESS_DENIED");
+  job.mockRejectedValueOnce(denied);
+  await expect(new V2CloseOutApplication({} as Pool, "practice-session.v1.fictional").command(jobId, request)).rejects.toBe(denied);
+  expect(job).toHaveBeenCalledWith(jobId);
+  expect(check).not.toHaveBeenCalled();
+});

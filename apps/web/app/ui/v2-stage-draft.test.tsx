@@ -18,3 +18,23 @@ it("shows a withdrawn draft as withdrawn, with no button", () => {
   expect(html).toContain("Deposit · draft 1 withdrawn");
   expect(html).not.toContain("<button");
 });
+
+it("PILOT-STAGE-ISSUE round 2: an issued draft shows as issued, with no draft wording and no withdraw button", () => {
+  const html = renderToStaticMarkup(<StageDraftCard stageLabel="Deposit" draft={draft} busy={false} issued onWithdraw={() => undefined}/>);
+  expect(html).toContain("Deposit · draft 1 issued as an invoice");
+  expect(html).not.toContain("Issuing comes next");
+  expect(html).not.toContain("Withdraw draft");
+});
+
+it("outside review: while it isn't yet known whether the draft was issued, Withdraw waits and says why", () => {
+  const html = renderToStaticMarkup(<StageDraftCard stageLabel="Deposit" draft={draft} busy={false} checking onWithdraw={() => undefined}/>);
+  expect(html).toMatch(/<button type="button" disabled="">Withdraw draft<\/button>/u);
+  expect(html).toContain("Checking whether this draft has been issued");
+});
+
+// Codex BK4: when the issued check failed, Withdraw stays off and the card says why; it isn't treated as not issued.
+it("a draft whose issued check failed can't be withdrawn and says it couldn't check", () => {
+  const html = renderToStaticMarkup(<StageDraftCard stageLabel="Deposit" draft={draft} busy={false} unchecked onWithdraw={() => undefined}/>);
+  expect(html).toMatch(/<button type="button" disabled="">Withdraw draft<\/button>/u);
+  expect(html).toContain("We couldn&#x27;t check whether this draft has been issued, so it can&#x27;t be withdrawn yet.");
+});

@@ -65,4 +65,13 @@ describe("V2-DF-17 getting started screen", () => {
     expect(html).toContain("To do");
     expect(html).toContain("Unlocks:");
   });
+  it("CW-46 pilot: never reads the crew list and shows no link to /crew, which stays shut until CREW-PS", async () => {
+    const request = sources(view(saved), { rates: [{ kind: "labour" }], canEdit: true }, { crew: [], canEdit: true });
+    const steps = await loadGettingStarted("page-1", request, false);
+    expect(request.mock.calls.map(([input]) => String(input))).toEqual(["/api/firm-profile", "/api/v2-backend/price-book"]);
+    const html = renderToStaticMarkup(<StepList steps={steps}/>);
+    expect(html).not.toContain('href="/crew"');
+    expect(html).toContain("Coming soon");
+    expect(html).toContain("Adding your crew comes with the crew pages.");
+  });
 });
