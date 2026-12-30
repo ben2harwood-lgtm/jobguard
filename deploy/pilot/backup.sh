@@ -14,8 +14,14 @@ exec 9>backups/.update.lock
 flock -w 1800 9 || { echo "a pilot update or recovery has held the host lock for 30 minutes: no backup this time" >&2; exit 1; }
 set -a; . ./.env; set +a
 stamp=$(date -u +%Y%m%dT%H%MZ)
-work=$(mktemp -d)
 dc() { docker compose -f compose.yml --env-file .env "$@"; }
+# Recovery can release the host lock with the writers deliberately stopped.
+# Never install the restart trap unless every service it would start is running.
+running=$(dc ps --services --status running)
+for service in objects api worker web front; do
+  grep -Fxq "$service" <<< "$running" || { echo "backup refused: $service was not running" >&2; exit 1; }
+done
+work=$(mktemp -d)
 started=0
 start_apps() { [ "$started" = 1 ] || { dc start objects api worker web front >/dev/null; started=1; }; }
 trap 'start_apps; rm -rf "$work"' EXIT

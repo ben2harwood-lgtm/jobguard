@@ -99,3 +99,21 @@ test("BA29 recover.sh (Claude round 9, B): a failed retag after a restore starts
   assert.equal(run.started, false, "never up -d on the failed release");
   assert.match(run.err, /tagging jobguard-pilot:previous as current failed.*docker image tag jobguard-pilot:previous jobguard-pilot:current, then up -d/su);
 });
+
+test("a backup following an unfreeze-only recovery cannot restart stopped writers", () => {
+  const root = mkdtempSync(join(tmpdir(), "pilot-stopped-backup-"));
+  try {
+    copyFileSync(join(pilot, "backup.sh"), join(root, "backup.sh"));
+    writeFileSync(join(root, ".env"), "");
+    writeFileSync(join(root, "docker"), shim.replace('all="$*"', 'all="$*"\n    echo objects'), { mode: 0o755 });
+    const log = join(root, "calls");
+    const run = spawnSync("bash", [join(root, "backup.sh")], {
+      encoding: "utf8", env: { PATH: `${root}:${process.env.PATH}`, SHIM_LOG: log },
+    });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /backup refused: api was not running/u);
+    const calls = readFileSync(log, "utf8");
+    assert.match(calls, / ps --services --status running/u);
+    assert.doesNotMatch(calls, / (?:stop|start|up|exec) /u);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
