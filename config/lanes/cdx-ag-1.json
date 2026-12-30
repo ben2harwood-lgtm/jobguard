@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-ag-1": {
+      "branches": ["codex/sandbox/cdx-ag-1"],
+      "note": "T1 CX-5 AC-01. Refresh Tomorrow after a measurement save on the Work tab.",
+      "allow": [
+        "apps/web/app/(designed)/jobs/[id]/work/measurements.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/afternoon-check.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/measurement-refresh.test.tsx",
+        "tools/v2/afternoon-check.browser.test.mjs"
+      ]
+    }
+  }
+}

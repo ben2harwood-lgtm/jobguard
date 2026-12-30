@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Card, Empty, Note, Tag, shortDate } from "../../../designed-ui";
 
+export const MEASUREMENT_SAVED_EVENT = "v2-measurement-saved";
+
 type Row = {
   scopeItemId: string;
   version: number;
@@ -120,6 +122,8 @@ export function Measurements({ jobId }: { jobId: string }) {
       replay.current = null;
       setEditing(null);
       setNotice(`Measurement saved for ${title(row)}.`);
+      // Tomorrow's pack counts can change even if the list below fails to reload.
+      window.dispatchEvent(new CustomEvent(MEASUREMENT_SAVED_EVENT, { detail: { jobId } }));
       try {
         setRows((await request<{ items: Row[] }>(path)).items);
       } catch {
