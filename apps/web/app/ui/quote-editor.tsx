@@ -236,7 +236,7 @@ async function save(){
   if(response.status===409){setNotice("This quote changed. Review the latest version.");return;}
   if(!response.ok){setNotice("This draft could not be saved. Your entered prices are still here.");return;}
   const parsed=quoteWorkspaceResponseV1.parse(await response.json());if(!currentJob())return;const current=parsed.revisions.at(-1)!;
-  setRevision(current.revision);setRewording([]);setHistory(parsed.revisions.map(x=>({revision:x.revision,netPence:x.netPence})));setLines(form=>v2AddLine?afterSaveLines(current.lines,parsed.scope,form):current.lines);applySaved(current.sections);savedForm.current=JSON.stringify({lines:current.lines,recipient,blocking});savedDraft.current=JSON.stringify({lines:current.lines,blocking});
+  setJobTreatment(parsed.taxTreatment);setRevision(current.revision);setRewording([]);setHistory(parsed.revisions.map(x=>({revision:x.revision,netPence:x.netPence})));setLines(form=>v2AddLine?afterSaveLines(current.lines,parsed.scope,form):current.lines);applySaved(current.sections);savedForm.current=JSON.stringify({lines:current.lines,recipient,blocking});savedDraft.current=JSON.stringify({lines:current.lines,blocking});
   const badRecipient=recipientProblem(recipient);
   setNotice(badRecipient?`Draft revision ${current.revision} saved, but not the recipient: ${badRecipient}`:`Draft revision ${current.revision} saved. Rate confirmations are recorded once; nothing was sent or billed.`);
  }catch{if(!currentJob())return;setNotice("The save result could not be confirmed. Your prices are still here; reload the saved revision before issuing.");}
