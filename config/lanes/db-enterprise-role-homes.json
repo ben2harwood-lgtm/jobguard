@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "db-enterprise-role-homes": {
+      "branches": [
+        "claude/project-thread-fwjnnb-e2"
+      ],
+      "allow": [
+        "apps/web/app/office/**",
+        "apps/web/e2e/DB-E2-role-homes.spec.ts"
+      ],
+      "note": "DB-E2 (RED) role homes. The role decides only which home opens; every screen behind it keeps its own check."
+    }
+  }
+}
