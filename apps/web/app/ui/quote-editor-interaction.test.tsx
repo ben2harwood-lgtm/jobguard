@@ -83,3 +83,23 @@ it("accepts a second tap when the first missed, guards an in-flight save and kee
  finish(new Response("", {status: 503}));
  await new Promise<void>(resolve => setImmediate(resolve));
 });
+
+it("uses the saved VAT mode when a registration change in another window requires a resave", async () => {
+ const response = (revision: number, taxTreatment: "standard_rate_20" | "not_vat_registered") => {
+  const taxPence = taxTreatment === "standard_rate_20" ? 2000 : 0;
+  return Response.json({ version: 1, environment: "synthetic_demo", jobId, scope: [], draft: null, taxTreatment,
+   revisions: [{ id: jobId, revision, previousRevisionId: null, netPence: 10000, taxPence, totalPence: 10000 + taxPence,
+    issuable: true, blockers: [], lines: [{ id: jobId, scopeItemId: jobId, scopeRevisionId: jobId, description: "Door",
+     origin: "captured", included: true, exclusionReason: null, quantity: "1", unit: "item", unitRatePence: 10000,
+     discountPercent: "0", taxTreatment, rateProvenance: "entered", category: null, region: null }] }] });
+ };
+ vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(response(1, "standard_rate_20"))
+  .mockResolvedValueOnce(response(2, "not_vat_registered")));
+ for (const [tax, total] of [["standard_rate_20", "120.00"], ["not_vat_registered", "100.00"]] as const) {
+  saveButton(render(true)).props.onClick({ detail: 1 });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  const updated = render(true);
+  expect(all(updated, node => node.props["aria-label"] === "Tax policy")[0]?.props.value).toBe(tax);
+  expect(text(updated)).toContain(total);
+ }
+});

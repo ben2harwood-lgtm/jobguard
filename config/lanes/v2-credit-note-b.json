@@ -13,6 +13,7 @@
         "apps/web/app/ui/customer-invoices.tsx",
         "apps/web/app/ui/final-account-deductions.test.tsx",
         "apps/web/app/ui/final-account-deductions.tsx",
+        "apps/web/app/ui/pilot-receipts.tsx",
         "apps/web/app/ui/pilot-stage-credit-notes.test.tsx",
         "apps/web/app/ui/pilot-stage-credit-notes.tsx",
         "apps/web/app/ui/v2-invoice-issue-c13.test.tsx",

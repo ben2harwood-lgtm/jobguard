@@ -82,12 +82,19 @@ export function PilotStageCreditNotes({ jobId, stageInvoiceId, designed = false,
   React.useEffect(() => { void load(); return () => { sequence.current++; }; }, [load]);
   // Codex BC1/BA3 P1: a receipt recorded or undone on this job (or any other invoice change) reads the invoice again.
   React.useEffect(() => {
+    const refresh = () => { setRefreshing(true); void load(); };
     const changed = (event: Event) => {
-      if ((event as CustomEvent<{ jobId?: string }>).detail?.jobId !== jobId) return;
-      setRefreshing(true); void load();
+      if ((event as CustomEvent<{ jobId?: string }>).detail?.jobId === jobId) refresh();
     };
+    const visible = () => { if (document.visibilityState === "visible") refresh(); };
     window.addEventListener(INVOICE_CHANGED_EVENT, changed);
-    return () => window.removeEventListener(INVOICE_CHANGED_EVENT, changed);
+    window.addEventListener("focus", refresh);
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", visible);
+    return () => {
+      window.removeEventListener(INVOICE_CHANGED_EVENT, changed);
+      window.removeEventListener("focus", refresh);
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", visible);
+    };
   }, [jobId, load]);
 
   async function makePreview() {
