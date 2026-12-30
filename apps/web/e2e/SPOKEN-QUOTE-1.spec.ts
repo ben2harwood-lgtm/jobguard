@@ -50,9 +50,9 @@ for (const example of cases) test(`spoken quote ${example.file} saves and reopen
   const requests = speechRequests(page);
   await openNewJob(page);
   await walkButtonsTall(page);
-  await page.getByRole("button", { name: "Talk through a quote", exact: true }).click();
+  await page.getByRole("button", { name: "Say the work", exact: true }).click();
   await expect(page.getByText("Listening on this device", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Stop listening", exact: true }).click();
+  await page.getByRole("button", { name: "Finish and show my words", exact: true }).click();
   await expect(page.getByLabel("Words to review")).toHaveValue(words);
   await page.getByRole("button", { name: "Use these words", exact: true }).click();
   expect(await page.evaluate(() => (window as any).__speechTest)).toEqual({ starts: 1, stops: 1 });

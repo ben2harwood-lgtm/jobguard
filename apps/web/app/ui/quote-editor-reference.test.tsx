@@ -280,3 +280,26 @@ it("disables the practice link and explains what to add when the saved email is 
  expect(button(tree, "Get practice customer link").props.disabled).toBe(true);
  expect(text(tree)).toContain("Add a fictional customer email in Customer and site to get a practice link.");
 });
+
+it("says beside the box when the recipient isn't an email, keeps what was typed, and never previews to it", async () => {
+ render();await settle();
+ all(render(),n=>n.props["aria-label"]==="Confirmed recipient")[0]!.props.onChange({target:{value:"not an email"}});
+ let tree=render();
+ const box=all(tree,n=>n.props["aria-label"]==="Confirmed recipient")[0]!;
+ expect(box.props["aria-invalid"]).toBe(true);
+ const problem=all(tree,n=>n.props.id===box.props["aria-describedby"])[0]!;
+ expect(problem.props.role).toBe("alert");
+ expect(text(problem)).toBe("\"not an email\" isn't an email address. Correct it here before you preview or send the quote.");
+ await button(tree,"Save draft revision").props.onClick();await settle();tree=render();
+ expect(text(tree)).toContain("saved, but not the recipient: \"not an email\" isn't an email address.");
+ expect(text(tree)).not.toContain("Rate confirmations are recorded once");
+ vi.mocked(fetch).mockClear();
+ await button(tree,"Preview this quote").props.onClick();await settle();tree=render();
+ expect(vi.mocked(fetch).mock.calls.some(([url])=>String(url).endsWith("/preview"))).toBe(false);
+ expect(all(tree,n=>n.props["aria-label"]==="Confirmed recipient")[0]!.props.value).toBe("not an email");
+ all(tree,n=>n.props["aria-label"]==="Confirmed recipient")[0]!.props.onChange({target:{value:"fixed@example.invalid"}});
+ tree=render();
+ expect(all(tree,n=>n.props["aria-label"]==="Confirmed recipient")[0]!.props["aria-invalid"]).toBeUndefined();
+ expect(all(tree,n=>n.props["aria-label"]==="Confirmed recipient")[0]!.props["aria-describedby"]).toBeUndefined();
+ expect(all(tree,n=>n.props.id===`recipient-problem-${jobId}`)).toHaveLength(0);
+});
