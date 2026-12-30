@@ -1,7 +1,19 @@
+# The pilot image's build context (compose builds from the repository root with deploy/pilot/Dockerfile, so BuildKit
+# reads this file). Build output and caches are rebuilt inside the image; secrets and backups must never enter a
+# layer (review B7.3). The Dockerfile also refuses to build if a secret-looking file gets through.
 **/node_modules
 **/.next
 **/dist
+**/.turbo
 .jobguard
 .git
-deploy/pilot/.env
+**/.env
+**/.env.*
+!**/.env.example
+**/*.age
+**/*.dump
+**/*.pem
+**/*.key
+**/id_ed25519*
+**/secrets.txt
 deploy/pilot/backups
