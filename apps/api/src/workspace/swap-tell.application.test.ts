@@ -98,9 +98,19 @@ describe("V2-E6 apply and tell application (fake repositories)", () => {
     expect(apply).toHaveBeenCalledTimes(1);
   });
 
-  it("is local V2 practice only", async () => {
-    vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
-    await expect(app().apply(job, command, now)).rejects.toMatchObject({ code: "SYNTHETIC_MODE_REQUIRED" });
+  it("is local V2 only: rehearsal or the V2 pilot", async () => {
+    for (const [local, env] of [["1", "production"], ["", "pilot_no_charge"], ["", "synthetic_demo"]]) {
+      vi.stubEnv("JOBGUARD_LOCAL_V2", local!); vi.stubEnv("JOBGUARD_ENV", env!);
+      await expect(app().apply(job, command, now)).rejects.toMatchObject({ code: "SYNTHETIC_MODE_REQUIRED" });
+    }
     expect(replay).not.toHaveBeenCalled();
+  });
+
+  // CW-46 run area (planner 21 Dec): the pilot applies the swap but tells nobody, decided before anything is written.
+  it("tells people in rehearsal, and nobody in the V2 pilot", async () => {
+    await app().apply(job, command, now);
+    vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+    await app().apply(job, { ...command, commandId: "00000000-0000-4000-8000-0000000000d2" }, now);
+    expect(apply.mock.calls.map((call: unknown[]) => (call[3] as { tell: boolean }).tell)).toEqual([true, false]);
   });
 });

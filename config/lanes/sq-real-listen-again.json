@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "sq-real-listen-again": {
+      "branches": [
+        "claude/sq-real-fits-drift-1797900000"
+      ],
+      "note": "Test-only flake fix: SPOKEN-QUOTE-REAL listens again (up to three listens) when the real recogniser mishears a word; money and quantity words stay strict; one named description variant added.",
+      "allow": [
+        "apps/web/e2e/SPOKEN-QUOTE-REAL.spec.ts",
+        "apps/web/e2e/fixtures/spoken-quote/README.md",
+        "packages/ai/src/redteam/rt-fix-21.test.ts"
+      ]
+    }
+  }
+}

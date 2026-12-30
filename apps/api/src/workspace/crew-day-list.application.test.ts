@@ -75,4 +75,11 @@ describe("V2-E8 crew day list application (fake repositories)", () => {
     vi.stubEnv("JOBGUARD_LOCAL_V2", "0");
     await expect(app().read(job, evening)).rejects.toMatchObject({ code: "SYNTHETIC_MODE_REQUIRED" });
   });
+  // CW-46 run area: crew lists stay off in the V2 pilot (Ben), refused before anything is read or written.
+  it("reads in the V2 pilot but never sends there", async () => {
+    vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+    expect((await app().read(job, evening)).crews).toHaveLength(2);
+    await expect(app().send(job, evening)).rejects.toMatchObject({ code: "CREW_LIST_SENDING_OFF" });
+    expect(send).not.toHaveBeenCalled();
+  });
 });
