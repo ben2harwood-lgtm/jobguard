@@ -1,6 +1,7 @@
+import { threadCpuUsage as cpuUsage } from "node:process";
 import { describe, expect, it } from "vitest";
 import { extractCaptureFixture } from "../capture.js";
-import { parseCaptureFixture } from "../capture-fixture-parser.js";
+import { CaptureFixtureError, parseCaptureFixture } from "../capture-fixture-parser.js";
 import { readSpokenJob } from "../context-reader.js";
 import { loadSqSt, wrongFigures, type SqStCase } from "./sq-st-regression.js";
 
@@ -92,9 +93,12 @@ describe("Q137 speed at the input limit", () => {
       // A quadratic scan of 50,000 characters takes many seconds on every attempt.
       let best = Number.POSITIVE_INFINITY;
       for (let attempt = 0; attempt < 3; attempt += 1) {
-        const start = performance.now();
-        try { read("s", text); } catch { /* a structure refusal is fine; only the time matters */ }
-        best = Math.min(best, performance.now() - start);
+        const start = cpuUsage();
+        try { read("s", text); } catch (error) {
+          if (!(error instanceof CaptureFixtureError && error.code === "FIXTURE_STRUCTURE_REQUIRED")) throw error;
+        }
+        const { user, system } = cpuUsage(start);
+        best = Math.min(best, (user + system) / 1_000);
       }
       expect(best).toBeLessThan(2_000);
     }

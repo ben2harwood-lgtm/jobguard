@@ -1,5 +1,6 @@
+import { threadCpuUsage as cpuUsage } from "node:process";
 import { describe, expect, it } from "vitest";
-import { parseCaptureFixture, tiedBefore, tiedBeforeAt, twoVisibleWords, visibleWorkText } from "../capture-fixture-parser.js";
+import { CaptureFixtureError, parseCaptureFixture, tiedBefore, tiedBeforeAt, twoVisibleWords, visibleWorkText } from "../capture-fixture-parser.js";
 import { readSpokenJob } from "../context-reader.js";
 
 // Q132: a run-on note whose clause never closes ("Fit door £100, hang on, hang on, …") took 3-4 s in the spoken reader
@@ -16,9 +17,12 @@ describe("Q132 long run-on clauses read in linear time", () => {
       // shared GitHub runners have measured 0.9-0.95 s, so 1.5 s still catches the quadratic read with room to spare.
       let best = Infinity;
       for (let run = 0; run < 3; run += 1) {
-        const start = performance.now();
-        try { read("s", text); } catch { /* a structure refusal is fine; only the time matters */ }
-        best = Math.min(best, performance.now() - start);
+        const start = cpuUsage();
+        try { read("s", text); } catch (error) {
+          if (!(error instanceof CaptureFixtureError && error.code === "FIXTURE_STRUCTURE_REQUIRED")) throw error;
+        }
+        const { user, system } = cpuUsage(start);
+        best = Math.min(best, (user + system) / 1_000);
       }
       expect(best).toBeLessThan(1_500);
     }

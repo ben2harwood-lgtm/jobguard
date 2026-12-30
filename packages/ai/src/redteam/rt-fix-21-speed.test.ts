@@ -1,14 +1,19 @@
+import { threadCpuUsage as cpuUsage } from "node:process";
 import { describe, expect, it } from "vitest";
-import { parseCaptureFixture, revisedPriceLines } from "../capture-fixture-parser.js";
+import { CaptureFixtureError, parseCaptureFixture, revisedPriceLines } from "../capture-fixture-parser.js";
 import { readSpokenJob } from "../context-reader.js";
 
 // RT-FIX-21 items 0, 6 and 12: long notes at the 50,000-character limit read in well under a second (they took 3-6 s).
+// Count only this synchronous reader thread, excluding time descheduled on a busy runner.
 const bestOfThree = (read: () => unknown) => {
   let best = Number.POSITIVE_INFINITY;
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const start = performance.now();
-    try { read(); } catch { /* a structure refusal is fine; only the time matters */ }
-    best = Math.min(best, performance.now() - start);
+    const start = cpuUsage();
+    try { read(); } catch (error) {
+      if (!(error instanceof CaptureFixtureError && error.code === "FIXTURE_STRUCTURE_REQUIRED")) throw error;
+    }
+    const { user, system } = cpuUsage(start);
+    best = Math.min(best, (user + system) / 1_000);
   }
   return best;
 };
@@ -76,6 +81,19 @@ describe("RT-FIX-21 speed at the input limit", () => {
   }, 30_000);
 });
 
+const correctionBudgetMs = 750;
+it("detects a reader that spends more than the correction budget on every attempt", () => {
+  const best = bestOfThree(() => {
+    const start = cpuUsage();
+    let elapsed;
+    do {
+      readSpokenJob("s", "Fit door £100, hang on, £120.");
+      elapsed = cpuUsage(start);
+    } while (elapsed.user + elapsed.system < correctionBudgetMs * 1_000);
+  });
+  expect(best).toBeGreaterThanOrEqual(correctionBudgetMs);
+}, 30_000);
+
 // SQ-ST-05 (#1315): "Fit door £100, hang on, £120, hang on, £120, …" at the limit. Both readers already take ~1 s on CI
 // for this shape before the correction pass (base cost in plainDraft/checkSpokenNumbers, tracked separately), so the
 // correction pass itself is timed here: one cue per clause, linear in the note.
@@ -85,5 +103,5 @@ it("SQ-ST-05: the correction pass stays linear on repeated 'hang on' with prices
   for (let at = text.indexOf("£120"); at >= 0 && rows.length < 2_000; at = text.indexOf("£120", at + 1)) rows.push({ description: "hang on", pence: 12000, count: 1, start: at - 9 });
   // Best of three; ~60 ms locally, but loaded CI runners still measured 258-285 ms. The quadratic pass this guards
   // against (0e4a563cf^) took 57.6 s, so 750 ms keeps a wide margin.
-  expect(bestOfThree(() => revisedPriceLines(text, rows))).toBeLessThan(750);
+  expect(bestOfThree(() => revisedPriceLines(text, rows))).toBeLessThan(correctionBudgetMs);
 });
