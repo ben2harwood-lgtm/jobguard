@@ -8,7 +8,7 @@ import { useLiveWork, type NextStepInput } from "./next-step";
 import { onJobRefresh, readJson } from "./designed-ui";
 import { finalAccountLockViewV1 } from "../ui/final-account-lock";
 import { closeOutReadPath, finalAccountFromCloseOut, useV2CloseOut } from "../ui/close-out-route";
-import { addedSinceLock, issueWarning } from "../ui/v2-issue-warning";
+import { type IssueFacts, hasOpenExtras, issueWarning, readIssueFacts } from "../ui/v2-issue-warning";
 import { practiceInvoiceResponseV1 } from "@jobguard/api/customer-invoice-contracts";
 
 // CW-10: where the job is, at a glance, on every job screen. Display only, from the status and quote delivery the
@@ -69,16 +69,13 @@ export function JobProgressBar({ jobId, status, delivery, payment }: { jobId: st
  * for. When the current account is one of them, the extras added since the lock are on that invoice; what is still
  * waiting to join the account, a changed price on a locked line and an undecided Final Check finding are not.
  */
-export function extrasAfterFinal(view: ReturnType<typeof finalAccountLockViewV1.parse> | null, billedRevisions: ReadonlySet<string> = new Set()): ExtrasAfterFinal {
-  if (!view?.lock || !view.account) return "unknown";
+export function extrasAfterFinal(view: ReturnType<typeof finalAccountLockViewV1.parse> | null, facts: IssueFacts | null, billedRevisions: ReadonlySet<string> = new Set()): ExtrasAfterFinal {
+  if (!view?.lock || !view.account || !facts) return "unknown";
   const warning = issueWarning(view);
   // Repair delta (26 Dec, A8.5): an unreadable locked snapshot is unknown before anything else, extras invoice or not.
   if (warning.changedUnknown) return "unknown";
-  if (billedRevisions.has(view.account.id)) {
-    const added = addedSinceLock(view).length;
-    return warning.unbilled.length > added || warning.changed.length || warning.undecided ? "outstanding" : "clear";
-  }
-  return warning.unbilled.length || warning.changed.length || warning.undecided ? "outstanding" : "clear";
+  const unbilled = warning.unbilled.length > 0 && !billedRevisions.has(view.account.id);
+  return unbilled || warning.changed.length || hasOpenExtras(facts) ? "outstanding" : "clear";
 }
 
 function useExtrasAfterFinal(jobId: string, enabled: boolean): ExtrasAfterFinal {
@@ -96,7 +93,8 @@ function useExtrasAfterFinal(jobId: string, enabled: boolean): ExtrasAfterFinal 
       const saved = practiceInvoiceResponseV1.parse(await readJson(`/api/jobs/${encodeURIComponent(jobId)}/customer-invoices`, signal));
       if (saved.jobId !== jobId) throw new Error("WRONG_JOB_RESPONSE");
       const billed = new Set(saved.invoices.slice(1).map(invoice => invoice.finalAccountRevisionId));
-      if (!signal.aborted) setExtras({ jobId, value: extrasAfterFinal(lock, billed) });
+      const facts = await readIssueFacts(lock, signal, readJson);
+      if (!signal.aborted) setExtras({ jobId, value: extrasAfterFinal(lock, facts, billed) });
     } catch { if (!signal.aborted) setExtras({ jobId, value: "unknown" }); }
   }, [jobId, v2]);
   useEffect(() => {
