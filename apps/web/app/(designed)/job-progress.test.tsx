@@ -121,14 +121,20 @@ it("reads the extras with the Money screen's own check: anything left off, chang
   const line = (n: number, netPence: number, kind = "variation") => ({ scopeItemId: scope(n), description: `Line ${n}`, netPence, kind });
   const view = (lines: unknown[], snapshot: unknown, extra: Record<string, unknown> = {}) => ({ captures: [], account: { id: scope(9), lines, pending: [] },
     lock: { finalAccountRevisionId: scope(8), snapshot }, ...extra }) as never;
-  expect(extrasAfterFinal(null)).toBe("unknown");
-  expect(extrasAfterFinal({ captures: [], account: null, lock: null } as never)).toBe("unknown");
+  const clear = { undecided: 0, pending: [], drafts: [], outside: [] };
+  expect(extrasAfterFinal(null, clear)).toBe("unknown");
+  expect(extrasAfterFinal({ captures: [], account: null, lock: null } as never, clear)).toBe("unknown");
   // Locked account is still the current one, nothing pending: clear.
-  expect(extrasAfterFinal({ captures: [], account: { id: scope(8), lines: [line(1, 100, "baseline")], pending: [] }, lock: { finalAccountRevisionId: scope(8) } } as never)).toBe("clear");
-  expect(extrasAfterFinal(view([line(1, 100, "baseline"), line(2, 4500)], { lines: [{ scopeItemId: scope(1), netPence: 100 }] }))).toBe("outstanding");
-  expect(extrasAfterFinal(view([line(1, 200, "baseline")], { lines: [{ scopeItemId: scope(1), netPence: 100 }] }))).toBe("outstanding");
-  expect(extrasAfterFinal(view([line(1, 100, "baseline")], "unreadable"))).toBe("unknown");
-  expect(extrasAfterFinal({ captures: [{ origin: "final_review", state: "draft" }], account: { id: scope(8), lines: [], pending: [] }, lock: { finalAccountRevisionId: scope(8) } } as never)).toBe("outstanding");
+  expect(extrasAfterFinal({ captures: [], account: { id: scope(8), lines: [line(1, 100, "baseline")], pending: [] }, lock: { finalAccountRevisionId: scope(8) } } as never, clear)).toBe("clear");
+  expect(extrasAfterFinal(view([line(1, 100, "baseline"), line(2, 4500)], { lines: [{ scopeItemId: scope(1), netPence: 100 }] }), clear)).toBe("outstanding");
+  expect(extrasAfterFinal(view([line(1, 200, "baseline")], { lines: [{ scopeItemId: scope(1), netPence: 100 }] }), clear)).toBe("outstanding");
+  expect(extrasAfterFinal(view([line(1, 100, "baseline")], "unreadable"), clear)).toBe("unknown");
+  const locked = { captures: [], account: { id: scope(8), lines: [], pending: [] }, lock: { finalAccountRevisionId: scope(8) } } as never;
+  expect(extrasAfterFinal(locked, null)).toBe("unknown");
+  expect(extrasAfterFinal(locked, { ...clear, drafts: ["Manual tap"] })).toBe("outstanding");
+  expect(extrasAfterFinal(locked, { ...clear, undecided: 1 })).toBe("outstanding");
+  expect(extrasAfterFinal(locked, { ...clear, pending: [{ description: "Tap", pence: 4500 }] })).toBe("outstanding");
+  expect(extrasAfterFinal(locked, { ...clear, outside: ["Socket"] })).toBe("outstanding");
 });
 
 // SUPP-INV: once an extras invoice is issued for the current final account, the extras on it are billed.
@@ -137,16 +143,19 @@ it("extras billed on their own invoice for the current account are clear; anythi
   const line = (n: number, netPence: number, kind = "variation") => ({ scopeItemId: scope(n), description: `Line ${n}`, netPence, kind });
   const view = (lines: unknown[], pending: unknown[] = []) => ({ captures: [], account: { id: scope(9), lines, pending },
     lock: { finalAccountRevisionId: scope(8), snapshot: { lines: [{ scopeItemId: scope(1), netPence: 100 }] } } }) as never;
+  const clear = { undecided: 0, pending: [], drafts: [], outside: [] };
   const billed = new Set([scope(9)]);
-  expect(extrasAfterFinal(view([line(1, 100, "baseline"), line(2, 4500)]))).toBe("outstanding");
-  expect(extrasAfterFinal(view([line(1, 100, "baseline"), line(2, 4500)]), billed)).toBe("clear");
+  expect(extrasAfterFinal(view([line(1, 100, "baseline"), line(2, 4500)]), clear)).toBe("outstanding");
+  expect(extrasAfterFinal(view([line(1, 100, "baseline"), line(2, 4500)]), clear, billed)).toBe("clear");
+  expect(extrasAfterFinal(view([line(1, 100, "baseline"), line(2, 4500)]), null, billed)).toBe("unknown");
+  expect(extrasAfterFinal(view([line(1, 100, "baseline"), line(2, 4500)]), { ...clear, undecided: 1 }, billed)).toBe("outstanding");
   // An extras invoice for an older revision doesn't cover the current one.
-  expect(extrasAfterFinal(view([line(1, 100, "baseline"), line(2, 4500)]), new Set([scope(7)]))).toBe("outstanding");
+  expect(extrasAfterFinal(view([line(1, 100, "baseline"), line(2, 4500)]), clear, new Set([scope(7)]))).toBe("outstanding");
   // Still waiting to join the account, or a locked line's price changed: not on the extras invoice.
-  expect(extrasAfterFinal(view([line(1, 100, "baseline"), line(2, 4500)], [{ description: "Tap", netPence: 4500 }]), billed)).toBe("outstanding");
-  expect(extrasAfterFinal(view([line(1, 200, "baseline"), line(2, 4500)]), billed)).toBe("outstanding");
+  expect(extrasAfterFinal(view([line(1, 100, "baseline"), line(2, 4500)], [{ description: "Tap", netPence: 4500 }]), { ...clear, pending: [{ description: "Tap", pence: 4500 }] }, billed)).toBe("outstanding");
+  expect(extrasAfterFinal(view([line(1, 200, "baseline"), line(2, 4500)]), clear, billed)).toBe("outstanding");
   // Repair delta (A8.5): an unreadable locked snapshot is unknown even with an extras invoice for this account.
   const unreadable = { captures: [], account: { id: scope(9), lines: [line(1, 100, "baseline"), line(2, 4500)], pending: [] },
     lock: { finalAccountRevisionId: scope(8), snapshot: "unreadable" } } as never;
-  expect(extrasAfterFinal(unreadable, billed)).toBe("unknown");
+  expect(extrasAfterFinal(unreadable, clear, billed)).toBe("unknown");
 });
