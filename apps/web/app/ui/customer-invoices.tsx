@@ -106,13 +106,13 @@ function PracticeCustomerInvoices({jobId,finalAccount,designed,issueElsewhere}:{
     <div><dt>Balance due</dt><dd data-testid="invoice-balance">{plainPounds(invoice.balancePence)}</dd></div>
    </dl>
    <PilotInvoiceDownload href={`/api/jobs/${jobId}/customer-invoices/${invoice.id}`} number={invoice.number} copy={invoice.copy} designed={designed}/>
-   <CustomerReceipts key={invoice.id} jobId={jobId} invoiceId={invoice.id} designed={designed} pilot onChanged={()=>void load(true)}/>
+   <CustomerReceipts key={invoice.id} jobId={jobId} invoiceId={invoice.id} designed={designed} pilot cardBalance={invoice.balancePence} onChanged={()=>void load(true)}/>
   </article>)}
   {(view.stageInvoices??[]).map(stage=><article key={stage.id} data-testid="pilot-stage-invoice">
    <PilotInvoiceFacts number={stage.number} kind={stage.kind} billTo={stage.billTo} copy={stage.copy}/><dl>
     <div><dt>Invoice total</dt><dd>{plainPounds(stage.totalPence)}</dd></div><div><dt>Balance due</dt><dd>{plainPounds(stage.balancePence)}</dd></div></dl>
    <PilotInvoiceDownload href={`/api/jobs/${jobId}/stage-invoices/${stage.id}/pdf`} number={stage.number} copy={stage.copy} designed={designed}/>
-   <PilotStageReceipts key={stage.id} jobId={jobId} stageInvoiceId={stage.id} designed={designed} onChanged={()=>void load(true)}/>
+   <PilotStageReceipts key={stage.id} jobId={jobId} stageInvoiceId={stage.id} cardBalance={stage.balancePence} designed={designed} onChanged={()=>void load(true)}/>
   </article>)}
   {error&&<p role="alert" data-error-code={errorCode}>{error}</p>}
   {error&&<button className={designed ? "btn" : undefined} type="button" disabled={busy} onClick={()=>void load(true)}>Refresh saved invoice history</button>}
