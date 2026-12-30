@@ -315,8 +315,8 @@ export function JobPaidMoment({ jobId, facts }: { jobId: string; facts: JobFacts
   return <dialog ref={dialog} className="rr-assist" aria-labelledby="job-paid-title" onClose={() => setInvoiceId(undefined)}>
     <h2 id="job-paid-title">Job paid.</h2>
     <p style={{ fontSize: 20, lineHeight: 1.6 }}>Quoted {money(facts.agreed)}, extras kept {money(facts.value?.approvedExtras.pence)}, paid {money(facts.value?.recordedGross.pence)}.</p>
-    <p>The quote and payment include VAT. Extras are before VAT.</p>
-    <p>You recorded this practice payment. We haven’t checked it with the bank.</p>
+    <p>The quote and payment include any applicable VAT. Extras are before VAT.</p>
+    <p>You recorded this {facts.paidExtras.pilot ? "payment" : "practice payment"}. We haven’t checked it with the bank.</p>
     <button type="button" className="btn primary" style={{ width: "100%", minHeight: 48 }} onClick={() => dialog.current?.close()}>Done</button>
   </dialog>;
 }

@@ -368,14 +368,14 @@ it("on JobGuard Ultimate reads the bill check from V2's close-out read, never ma
   expect(paths).toContain(`/api/jobs/${job.id}/close-out/account`);
   expect(paths.some(path => path.includes("/final-account"))).toBe(false);
 });
-function paidReads({ extras = 101, paidOn = "2026-12-20", source = job.id, invoices = [invoice], receiptId = invoice.id,
+function paidReads({ pilot = false, extras = 101, paidOn = "2026-12-20", source = job.id, invoices = [invoice], receiptId = invoice.id,
   stageInvoices = undefined as unknown[] | undefined } = {}) {
   const check = lock("completed", null);
   const receipt = { id: job.id, paidOn, amountPence: 108000, method: "cash", reference: "Practice", recordedAt: "2026-12-20", reversal: null };
   return reads({
     "/close-out/account": response({ ...check, lock: { ...check.lock, finalAccountRevisionId: job.id },
       account: { id: job.id, lines: [{ kind: "variation", commercialRevisionId: job.id }] } }),
-    "/customer-invoices": response({ version: 1, environment: "synthetic_demo", jobId: job.id, invoices, ...(stageInvoices && { stageInvoices }) }),
+    "/customer-invoices": response({ version: 1, environment: "synthetic_demo", jobId: job.id, invoices, ...(pilot && { pilot }), ...(stageInvoices && { stageInvoices }) }),
     "/value": response({ version: "job-value.v1", environment: "synthetic_demo", jobId: job.id,
       approvedExtras: { pence: extras, sources: [{ id: source }] }, invoicedGross: { pence: 108000 },
       recordedGross: { pence: 108000 }, outstandingGross: { pence: 0 }, pendingExtras: [] }),
@@ -409,6 +409,9 @@ it("CW-34 takes the payment day from stage invoice receipts too, so a stage paid
   vi.stubGlobal("fetch", paidReads({ paidOn: `${year - 1}-12-31`, stageInvoices: [stage] }));
   expect((await readJobFacts(job.id, job.tenantId, undefined, true, true)).paidExtras)
     .toEqual({ invoiceIds: [invoice.id], paidOn: `${year}-01-05` });
+  vi.stubGlobal("fetch", paidReads({ pilot: true, paidOn: `${year - 1}-12-31`, stageInvoices: [stage] }));
+  expect((await readJobFacts(job.id, job.tenantId, undefined, true, true)).paidExtras)
+    .toEqual({ pilot: true, invoiceIds: [invoice.id, stage.id], paidOn: `${year}-01-05` });
   // A paid stage whose receipt day is unknown leaves the day unknown, so Today never files the job under the wrong year.
   const { lastPaidOn: _day, ...undated } = stage;
   vi.stubGlobal("fetch", paidReads({ paidOn: `${year - 1}-12-31`, stageInvoices: [undated] }));

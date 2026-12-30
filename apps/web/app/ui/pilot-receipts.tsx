@@ -380,7 +380,8 @@ export function PilotStageReceipts({ jobId, stageInvoiceId, designed, onChanged 
       end();
       const mark = receiptWriteMark(writeKey);
       if (active.current && current === sequence.current && next) { setStage(next); setListVersion(v => v + 1); setListMark(mark); }
-      notifyInvoiceChanged(jobId); onChanged();
+      const cleared = body.version === "v2-stage-receipt.record.v1" && stage && stage.balancePence > 0 && next?.balancePence === 0;
+      notifyInvoiceChanged(jobId, cleared ? stageInvoiceId : undefined); onChanged();
       return "saved";
     } catch { return unknown(); }
     finally { end(); writing.current = false; if (active.current) { setBusy(false); if (current === sequence.current) void load(); } }

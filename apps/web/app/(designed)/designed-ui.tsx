@@ -209,7 +209,7 @@ const lockReadV1 = z.object({ version: z.literal("final-account-lock.view.v1"), 
   invoiceGuard: z.enum(["FINAL_ACCOUNT_LOCK_REQUIRED", "FINAL_CHECK_NOT_COMPLETE", "FINAL_CHECK_FAILED"]).nullable(),
 });
 export type JobFacts = { agreed: number | null | undefined; payment: JobPaymentState | null; value: JobValue | null;
-  paidExtras?: { invoiceIds: string[]; paidOn?: string };
+  paidExtras?: { pilot?: true; invoiceIds: string[]; paidOn?: string };
   /** CW-34: the job is paid and has extras, but an answer left out what says whether they were on the bill. */
   paidExtrasUnknown?: true;
   blocker: string | null; checksAvailable: boolean;
@@ -306,7 +306,7 @@ export async function readJobFacts(jobId: string, tenantId: string, signal?: Abo
     optional(async () => {
       const response = practiceInvoiceResponseV1.parse(await readBound("/customer-invoices"));
       // Q149B: the job's payment state counts its stage invoices; CW-34's paid-extras check reads the final invoices.
-      return { invoices: response.invoices, stageInvoices: response.stageInvoices ?? [], payment: deriveJobPaymentState(jobPaymentFacts(response)) };
+      return { pilot: response.pilot, invoices: response.invoices, stageInvoices: response.stageInvoices ?? [], payment: deriveJobPaymentState(jobPaymentFacts(response)) };
     }),
     optional(async () => {
       const value = jobValueV1.parse(await readBound("/value"));
@@ -331,7 +331,8 @@ export async function readJobFacts(jobId: string, tenantId: string, signal?: Abo
     ? paidWithExtras(value, payments.invoices, payments.stageInvoices, bill.raw) : false;
   if (withExtras && payments) {
     const paidOn = includePaymentDay ? await optional(() => lastPaymentDay(payments.invoices, payments.stageInvoices, readBound)) : undefined;
-    paidExtras = { invoiceIds: payments.invoices.map(i => i.id), ...(paidOn && { paidOn }) };
+    const payable = payments.pilot ? [...payments.invoices, ...payments.stageInvoices] : payments.invoices;
+    paidExtras = { ...(payments.pilot && { pilot: true as const }), invoiceIds: payable.map(i => i.id), ...(paidOn && { paidOn }) };
   }
   signal?.throwIfAborted();
   if (revoked) return unavailableFacts;
