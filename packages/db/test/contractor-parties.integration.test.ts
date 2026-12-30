@@ -158,7 +158,7 @@ describe("CH-3b PostgreSQL guarantees", () => {
       { proname: "valid_contractor_resident", prosecdef: false, proconfig: pinned, runtime: true, infrastructure: false },
     ]);
   });
-  it("C5 customer link: another company, every role without organisation.manage and an admin scoped away from the client's branch get the unknown-client answer and write nothing", async () => {
+  it("C5 customer link: another company, every role without organisation.manage and admins without authority over the client's branch get the unknown-client answer and write nothing", async () => {
     const a = await setup(), b = await setup();
     const code = (p: Promise<unknown>): Promise<string> => p.then(() => "ok", (e: { code?: string }) => String(e.code));
     const counts = async () => (await admin.query(`SELECT t.id, (SELECT count(*) FROM app.contractor_client_customer x WHERE x.tenant_id=t.id)::int links,
@@ -173,7 +173,7 @@ describe("CH-3b PostgreSQL guarantees", () => {
       expect(await code(parties.linkCustomer(b.p, randomUUID(), linkInput(revision))), "unknown client").toBe("NOT_FOUND");
     }
     // A forged context (company B's member presented with company A's tenant) is refused before any write.
-    expect(await code(parties.linkCustomer({ ...b.p, tenantId: a.p.tenantId }, a.client, linkInput(a.customer.revisionId!))), "forged tenant").not.toBe("ok");
+    expect(await code(parties.linkCustomer({ ...b.p, tenantId: a.p.tenantId }, a.client, linkInput(a.customer.revisionId!))), "forged tenant").toBe("NOT_FOUND");
     const invite = async (role: string, scope: { kind: string; id: string }) => {
       const id = randomUUID();
       await command(a.p, { kind: "member.invite", id, role, email: `${id}@fictional.invalid`, scope, clientId: role === "client_approver" ? a.client : null, contractId: null });
@@ -184,15 +184,15 @@ describe("CH-3b PostgreSQL guarantees", () => {
       const actor = await invite(role, role === "client_approver" ? { kind: "client", id: a.client } : role === "operative" ? { kind: "team", id: a.v.teams[0]!.id } : { kind: "tenant", id: a.p.tenantId });
       expect([role, await link(actor), await link(actor, randomUUID())]).toEqual([role, "NOT_FOUND", "NOT_FOUND"]);
     }
-    // Same company, admins scoped away from the client's branch (Neon r1 on #1266): another branch in the same region, another
-    // region and its branch, and a team of another branch. Each gets the unknown-client answer.
+    // Team scope never reaches up to the client's branch, even for an admin on that branch's own team (#1266).
     const branch1 = a.v.teams[0]!.branch_id as string;
     const region1 = (await query(a.p)).units.find(u => u.id === branch1)!.parent_id!;
     const unit = async (unitKind: "region" | "branch", parentId: string) => (await command(a.p, { kind: "unit.create", unitKind, parentId, name: `Fictional ${unitKind}` })).id as string;
     const branch2 = await unit("branch", region1), region2 = await unit("region", a.p.tenantId), branch3 = await unit("branch", region2);
     const team2 = (await command(a.p, { kind: "team.create", branchId: branch2, name: "Fictional team two" })).id as string;
     for (const [name, scope] of [["another branch", { kind: "branch", id: branch2 }], ["another region", { kind: "region", id: region2 }],
-      ["another region's branch", { kind: "branch", id: branch3 }], ["another branch's team", { kind: "team", id: team2 }]] as const) {
+      ["another region's branch", { kind: "branch", id: branch3 }], ["another branch's team", { kind: "team", id: team2 }],
+      ["client branch's own team", { kind: "team", id: a.v.teams[0]!.id }]] as const) {
       const actor = await invite("admin", scope);
       expect([name, await link(actor), await link(actor, randomUUID())]).toEqual([name, "NOT_FOUND", "NOT_FOUND"]);
     }
