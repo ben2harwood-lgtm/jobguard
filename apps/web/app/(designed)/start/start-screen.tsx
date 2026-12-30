@@ -31,31 +31,34 @@ const parsed = <S extends z.ZodTypeAny, T>(schema: S, take: (body: z.infer<S>) =
 
 /** The three setup sources, read with this page's session. Throws PageEnded on a sign-out or an account switch. */
 export async function loadGettingStarted(pageSession: string | undefined,
-  request: typeof fetch = (input, init) => fetch(input, init)): Promise<Step[]> {
+  request: typeof fetch = (input, init) => fetch(input, init), crewOpen = true): Promise<Step[]> {
   const [profile, rates, crew] = await Promise.all([
     read<Profile>("/api/firm-profile", parsed(firmView, body => ({ value: body.profile, canEdit: body.canSave })), request, pageSession),
     read<Rate[]>("/api/v2-backend/price-book", parsed(rateList, body => ({ value: body.rates, canEdit: body.canEdit })), request, pageSession),
-    read<CrewContact[]>("/api/v2-backend/crew", parsed(crewList, body => ({ value: body.crew, canEdit: body.canEdit })), request, pageSession),
+    crewOpen ? read<CrewContact[]>("/api/v2-backend/crew", parsed(crewList, body => ({ value: body.crew, canEdit: body.canEdit })), request, pageSession)
+      : Promise.resolve<Read<CrewContact[]>>({ ok: true, value: [], canEdit: false }),
   ]);
-  return gettingStartedSteps({ profile, rates, crew });
+  return gettingStartedSteps({ profile, rates, crew, crewOpen });
 }
 
-const TAGS = { done: ["success", "Done"], missing: ["warning", "To do"], unknown: ["", "Not checked"] } as const;
+const TAGS = { done: ["success", "Done"], missing: ["warning", "To do"], unknown: ["", "Not checked"], later: ["", "Coming soon"] } as const;
 
 export function StepList({ steps }: { steps: Step[] }) {
   return <ol className="work-list" aria-label="Setup steps">{steps.map(step =>
     <li className="work-item" key={step.key} data-testid={`step-${step.key}`} data-state={step.state}>
       <div className="work-text"><strong>{step.title}</strong> <span className={`tag ${TAGS[step.state][0]}`}>{TAGS[step.state][1]}</span>
         <p>{step.detail}</p><p><em>Unlocks:</em> {step.unlocks}</p></div>
-      <a className={`btn small ${step.state === "missing" && step.editable ? "primary" : ""}`} href={step.href}>{step.action} →</a>
+      {step.href && <a className={`btn small ${step.state === "missing" && step.editable ? "primary" : ""}`} href={step.href}>{step.action} →</a>}
     </li>)}</ol>;
 }
 
 const ENDED = { signed_out: "You are signed out. Reload this page to sign in again.",
   switched: "You signed in to a different account in another tab. Reload this page to see that account's setup." } as const;
 
-export function GettingStarted({ pageSession, load = loadGettingStarted }: { pageSession: string | undefined;
+export function GettingStarted({ pageSession, crewOpen = true, load: given }: { pageSession: string | undefined;
+  /** False in the pilot: /crew stays shut there until CREW-PS lands. */ crewOpen?: boolean;
   load?: (pageSession: string | undefined) => Promise<Step[]> }) {
+  const load = React.useMemo(() => given ?? ((session: string | undefined) => loadGettingStarted(session, undefined, crewOpen)), [given, crewOpen]);
   const [steps, setSteps] = React.useState<Step[] | null>(null), [ended, setEnded] = React.useState<PageEnded["reason"] | null>(null);
   const [tries, setTries] = React.useState(0);
   React.useEffect(() => {
@@ -92,10 +95,10 @@ export function GettingStarted({ pageSession, load = loadGettingStarted }: { pag
   </Card>;
 }
 
-export function GettingStartedScreen() {
+export function GettingStartedScreen({ crewOpen = true }: { crewOpen?: boolean } = {}) {
   return <Screen title="Getting started." active="more">{workspace =>
     <Shell workspace={workspace} title="Getting started." subtitle="What Complete Works knows about your firm, and what to add next." active="more">
-      <GettingStarted pageSession={workspace.session.pageSession}/>
+      <GettingStarted pageSession={workspace.session.pageSession} crewOpen={crewOpen}/>
     </Shell>}
   </Screen>;
 }

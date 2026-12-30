@@ -91,3 +91,4 @@ export * from "./worm.js";
 export * from "./timestamp.js";
 
 export * from "./v2-filesystem.js";
+export * from "./v2-encrypted-files.js";

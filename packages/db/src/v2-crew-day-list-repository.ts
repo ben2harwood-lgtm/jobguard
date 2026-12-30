@@ -21,7 +21,7 @@ export type CrewDayListCrewRecord = { crewId: string; displayName: string; phone
 type Planned = { crewId: string; tasks: CrewDayListTask[]; current: boolean; taskCount: number };
 
 export class CrewDayListError extends Error {
-  constructor(readonly code: "CREW_LIST_EDITOR_REQUIRED" | "CREW_LIST_TOO_EARLY" | "CREW_LIST_WORKDAY_UNKNOWN") { super(code); }
+  constructor(readonly code: "CREW_LIST_EDITOR_REQUIRED" | "CREW_LIST_TOO_EARLY" | "CREW_LIST_WORKDAY_UNKNOWN" | "CREW_LIST_SENDING_OFF") { super(code); }
 }
 
 /**

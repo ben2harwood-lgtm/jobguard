@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-pilot-inbound-off": {
+      "branches": [
+        "claude/project-thread-fwjnnb-pilot-inbound",
+        "claude/pilot-inbound-local"
+      ],
+      "note": "PILOT-PAGES. In the pilot the forwarded mail page opens only to say it isn't switched on. No mail is read or received.",
+      "allow": [
+        "apps/web/app/(designed)/inbound-mail/page.test.tsx",
+        "apps/web/app/(designed)/inbound-mail/page.tsx",
+        "apps/web/app/(designed)/inbound-mail/tray.tsx"
+      ]
+    }
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-plain-errors-limit": {
+      "branches": [
+        "claude/plain-errors-limit-local",
+        "claude/project-thread-fwjnnb-plain-errors-limit"
+      ],
+      "note": "Test only: a 30 s limit on the CW-35 test that reads every screen's source.",
+      "allow": [
+        "apps/web/app/ui/plain-errors.test.ts"
+      ]
+    }
+  }
+}
