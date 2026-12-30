@@ -1,0 +1,6 @@
+{
+  "migration": "2388_v2_fl5_supplier_inbox_worm_firm_lock.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

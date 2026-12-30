@@ -35,8 +35,11 @@ for (const width of [360, 1280]) {
       // the screen's 4 s limit; the screen then fails safe ("could not check…", prices hidden) and offers Try again once
       // more. The list read can also take longer than 5 s. A saved price must still come back, or this fails.
       const checking = page.getByTestId("prices-checking");
-      const checkState = async () => await checking.count() === 0 ? "shown"
-        : (await checking.textContent() ?? "").includes("could not check") ? "failed" : "pending";
+      // One look, not two: textContent() waits for the notice, so if the check finished just after it was counted, this hung.
+      const checkState = async () => {
+        const [notice] = await checking.allTextContents();
+        return notice === undefined ? "shown" : notice.includes("could not check") ? "failed" : "pending";
+      };
       async function tryAgainUntilShown(row) {
         for (let attempt = 1; attempt <= 3; attempt++) {
           await checking.getByRole("button", { name: "Try again", exact: true }).click();

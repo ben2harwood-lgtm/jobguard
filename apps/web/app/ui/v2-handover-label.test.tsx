@@ -1,7 +1,7 @@
 import React from "react";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { HandoverPack, handoverProblemText, handoverRefusalText, handoverTitle, handoverVersionLine } from "./v2-handover-label";
+import { AftercareHolding, HandoverPack, handoverProblemText, handoverRefusalText, handoverTitle, handoverVersionLine } from "./v2-handover-label";
 import { reconcileChoice, sentChoice } from "./v2-handover";
 
 describe("V2-G2 handover wording", () => {
@@ -32,5 +32,14 @@ describe("V2-G2 handover wording", () => {
     const base = { lineIds: [], variationIds: [], photoIds: [], snagIds: [], certificates: rows };
     expect(sentChoice({ ...base, sections: ["contacts"] }).certificates).toEqual([]);
     expect(sentChoice({ ...base, sections: ["contacts", "certificates"] }).certificates).toEqual(rows);
+  });
+});
+
+describe("G1 walk: aftercare holding line", () => {
+  it("says plainly that aftercare checks are not switched on yet, with no button, until the aftercare row lands", () => {
+    const html = renderToStaticMarkup(<AftercareHolding/>);
+    expect(html).toContain("Aftercare checks");
+    expect(html).toContain("Not switched on yet");
+    expect(html).not.toMatch(/<button|<a |pilot|practice/iu);
   });
 });
