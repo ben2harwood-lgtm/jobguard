@@ -593,3 +593,17 @@ it("pilot round 3 (A8.28): a list showing that exact payment undone settles an u
  expect(text()).not.toContain("We couldn't confirm whether that undo was saved.");
  expect(button("Record payment")).toBeDefined();
 });
+
+it("reconciles a changed card balance before confirming a typed pilot payment", async () => {
+ props = { ...props, pilot: true, cardBalance: 10000 } as typeof props;
+ await mount(10000);
+ type("50.00", "pilot-receipt-amount"); type("Fictional receipt", "pilot-receipt-reference"); type("2024-02-29", "pilot-receipt-date");
+ const fresh = deferred();
+ fetch.mockReturnValueOnce(fresh.promise);
+ props = { ...props, cardBalance: 4000 } as typeof props;
+ expect(button("Record payment").props.disabled).toBe(true);
+ fresh.resolve(response({ ...saved(4000), receipts: [receipt(6000)] })); await tick();
+ render(); click("Record payment"); await tick();
+ expect(posts()).toHaveLength(0);
+ expect(text()).toContain("£50.00 is more than the £40.00 still owed");
+});
