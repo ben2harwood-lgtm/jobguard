@@ -1,0 +1,44 @@
+diff --git a/build/src/utils/npm.js b/build/src/utils/npm.js
+--- a/build/src/utils/npm.js
++++ b/build/src/utils/npm.js
+@@ -156,6 +156,4 @@
+     throw new _errors.CommandError('Expected results of `npm view ...` to be an array or string. Instead found: ' + results);
+ }
+-// @ts-ignore
+-const pipeline = (0, _util().promisify)(_stream().Stream.pipeline);
+ async function downloadAndExtractNpmModuleAsync(npmName, props) {
+     const url = await getNpmUrlAsync(npmName);
+@@ -181,14 +179,23 @@
+     await (0, _dir.ensureDirectoryAsync)(cwd);
+     const hash = _crypto().default.createHash(props.checksumAlgorithm ?? 'md5');
+-    const transformStream = new (_stream()).PassThrough();
+-    transformStream.on('data', (chunk)=>{
+-        hash.update(chunk);
+-    });
+-    await pipeline(stream, transformStream, (0, _tar().extract)({
+-        cwd,
+-        filter,
+-        onentry: (0, _createFileTransform.createEntryResolver)(name),
+-        strip: strip ?? 1
+-    }, fileList));
++    async function* input() {
++        for await (const chunk of stream.iterator({ destroyOnReturn: false })) {
++            hash.update(chunk);
++            yield chunk;
++        }
++    }
++    try {
++        await (0, _tar().extract)({
++            input: input(),
++            cwd,
++            filter,
++            onentry: (0, _createFileTransform.createEntryResolver)(name),
++            strip: strip ?? 1
++        }, fileList);
++        // tar can stop at the end marker. Hash the trailer and propagate late download errors too.
++        for await (const chunk of stream) hash.update(chunk);
++    } finally {
++        stream.destroy();
++    }
+     return hash.digest('hex');
+ }
