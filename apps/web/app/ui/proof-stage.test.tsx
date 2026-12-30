@@ -607,3 +607,25 @@ it("shows the server's ask to answer the electrical question first", async () =>
     expect(panel.html()).toContain(message);
   } finally { panel.done(); }
 });
+
+it("lets a pilot job with a prior example and no statement answer Yes only", async () => {
+  const panel = proofPanel(async () => ok({}));
+  Object.assign(panel.view, { pilotProof: true, canChange: false, statement: null, upload: null });
+  try {
+    await panel.open();
+    expect(panel.html()).toMatch(/<fieldset(?![^>]*disabled)[^>]*>/u);
+    expect(panel.html()).toMatch(/<button(?![^>]*disabled)[^>]*>Yes</u);
+    expect(panel.html()).toMatch(/<button[^>]*disabled[^>]*>No</u);
+  } finally { panel.done(); }
+});
+
+it("keeps the interrupted photo recoverable before adding a certificate", async () => {
+  const panel = proofPanel(async () => ok({}));
+  Object.assign(panel.view, { pilotProof: true, statement: { includesElectricalWork: true, membershipId: "m", recordedAt: "2026-12-26T10:00:00Z" },
+    upload: { id: "photo", state: "quarantined", objectVersionId: "v", matchesRequirement: false, replaceable: false } });
+  try {
+    await panel.open();
+    expect(panel.html()).toContain("Finish saving it");
+    expect(panel.html()).toMatch(/data-testid="proof-add"[^>]*disabled/u);
+  } finally { panel.done(); }
+});

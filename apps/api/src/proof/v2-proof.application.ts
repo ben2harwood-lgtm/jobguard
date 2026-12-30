@@ -243,11 +243,14 @@ export class V2ProofApplication {
    */
   private async retireExpired(db: TenantTransaction, editor: string, jobId: string, scopeItemId: string, newUploadId: string,
     requiredType: string) {
-    const open = (await db.$client.query<{ id: string; expired: boolean; expected_sha256: string; declared_type: string | null }>(
-      `SELECT u.id,u.expires_at<=clock_timestamp() expired,u.expected_sha256,dk.declared_type FROM app.evidence_upload u ${DECLARED}
+    const open = (await db.$client.query<{ id: string; state: string; expired: boolean; expected_sha256: string; declared_type: string | null }>(
+      `SELECT u.id,u.state,u.expires_at<=clock_timestamp() expired,u.expected_sha256,dk.declared_type FROM app.evidence_upload u ${DECLARED}
        WHERE u.tenant_id=$1 AND u.job_id=$2 AND u.scope_item_id=$3
        AND u.id<>$4 AND u.state IN ('pending','quarantined') ORDER BY u.id FOR UPDATE OF u`, [DEMO_TENANT_ID, jobId, scopeItemId, newUploadId])).rows;
-    // #1386: a live upload of the wrong kind of file never blocks attaching the right one (it stays recorded as it is).
+    // A live pilot upload in quarantine must finish first, even after the required proof changes.
+    // Otherwise the new file can hide it while the final-account lock still refuses the job.
+    if (v2PilotProof() && open.some(row => !row.expired && row.state === "quarantined" && !pilotExample(row.expected_sha256)))
+      throw new V2ProofError("V2_PROOF_UPLOAD_IN_PROGRESS");
     if (open.some(row => !row.expired && meets(row.expected_sha256, row.declared_type, requiredType))) throw new V2ProofError("V2_PROOF_UPLOAD_IN_PROGRESS");
     // #1383 desktop Codex P2 (7707691418): a stale tab that still offers Attach after another tab replaced, checked and
     // completed the stage must not hide that checked proof behind a new pending upload (which would also block the
@@ -291,7 +294,8 @@ export class V2ProofApplication {
     // Codex outside review BA11 P1: in pilot a generated example already on the job is left out, so the builder is asked
     // for their own file as if none had been added (it stays recorded, and can never complete the stage).
     const own = uploads.filter(row => !pilotExample(row.expected_sha256));
-    const upload = own.find(row => meets(row.expected_sha256, row.declared_type, requiredType)) ?? own[0];
+    const interrupted = v2PilotProof() ? own.find(row => row.state === "quarantined" && !row.replaceable) : undefined;
+    const upload = interrupted ?? own.find(row => meets(row.expected_sha256, row.declared_type, requiredType)) ?? own[0];
     // Outside review A7.1: the file the stage was completed with, so a stage needing review asks for a different one.
     const completion = (await db.$client.query<{ id: string; review: boolean; evidence_id: string | null }>(
       `SELECT s.id,(SELECT l.evidence_id FROM app.evidence_link l WHERE (l.tenant_id,l.id)=(s.tenant_id,s.evidence_link_id)) evidence_id,EXISTS(SELECT 1 FROM app.stage_review_event r WHERE (r.tenant_id,r.stage_completion_id)=(s.tenant_id,s.id)) review

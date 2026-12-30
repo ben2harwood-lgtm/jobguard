@@ -54,3 +54,13 @@ describe("BA11: a checked example certificate on a pilot job", () => {
     expect(view.upload).toMatchObject({ matchesRequirement: true, replaceable: false });
   });
 });
+
+it("keeps a live quarantined pilot photo recoverable when the requirement changes", async () => {
+  vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+  const photo = { id: "photo", state: "quarantined", replaceable: false, expected_sha256: own, declared_type: "completion_photo" };
+  const cert = { ...photo, id: "cert", state: "verified", declared_type: "electrical_certificate" };
+  expect((await app().project(tx([], [cert, photo]), "job-1")).upload?.id).toBe("photo");
+  const db = { $client: { query: async () => ({ rows: [{ ...photo, expired: false }] }) } };
+  await expect(app().retireExpired(db, "m1", "job-1", "scope-1", "new", "electrical_certificate"))
+    .rejects.toMatchObject({ code: "V2_PROOF_UPLOAD_IN_PROGRESS" });
+});
