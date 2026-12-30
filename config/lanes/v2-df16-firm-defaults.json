@@ -1,0 +1,35 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-df16-firm-defaults": {
+      "branches": [
+        "claude/project-thread-trp08u-q147"
+      ],
+      "note": "RED money. Q147 V2-DF-16: the firm's own defaults in its own firm-locked relation (migration 2358, app.v2_firm_default, append-only revisions): a new price-book material's markup, a new payment schedule's deposit, and days-to-pay. Pre-fill only: nothing reads them to change an issued invoice, a saved rate or a saved schedule. VAT status and number stay in Q133's firm VAT registration. Mounts on main-owned files: workspace/application.ts (wires firmDefaults), prices-screen.tsx and prices-form.ts (the defaults panel and the new-rate pre-fill), v2-payment-schedule.tsx (the new-schedule pre-fill).",
+      "allow": [
+        "apps/api/src/workspace/application.ts",
+        "apps/api/src/workspace/firm-default.application.ts",
+        "apps/web/app/(designed)/prices/firm-defaults.test.tsx",
+        "apps/web/app/(designed)/prices/firm-defaults.tsx",
+        "apps/web/app/(designed)/prices/prices-form.test.ts",
+        "apps/web/app/(designed)/prices/prices-form.ts",
+        "apps/web/app/(designed)/prices/prices-screen.tsx",
+        "apps/web/app/api/jobs/[id]/payment-schedule/route.test.ts",
+        "apps/web/app/api/jobs/[id]/payment-schedule/route.ts",
+        "apps/web/app/api/v2-backend/firm/defaults/route.ts",
+        "apps/web/app/ui/v2-payment-schedule-session.test.tsx",
+        "apps/web/app/ui/v2-payment-schedule.test.tsx",
+        "apps/web/app/ui/v2-payment-schedule.tsx",
+        "deploy/pilot/next-routes.caddy",
+        "packages/db/migration-notes/2358_v2_firm_default.md",
+        "packages/db/migrations/2358_v2_firm_default.sql",
+        "packages/db/src/index.ts",
+        "packages/db/src/v2-firm-default-repository.ts",
+        "packages/db/test/migration-proofs/2358_v2_firm_default.proof.json",
+        "tools/v2/bootstrap.mjs",
+        "tools/v2/firm-lock/practice-catalog.json",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
