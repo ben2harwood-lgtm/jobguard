@@ -19,6 +19,7 @@ test("paid main bill still flags an approved unbilled catch on Today and overvie
   await click(page, "Make my draft");
   await click(page, "Check and edit my draft");
   await click(page, "Save customer and site");
+  await expect(page.getByTestId("party-customer")).toHaveText("Practice Customer");
   await click(page, "Accept Paint walls");
   await page.getByLabel(/Answer Confirm disposal/u).fill("Builder removes fictional waste");
   await click(page, "Confirm scope");

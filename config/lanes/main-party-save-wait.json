@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "main-party-save-wait": {
+      "branches": ["codex/sandbox/cdx-pm13-party-wait"],
+      "allow": [
+        "apps/web/e2e/CH-5.spec.ts",
+        "apps/web/e2e/pilot-04a.browser.ts",
+        "apps/web/e2e/real-fc-typed-recovery.spec.ts",
+        "apps/web/e2e/real-found-money-attention.spec.ts",
+        "apps/web/e2e/real-practice-firm-name.spec.ts"
+      ]
+    }
+  }
+}

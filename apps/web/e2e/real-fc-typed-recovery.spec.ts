@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import { expect, test } from "@playwright/test";
 import { Pool } from "pg";
 import { E2E_ADMIN_DATABASE_URL } from "./global-setup";
@@ -35,8 +36,21 @@ test("ordinary typed job retains its bill through bounded worker recovery", asyn
     await page.getByLabel("Premises address", { exact: true }).fill("9 Notreal Road");
     await page.getByLabel("Town", { exact: true }).fill("Exampleton");
     await page.getByLabel("UK postcode", { exact: true }).fill("SW1A 1AA");
+    const mobile = page.viewportSize()?.width === 360;
+    const submittedNames: string[] = [];
+    if (mobile) {
+      // Slow the real save and distinguish a doubled draft from a doubled saved name.
+      await page.route(`/api/jobs/${jobId}/parties`, async route => {
+        if (route.request().method() === "POST") {
+          submittedNames.push(route.request().postDataJSON().customer.name);
+          await delay(750);
+        }
+        await route.continue();
+      });
+    }
     await click("Save customer and site");
     await expect(page.getByTestId("party-customer")).toHaveText("Mr Example");
+    if (mobile) expect(submittedNames).toEqual(["Mr Example"]);
     await expect(page.getByTestId("party-site")).toHaveText("9 Notreal Road, Exampleton, SW1A 1AA");
     const parties = await page.request.get(`/api/jobs/${jobId}/parties`);
     expect(parties.ok()).toBe(true);

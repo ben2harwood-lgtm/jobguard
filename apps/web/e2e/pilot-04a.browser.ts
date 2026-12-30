@@ -145,6 +145,7 @@ async function stagePilotQuote(page: Page, width: number) {
   await page.getByRole("button", { name: "Check and edit my draft" }).click();
   await page.getByRole("button", { name: "Save customer and site" }).click();
   await expect(page.getByTestId("job-party-details")).toBeVisible();
+  await expect(page.getByTestId("party-customer")).toHaveText("Practice Customer");
   await expect(page.getByText(width === 360 ? "On-device dictation · checked by you" : "Typed notes · checked by you")).toBeVisible();
   await page.getByRole("button", { name: "Accept Paint shed", exact: true }).click();
   await page.getByLabel("Answer Confirm disposal and waste allowance").fill("Included in the fictional scope");
