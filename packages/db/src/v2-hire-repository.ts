@@ -86,8 +86,6 @@ export class HireRepository {
       if (prior?.state.status === "off_hire" || (command.action === "request_off_hire" && prior?.state.status !== "on_hire")) {
         throw new HireError("HIRE_INVALID");
       }
-      const { rows: [clock] } = await client.query<{ today: string }>(
-        "SELECT (clock_timestamp() AT TIME ZONE 'Europe/London')::date::text AS today");
       const state: HireState = command.action === "add"
         ? { ...command.details!, tasks: [], status: "on_hire", offHireDate: null }
         : { ...prior!.state, ...(command.details ?? {}) };
@@ -96,7 +94,12 @@ export class HireRepository {
         else { await this.checkTasks(client, context.tenantId, jobId, command.tasks!); state.tasks = command.tasks!; }
       }
       if (command.action === "request_off_hire") state.status = "off_hire_requested";
-      if (command.action === "off_hire") { state.status = "off_hire"; state.offHireDate = clock!.today; }
+      if (command.action === "off_hire") {
+        const date = command.offHireDate!;
+        if (date < state.bookedFrom || date > londonHireDate(new Date())) throw new HireError("HIRE_INVALID");
+        state.status = "off_hire";
+        state.offHireDate = date;
+      }
       const { rows: [saved] } = await client.query<HireReceipt>(`
         INSERT INTO app.v2_hire_revision
           (tenant_id,job_id,hire_id,item_version,command_id,request,state,actor_membership_id)

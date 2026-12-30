@@ -15,10 +15,12 @@ export const hireCommandV1 = z.strictObject({
   expectedVersion: z.number().int().min(0).max(2_147_483_646),
   action: z.enum(["add", "edit", "link", "request_off_hire", "off_hire"]),
   details: hireDetailsV1.optional(), tasks: z.array(hireTaskV1).max(100).optional(),
+  offHireDate: z.iso.date().optional(),
 }).superRefine((value, ctx) => {
   const details = value.action === "add" || value.action === "edit";
   const links = value.action === "link";
   if (details !== (value.details !== undefined) || links !== (value.tasks !== undefined) ||
+      (value.action === "off_hire") !== (value.offHireDate !== undefined) ||
       (value.action === "add" && value.expectedVersion !== 0)) {
     ctx.addIssue({ code: "custom", message: "Fields do not match hire action" });
   }
@@ -50,10 +52,10 @@ export function hireNeededAfter(item: HireState, dates: (string | null)[], today
 export function londonHireDate(now: Date): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
-/** Elapsed calendar days, prorated weekly, rounded once half-even to pence. Estimate, not supplier billing. */
+/** Inclusive calendar days, prorated weekly, rounded once half-even to pence. Estimate, not supplier billing. */
 export function approximateHireCost(item: HireState, today: string): string {
   const end = item.offHireDate ?? today;
-  const days = Math.max(0, Math.floor((Date.parse(end) - Date.parse(item.bookedFrom)) / 86_400_000));
+  const days = Math.max(0, (Date.parse(end) - Date.parse(item.bookedFrom)) / 86_400_000 + 1);
   const numerator = BigInt(item.weeklyCost.replace(".", "")) * BigInt(days);
   let pence = numerator / 7n;
   const rest = numerator % 7n;

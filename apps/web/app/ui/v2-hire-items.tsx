@@ -41,6 +41,9 @@ export function V2HireItems({ jobId }: { jobId: string }) {
         await load(); pending.current = null;
         throw new Error("Hire item changed. Review it again before saving.");
       }
+      if (action === "off_hire" && body.code === "HIRE_INVALID") {
+        throw new Error("Choose an off-hire date from the booking start up to today.");
+      }
       throw new Error("Could not save hire item. Check the details and try again.");
     }
     // Keep the identity until the refresh succeeds, so a retry after a failed reload replays this command.
@@ -75,7 +78,8 @@ export function V2HireItems({ jobId }: { jobId: string }) {
       <h3>{item.kind} — {item.supplier}</h3>
       <p>{item.status === "on_hire" ? "On hire" : item.status === "off_hire_requested" ? "Off-hire requested — contact the supplier yourself" : "Off hire"}</p>
       <p>Booked from {item.bookedFrom}. £{item.weeklyCost} per week. About £{item.approximateCost} so far.</p>
-      <p>Estimate: weekly rate prorated by elapsed calendar days. Supplier terms may differ.</p>
+      {item.offHireDate && <p>Off-hire date: {item.offHireDate}</p>}
+      <p>The estimate counts each calendar day, including the first and last day. Supplier terms may differ.</p>
       {item.reminder && <p role="status">{item.kind} not needed after {item.neededAfter}: off-hire it?</p>}
       {item.status !== "off_hire" && <>
         <button style={control} disabled={busy} onClick={() => edit(item)}>Edit hire item</button>
@@ -89,7 +93,14 @@ export function V2HireItems({ jobId }: { jobId: string }) {
           {!view.tasks.length && <p>No dated plan tasks yet. Use Needed until for a reminder.</p>}
         </fieldset>
         {item.status === "on_hire" && <button style={control} disabled={busy} onClick={() => void run(() => change("request_off_hire", item))}>Mark off-hire requested</button>}
-        <button style={control} disabled={busy} onClick={() => void run(() => change("off_hire", item))}>Mark off hire</button>
+        <form onSubmit={event => {
+          event.preventDefault();
+          const offHireDate = new FormData(event.currentTarget).get("offHireDate");
+          void run(() => change("off_hire", item, { offHireDate }));
+        }}>
+          <label>Off-hire date<input style={control} name="offHireDate" type="date" required min={item.bookedFrom} disabled={busy}/></label>
+          <button style={control} disabled={busy} type="submit">Mark off hire</button>
+        </form>
       </>}
     </article>)}
   </section>;

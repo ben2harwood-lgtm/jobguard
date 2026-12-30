@@ -123,10 +123,16 @@ test("V2-K8: off-hire journey persists at 360 and 1280px on the phone origin", {
       await saved(page, () => checkbox.click()); await expect(checkbox).toBeChecked({ timeout: 30_000 });
       await saved(page, () => item.getByRole("button", { name: "Mark off-hire requested", exact: true }).click());
       await expect(item.getByText("Off-hire requested — contact the supplier yourself", { exact: true })).toBeVisible({ timeout: 30_000 });
+      const date = item.getByLabel("Off-hire date", { exact: true });
+      await date.fill("2025-12-31");
+      assert.equal(await date.evaluate(input => input.validity.rangeUnderflow), true);
+      await date.fill("2026-01-03");
       await saved(page, () => item.getByRole("button", { name: "Mark off hire", exact: true }).click());
       await page.reload();
       await page.waitForLoadState("networkidle", { timeout: 120_000 });
       await expect(item.getByText("Off hire", { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(item.getByText("Off-hire date: 2026-01-03", { exact: true })).toBeVisible();
+      await expect(item.getByText(/About £55\.72 so far/u)).toBeVisible();
       await expect(item.getByText(/off-hire it\?/u)).toHaveCount(0);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       assert.deepEqual(external, []);
