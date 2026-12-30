@@ -214,7 +214,8 @@ test("V2-DUI-3: priced and unpriced final-review extras require separate acknowl
   await description.fill("Fictional priced extra");
   await price.fill("invalid");
   await add.click();
-  await expect(panel.getByTestId("final-account-lock-error")).toHaveText("INVALID_FINAL_ACCOUNT_LOCK_INPUT");
+  await expect(panel.getByTestId("final-account-lock-error")).toHaveText("Check the extra: give it a description, and a price in pounds like 85 or 85.50. Nothing was saved.");
+  await expect(panel.getByTestId("final-account-lock-error")).toHaveAttribute("data-error-code", "INVALID_FINAL_ACCOUNT_LOCK_INPUT");
   await expect(panel.getByTestId("final-account-lock-error")).toBeFocused();
   await price.fill("220");
   await add.click();

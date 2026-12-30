@@ -33,4 +33,4 @@ it.each(screens)("%s: designed=false is today's markup and designed carries the 
  for (const name of classes) expect(designed).toContain(name);
  for (const name of ["designed-review", "designed-quote", "designed-parties", "card-body", "btn"]) expect(plain).not.toContain(name);
 });
-const BASE: Record<string, string> = { ReviewProposal: "5d89fc2fd8cd4b9a35187127a009e43e414fa7b488139007a9b4dd46bf0aaa85", "ReviewProposal confirmed": "a20774bce45e01fe15fa948522c1399e7855f908fd67c6efbc2d4aeb7938794f", QuoteEditor: "0a0042b305b7d0c91785d8b7c32f6a089afd9cc89d02117f55a0991648d726a5", JobParties: "c473f733a5b678283ae7165deb04782b5133578b6b1815c3b5bfcfff11980b04" };
+const BASE: Record<string, string> = { ReviewProposal: "0dc498624885d3b5051fea6e44efc0fb9d2141cab9293f753d004dff289163e6", "ReviewProposal confirmed": "e66585dd2d073316e82b42a45f4935cffa5b8f349bf7b186c1ae749d5ea00a0e", QuoteEditor: "0a0042b305b7d0c91785d8b7c32f6a089afd9cc89d02117f55a0991648d726a5", JobParties: "c473f733a5b678283ae7165deb04782b5133578b6b1815c3b5bfcfff11980b04" };

@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-backend-next-routes": {
+      "branches": [
+        "claude/project-thread-dhtmmg-next-routes"
+      ],
+      "note": "CW-46 follow-up (planner 21 Dec): a test that every /api/v2-backend path used in web code has a Next route file, and that no Next v2-backend route handler forwards to the API over HTTP. In the pilot the API's guard refuses practice sessions, so a screen calling a path with no Next route would fail there. Test only.",
+      "allow": [
+        "tools/v2-backend-next-routes.test.mjs"
+      ]
+    }
+  }
+}

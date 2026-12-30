@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-q92-wait": {
+      "branches": [
+        "claude/q92-wait-local",
+        "claude/project-thread-fwjnnb-q92-wait"
+      ],
+      "note": "Test only: the Prices browser test looks at the sign-in notice once instead of counting it and then waiting for it.",
+      "allow": [
+        "tools/v2/prices.browser.test.mjs"
+      ]
+    }
+  }
+}
