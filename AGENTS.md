@@ -236,3 +236,14 @@ JobGuard builds in the simple loop recorded in `~/.local/share/full-steam/SIMPLE
 The same `job_id` and scope identities persist throughout. Every commercial outbound is backed by exact authorization. The M1 builder trial validates usability, continuity, proof capture, and calculation transparency. It does **not** validate real recovery detection, fee collection, regulatory readiness, or recovery economics; those require the later gates.
 
 The user-supplied prototype is a UX reference only, not production code or a source of undocumented commercial rules. It was not inspected for this revision and is not required to interpret or implement this plan: https://claude.ai/code/artifact/2eaefde3-931a-4d6f-8af0-6e040a42a861
+
+## 7. Short chats, fresh helpers (Ben, 28 December 2026)
+
+Long chats re-read their whole history at every step, which used up most of a week's allowance. For every agent here:
+
+- One small job per helper, briefed on one page with only the files it needs. When the job lands, or after about 150 steps, it commits, writes a handover of one page or less, and stops. Start a fresh helper for the next job. One build and its own repairs still count as one job.
+- Coordinators hand over to a fresh chat at a clean point after their second automatic compaction.
+- Send long test and build output to a file and read only the failures. Wait with one background command, not repeated checks.
+- Reviews run at medium effort, at most four at once, with usage recorded. Re-check only what changed. This removes no required check or review.
+
+`.claude/settings.json` sets the matching Claude limit (`autoCompactWindow`).
