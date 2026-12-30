@@ -128,8 +128,8 @@ const isUndo = (v: Record<string, unknown>) => typeof v.paymentId === "string" &
 /** listVersion: goes up each time the wrapper takes a fresh payments list from the server (a read, or a readable reply to a
  *  command). After any payment or undo that may have changed something, every money action waits until the list has been
  *  read again, so each decision (the overpayment question included) is made against the server's balance. */
-export function PilotReceiptPanel({ balancePence, receipts, busy, error, designed, onRecord, onUndo, onCheckAgain, testId, pendingKey, refreshing = false, listVersion = 0, listMark }: {
-  balancePence: number; receipts: PilotReceipt[]; busy: boolean; error: string; designed?: boolean | undefined; refreshing?: boolean | undefined;
+export function PilotReceiptPanel({ cardBalance, balancePence, receipts, busy, error, designed, onRecord, onUndo, onCheckAgain, testId, pendingKey, refreshing = false, listVersion = 0, listMark }: {
+  cardBalance?: number | undefined; balancePence: number; receipts: PilotReceipt[]; busy: boolean; error: string; designed?: boolean | undefined; refreshing?: boolean | undefined;
   onRecord: (entry: PilotReceiptEntry) => Promise<PilotRecordOutcome>; onUndo: (entry: PilotUndoEntry) => Promise<PilotRecordOutcome>;
   onCheckAgain: () => Promise<boolean>; testId?: string | undefined; pendingKey?: string | undefined; listVersion?: number | undefined;
   /** The page's command count when the list on screen was read (receiptWriteMark). Without one, only this panel's own
@@ -164,7 +164,7 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, error, designe
   // After a payment is saved or undone, the amount box offers what is still owed, and an open "more than is owed" question
   // is dropped (A8.4): it was asked against a balance that has changed. Codex BA20/BK3: only while the builder hasn't
   // typed in the box since it was offered. An amount they typed is kept as typed, never swapped for the balance.
-  const settled = `${receipts.length}:${receipts.filter(r => r.reversed).length}`;
+  const settled = `${balancePence}:${receipts.length}:${receipts.filter(r => r.reversed).length}`;
   const recorded = React.useRef(settled);
   const offered = React.useRef(amountText(balancePence));
   const typed = React.useRef(false);
@@ -188,7 +188,27 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, error, designe
     const now = receiptWriteMark(writeKey);
     return listMark.inflight > 0 || now.seq !== listMark.seq;
   };
-  const stale = refreshing || (writeVersion !== null && listVersion <= writeVersion) || liveStale();
+  // The invoice list and its receipt history are separate reads. If the list changes,
+  // require a fresh history before allowing another payment, including after a failed read.
+  const previousCard = React.useRef(cardBalance);
+  const cardChanged = cardBalance !== previousCard.current;
+  React.useEffect(() => {
+    if (previousCard.current === cardBalance) return;
+    previousCard.current = cardBalance;
+    if (cardBalance === undefined || cardBalance === balancePence) return;
+    setWriteVersion(listVersion);
+    setOver(null);
+    void onCheckAgain();
+  }, [cardBalance, balancePence, listVersion, onCheckAgain]);
+  React.useEffect(() => {
+    if (typeof window === "undefined" || !window.addEventListener) return;
+    const refresh = () => { setWriteVersion(listVersion); setOver(null); void onCheckAgain(); };
+    const visible = () => { if (document.visibilityState === "visible") refresh(); };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", visible);
+    return () => { window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", visible); };
+  }, [listVersion, onCheckAgain]);
+  const stale = cardChanged || refreshing || (writeVersion !== null && listVersion <= writeVersion) || liveStale();
   const disabled = busy || stale;
   const held = pending !== null || undoPending !== null;
   async function send(entry: PilotReceiptEntry) {
@@ -319,7 +339,7 @@ export function PilotReceiptPanel({ balancePence, receipts, busy, error, designe
 }
 
 /** A pilot deposit or stage invoice's payments, read from and written to the job's stage-invoice route. */
-export function PilotStageReceipts({ jobId, stageInvoiceId, designed, onChanged }: { jobId: string; stageInvoiceId: string; designed?: boolean | undefined; onChanged: () => void }) {
+export function PilotStageReceipts({ jobId, stageInvoiceId, designed, onChanged, cardBalance }: { cardBalance?: number; jobId: string; stageInvoiceId: string; designed?: boolean | undefined; onChanged: () => void }) {
   const [stage, setStage] = React.useState<{ balancePence: number; receipts: PilotReceipt[] } | null>(null);
   // Round 2 P2: a command's refusal and a read's failure are kept apart, so the re-read after a refusal doesn't wipe it.
   const [busy, setBusy] = React.useState(false), [error, setError] = React.useState(""), [readError, setReadError] = React.useState(""), [failed, setFailed] = React.useState(false), [refreshing, setRefreshing] = React.useState(false);
@@ -388,7 +408,7 @@ export function PilotStageReceipts({ jobId, stageInvoiceId, designed, onChanged 
   if (!stage) return failed ? <section role="alert"><h4>{PILOT_RECEIPT_WORDS.heading}</h4><p>{readError}</p>
     <button className={designed ? "btn" : undefined} type="button" onClick={() => void load()}>Try again</button></section>
     : <section aria-live="polite"><h4>{PILOT_RECEIPT_WORDS.heading}</h4><p>Loading payments…</p></section>;
-  return <PilotReceiptPanel testId="pilot-stage-receipts" pendingKey={`${jobId}:${stageInvoiceId}`} balancePence={stage.balancePence} receipts={stage.receipts}
+  return <PilotReceiptPanel cardBalance={cardBalance} testId="pilot-stage-receipts" pendingKey={`${jobId}:${stageInvoiceId}`} balancePence={stage.balancePence} receipts={stage.receipts}
     busy={busy} refreshing={refreshing} error={error || readError} designed={designed} listVersion={listVersion} listMark={listMark}
     onRecord={entry => send({ version: "v2-stage-receipt.record.v1", stageInvoiceId, ...entry })}
     onUndo={entry => send({ version: "v2-stage-receipt.reverse.v1", ...entry })}
