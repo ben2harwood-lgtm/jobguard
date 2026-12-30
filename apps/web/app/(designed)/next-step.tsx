@@ -81,6 +81,28 @@ function scrollWhenReady(anchor: string) {
 const isTyping = (element: Element | null) => element instanceof HTMLElement
   && (element.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(element.tagName));
 
+/** How long after the last press or focus change the bar waits before it comes back. */
+export const BAR_BACK_MS = 300;
+/**
+ * Hides the bar as soon as a field has focus. It comes back only once no press is under way: pressing a form's button
+ * takes focus off the field first, and a bar that came back at that moment sat on top of the button, so the press did
+ * nothing at all.
+ */
+export function watchTyping(page: Document, setTyping: (typing: boolean) => void) {
+  let pending: ReturnType<typeof setTimeout> | undefined, pressed = false;
+  const settle = () => {
+    clearTimeout(pending);
+    if (isTyping(page.activeElement)) setTyping(true);
+    else if (!pressed) pending = setTimeout(() => setTyping(isTyping(page.activeElement)), BAR_BACK_MS);
+  };
+  const press = () => { pressed = true; clearTimeout(pending); };
+  const release = () => { pressed = false; settle(); };
+  const events = [["focusin", settle], ["focusout", settle], ["pointerdown", press], ["pointerup", release], ["pointercancel", release]] as const;
+  // Heard on the way down, so a control that stops its own events can't leave the bar stuck.
+  events.forEach(([name, heard]) => page.addEventListener(name, heard, true));
+  return () => { clearTimeout(pending); events.forEach(([name, heard]) => page.removeEventListener(name, heard, true)); };
+}
+
 /** The saved site-work state of a live job (null while it loads, or for any other job). CW-10's progress bar reads it too. */
 export function useLiveWork(jobId: string, live: boolean) {
   const [work, setWork] = useState<NextStepInput["work"]>(null);
@@ -122,15 +144,7 @@ export function NextStepBar({ jobId, status, summary, facts, planned }: Omit<Nex
   const [onWalk, setOnWalk] = useState(false);
   useEffect(() => { setOnWalk(window.location.pathname.endsWith("/finish")); }, []);
   const step = nextStep({ jobId, status, summary, facts, work, planned });
-  useEffect(() => {
-    let pending = 0;
-    const changed = () => setTyping(isTyping(document.activeElement));
-    // On focusout the next element isn't active yet; check once focus has settled.
-    const left = () => { window.clearTimeout(pending); pending = window.setTimeout(changed, 0); };
-    document.addEventListener("focusin", changed);
-    document.addEventListener("focusout", left);
-    return () => { window.clearTimeout(pending); document.removeEventListener("focusin", changed); document.removeEventListener("focusout", left); };
-  }, []);
+  useEffect(() => watchTyping(document, setTyping), []);
   // Arriving from the other tab: scroll to a section the workspace doesn't handle itself, once it has loaded.
   useEffect(() => {
     const anchor = window.location.hash;

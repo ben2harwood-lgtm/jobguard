@@ -56,13 +56,19 @@ describe("B1B walk route", () => {
     const response = await POST(request(record, "http://127.0.0.1:3456"), context);
     expect(response.status).toBe(403); expect(app.compose).not.toHaveBeenCalled();
   });
-  it.each(["JOBGUARD_LOCAL_V2", "JOBGUARD_ENV"])("returns 404 outside V2 synthetic mode (%s)", async name => {
-    vi.stubEnv(name, name === "JOBGUARD_LOCAL_V2" ? "0" : "pilot_no_charge");
+  it.each(["JOBGUARD_LOCAL_V2", "JOBGUARD_ENV"])("returns 404 outside V2 rehearsal and pilot (%s)", async name => {
+    vi.stubEnv(name, name === "JOBGUARD_LOCAL_V2" ? "0" : "production_billing");
     for (const response of [await GET(new Request(origin), context), await POST(request(start), context)]) {
       expect(response.status).toBe(404); expect(await response.json()).toEqual({ code: "NOT_FOUND" });
       expect(response.headers.get("cache-control")).toBe("no-store");
     }
     expect(app.compose).not.toHaveBeenCalled();
+  });
+  // CW-46: the V2 pilot reaches the workspace, whose practice check needs a pilot-marked database and an admitted session.
+  it("opens in the V2 pilot", async () => {
+    vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+    const response = await GET(new Request(origin), context);
+    expect(response.status).toBe(200); expect(app.compose).toHaveBeenCalledOnce();
   });
   it.each([{ ...record, tenantId: "forged" }, { ...record, captureOrder: 0 }, { ...record, expectedVersion: -1 },
     { ...record, entry: { kind: "measurement", quantity: "1e2", unit: "m" } }, { ...record, action: "finish" }])("refuses malformed or authority-bearing input", async body => {

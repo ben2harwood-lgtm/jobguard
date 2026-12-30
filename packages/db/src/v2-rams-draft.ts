@@ -1,8 +1,13 @@
+import { v2FeatureMode } from "@jobguard/core";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { WorkPlan } from "./v2-work-plan-repository.js";
 import { ramsHazards } from "./v2-rams-hazards.js";
 
+/** CW-46 plan area: a saved RAMS says which mode wrote it; in the V2 pilot it is a real job's document (migration 2367). */
+export function ramsRecordMode(): "synthetic_demo" | "pilot_no_charge" {
+  return v2FeatureMode(process.env) === "pilot" ? "pilot_no_charge" : "synthetic_demo";
+}
 export const ramsWarning = "Prepared by Complete Works from your plan. You must check and complete it. It is not a certificate.";
 const uuid = z.uuid().transform(value => value.toLowerCase());
 const revision = z.number().int().min(0).max(2_147_483_646);
@@ -24,7 +29,7 @@ export const ramsSectionV1 = z.strictObject({
   edited: z.boolean(), needsReview: z.boolean(), required: z.boolean(),
 });
 export const ramsDraftV1 = z.strictObject({
-  version: z.literal("rams-draft.v1"), environment: z.literal("synthetic_demo"), jobId: uuid, revision: revision, documentVersion: revision,
+  version: z.literal("rams-draft.v1"), environment: z.enum(["synthetic_demo", "pilot_no_charge"]), jobId: uuid, revision: revision, documentVersion: revision,
   quoteRevisionId: uuid, planVersion: revision, status: z.enum(["draft", "signed"]),
   sections: z.array(ramsSectionV1), actorMembershipId: uuid, recordedAt: z.string(),
   signedBy: uuid.nullable(), signedAt: z.string().nullable(), signedName: z.string().nullable(),
