@@ -107,9 +107,9 @@ function PracticeCustomerInvoices({jobId,finalAccount,designed,issueElsewhere}:{
     <div><dt>Balance due</dt><dd data-testid="invoice-balance">{plainPounds(invoice.balancePence)}</dd></div>
    </dl>
    <PilotInvoiceDownload href={`/api/jobs/${jobId}/customer-invoices/${invoice.id}`} number={invoice.number} copy={invoice.copy} designed={designed}/>
-   <CustomerReceipts key={invoice.id} jobId={jobId} invoiceId={invoice.id} designed={designed} pilot onChanged={()=>void load(true)}/>
+   <CustomerReceipts key={invoice.id} jobId={jobId} invoiceId={invoice.id} designed={designed} pilot cardBalance={invoice.balancePence} onChanged={()=>void load(true)}/>
    {/* CREDIT-NOTE A (2372): a mistake on an issued invoice is corrected with a credit note, never by editing it. */}
-   <PilotCreditNotes jobId={jobId} invoiceId={invoice.id} invoiceNumber={invoice.number} designed={designed} onChanged={()=>void load(true)}/>
+   <PilotCreditNotes customerCreditPence={invoice.customerCreditPence} jobId={jobId} invoiceId={invoice.id} invoiceNumber={invoice.number} designed={designed} onChanged={()=>void load(true)}/>
   </article>)}
   {(view.stageInvoices??[]).map(stage=><article key={stage.id} data-testid="pilot-stage-invoice">
    <PilotInvoiceFacts number={stage.number} kind={stage.kind} billTo={stage.billTo} copy={stage.copy}/><dl>
@@ -119,7 +119,7 @@ function PracticeCustomerInvoices({jobId,finalAccount,designed,issueElsewhere}:{
     <div><dt>Balance due</dt><dd>{plainPounds(stage.balancePence)}</dd></div></dl>
    <PilotInvoiceDownload href={`/api/jobs/${jobId}/stage-invoices/${stage.id}/pdf`} number={stage.number} copy={stage.copy} designed={designed}/>
    {/* Keyed by what is credited, so a new credit note re-reads the balance the receipts panel offers. */}
-   <PilotStageReceipts key={`${stage.id}:${stage.creditedPence}`} jobId={jobId} stageInvoiceId={stage.id} designed={designed} onChanged={()=>void load(true)}/>
+   <PilotStageReceipts key={`${stage.id}:${stage.creditedPence}`} jobId={jobId} stageInvoiceId={stage.id} cardBalance={stage.balancePence} designed={designed} onChanged={()=>void load(true)}/>
    <PilotStageCreditNotes jobId={jobId} stageInvoiceId={stage.id} designed={designed} onChanged={()=>void load(true)}/>
   </article>)}
   {error&&<p role="alert" data-error-code={errorCode}>{error}</p>}

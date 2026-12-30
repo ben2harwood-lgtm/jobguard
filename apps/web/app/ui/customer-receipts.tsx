@@ -7,13 +7,13 @@ import { notifyInvoiceChanged } from "./customer-payment-status";
 import { PILOT_RECEIPT_WORDS, PilotReceiptPanel, beginReceiptWrite, endReceiptWrite, receiptWriteMark, type PilotRecordOutcome, type ReceiptWriteMark } from "./pilot-receipts";
 const gbp=(p:number)=>`GBP ${(p/100).toLocaleString("en-GB",{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 // pilot (PILOT-RECEIPTS): plain wording for money already received outside the app; no practice text or ids.
-type ReceiptProps={jobId:string;invoiceId:string;onChanged:()=>void;designed?:boolean;pilot?:boolean};
+type ReceiptProps={cardBalance?:number;jobId:string;invoiceId:string;onChanged:()=>void;designed?:boolean;pilot?:boolean};
 export function CustomerReceipts(props:ReceiptProps) {
  return <ReceiptForm key={`${props.jobId}:${props.invoiceId}`} {...props}/>;
 }
 // The keyed form drops every invoice-specific field before another invoice renders.
 const balanceAmount=(p:number)=>p>0?`${Math.trunc(p/100)}.${String(p%100).padStart(2,"0")}`:"";
-function ReceiptForm({jobId,invoiceId,onChanged,designed,pilot}:ReceiptProps) {
+function ReceiptForm({cardBalance,jobId,invoiceId,onChanged,designed,pilot}:ReceiptProps) {
  const [view,setView]=useState<PracticeReceiptView|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(""),[busy,setBusy]=useState(false),[unconfirmed,setUnconfirmed]=useState(false);
  const [amount,setAmount]=useState(""),[paidOn,setPaidOn]=useState(()=>new Date().toISOString().slice(0,10)),[method,setMethod]=useState("bank_transfer"),[reference,setReference]=useState("Practice customer receipt"),[reason,setReason]=useState("Practice receipt correction");
  const [listVersion,setListVersion]=useState(0),[listMark,setListMark]=useState<ReceiptWriteMark|undefined>(undefined);
@@ -112,7 +112,7 @@ function ReceiptForm({jobId,invoiceId,onChanged,designed,pilot}:ReceiptProps) {
  const heading=pilot?PILOT_RECEIPT_WORDS.heading:"Record a customer receipt";
  if(loading&&!view)return <section aria-live="polite"><h4>{heading}</h4><p>{pilot?"Loading payments…":"Loading customer receipts…"}</p></section>;
  if(!view)return <section role="alert"><h4>{heading}</h4><p>{pilot?PILOT_RECEIPT_WORDS.loadFailed:error}</p><button className={designed ? "btn" : undefined} onClick={()=>void load()}>Try receipt history again</button></section>;
- if(pilot)return <PilotReceiptPanel pendingKey={`${jobId}:${invoiceId}`} balancePence={view.invoice.balancePence} designed={designed} busy={busy} refreshing={loading} error={error} listVersion={listVersion} listMark={listMark}
+ if(pilot)return <PilotReceiptPanel cardBalance={cardBalance} pendingKey={`${jobId}:${invoiceId}`} balancePence={view.invoice.balancePence} designed={designed} busy={busy} refreshing={loading} error={error} listVersion={listVersion} listMark={listMark}
   receipts={view.receipts.map(p=>({id:p.id,paidOn:p.paidOn,amountPence:p.amountPence,method:p.method,reference:p.reference,reversed:p.reversal!==null,reversalReason:p.reversal?.reason}))}
   onRecord={entry=>submit(base,{version:"practice-customer-receipt.record.v1",...entry})}
   onUndo={entry=>submit(`${base}/reversals`,{version:"practice-customer-receipt.reverse.v1",...entry})}
