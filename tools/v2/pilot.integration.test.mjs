@@ -150,6 +150,54 @@ test("P1a/P1c real PostgreSQL: complete empty pilot schema, immutable marker, up
       }
     });
 
+    await t.test("CW-11c: the marked pilot refuses preview and first send without a VAT answer", async () => {
+      const { randomUUID } = await import("node:crypto");
+      const { inviteFirstOwner } = await import("./pilot-operator.mjs");
+      const { roomsQuote, sqeLayout } = await import("./test/rooms-quote.mjs");
+      const { PersistedAuthProvider } = await import("../../apps/api/dist/auth/index.js");
+      const { IdentityRepository, enterLinkedPracticeCompany, QuoteDeliveryRepository } = await import("../../packages/db/dist/index.js");
+      const conn = { host: "127.0.0.1", port, database: "jobguard_v2_local", max: 3 };
+      const identity = new Pool({ ...conn, user: "jobguard_identity", password: targets.logins.identity });
+      const runtime = new Pool({ ...conn, user: "jobguard_runtime", password: targets.runtimePassword });
+      const local = process.env.JOBGUARD_LOCAL_V2;
+      try {
+        process.env.JOBGUARD_LOCAL_V2 = "1";
+        assert.equal(await deploymentMode(client), "pilot");
+        const email = "builder@cw11c.example", secret = "cw11c-isolated-test-only-code-key-0123456789";
+        const { invitationId } = await inviteFirstOwner(client, "Fictional VAT Builders", email);
+        let code;
+        const auth = new PersistedAuthProvider(new IdentityRepository(identity), secret, {
+          assertRecipient(address, env) { assert.equal(address, email); assert.equal(env, "pilot_no_charge"); },
+          async deliver(message) { code = message.code; return { environment: message.environment, externalActions: 1 }; },
+        }, "pilot_no_charge", () => Date.now());
+        await auth.requestCode({ email, purpose: "invitation", invitationId, ip: "198.51.100.4" });
+        const session = await auth.verifyCode(email, "invitation", code, invitationId);
+        const sessionId = await enterLinkedPracticeCompany(identity, session.sessionToken, secret,
+          { version: "linked-practice-company.v1", action: "enter" });
+        const recipient = "customer@jobguard-v2.invalid";
+        const { app, context, jobId, ids, save } = await roomsQuote(runtime, sessionId, recipient);
+        await save(0, sqeLayout("itemised")(ids));
+        const repo = new QuoteDeliveryRepository(runtime);
+        const preview = () => repo.preview(context, jobId, recipient);
+        const documents = async () => (await client.query("SELECT count(*)::int AS n FROM app.quote_document_version WHERE job_id=$1", [jobId])).rows[0].n;
+        const before = await documents();
+        await assert.rejects(preview(), { code: "QUOTE_VAT_REGISTRATION_NEEDED" });
+        assert.equal(await documents(), before, "nothing previewed");
+        // Make a genuine preview, then reproduce a missing answer on this disposable, single-firm database.
+        await app.vatRegistration.record({ version: "v2-vat-registration.v1", commandId: randomUUID(),
+          expectedRevision: 0, registered: true, vatNumber: "GB123456782" });
+        const paper = await preview();
+        assert.ok(paper.documentId);
+        assert.equal((await client.query("DELETE FROM app.v2_firm_vat_registration")).rowCount, 1);
+        await assert.rejects(repo.issue(context, jobId, { documentId: paper.documentId,
+          contentHash: paper.hash, recipient, commandId: randomUUID() }), { code: "QUOTE_VAT_REGISTRATION_NEEDED" });
+        assert.equal((await client.query("SELECT count(*)::int AS n FROM app.quote_send WHERE job_id=$1", [jobId])).rows[0].n, 0, "nothing sent");
+      } finally {
+        if (local === undefined) delete process.env.JOBGUARD_LOCAL_V2; else process.env.JOBGUARD_LOCAL_V2 = local;
+        await endPools(runtime, identity);
+      }
+    });
+
     await t.test("upgrade from the exact predecessor body preserves owner/grants and adds only the pilot guard", async () => {
       // Reconstitute P1a's exact pre-upgrade objects; every earlier migration
       // remains installed. These operations are isolated test-administrator setup.
