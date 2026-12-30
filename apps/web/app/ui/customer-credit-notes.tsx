@@ -8,7 +8,7 @@ export function CustomerCreditNotes({jobId,invoiceId,onChanged}:{jobId:string;in
 const plain=(p:number)=>`£${(Math.abs(p)/100).toLocaleString("en-GB",{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 /** CREDIT-NOTE A (pilot): a real credit note against an issued final invoice or invoice for extra work. Plain words, £,
  * no practice wording or hashes; the credit note is frozen as a plain document the builder downloads and hands over. */
-export function PilotCreditNotes({jobId,invoiceId,invoiceNumber,designed=false,onChanged}:{jobId:string;invoiceId:string;invoiceNumber:string;designed?:boolean;onChanged:()=>void}){
+export function PilotCreditNotes({jobId,invoiceId,invoiceNumber,customerCreditPence,designed=false,onChanged}:{customerCreditPence?:number;jobId:string;invoiceId:string;invoiceNumber:string;designed?:boolean;onChanged:()=>void}){
  const[view,setView]=useState<PracticeCreditView|null>(null),[error,setError]=useState(""),[open,setOpen]=useState(false),[amount,setAmount]=useState(""),[reason,setReason]=useState(""),[preview,setPreview]=useState<any>(null),[busy,setBusy]=useState(false);
  const base=`/api/jobs/${jobId}/customer-invoices/${invoiceId}/credit-notes`;
  const load=useCallback(async()=>{try{const r=await fetch(base,{cache:"no-store"});if(r.ok){setView(practiceCreditViewV1.parse(await r.json()));return}}catch{}setError("The credit notes for this invoice could not load. Reload the page to try again.")},[base]);
@@ -33,7 +33,7 @@ export function PilotCreditNotes({jobId,invoiceId,invoiceNumber,designed=false,o
   {view?.credits.map(c=><article key={c.id} data-testid="pilot-credit-note"><h4>Credit note {c.number}</h4><p>Corrects invoice {invoiceNumber}. Reason: {c.reason}</p>
    <p>Total credited <span data-testid="pilot-credit-total">{plain(c.totalPence)}</span></p>
    <a className={designed?"btn":undefined} href={`/api/jobs/${jobId}/customer-invoices/${c.id}`} download={`Credit note ${c.number}.pdf`}>Download credit note PDF</a></article>)}
-  {(view?.invoice.customerCreditPence??0)>0&&<p data-testid="pilot-customer-credit">The customer has paid {plain(view!.invoice.customerCreditPence)} more than this invoice now comes to. Pay it back to them yourself: Complete Works doesn't move money.</p>}
+  {customerCreditPence!==undefined&&customerCreditPence>0&&<p data-testid="pilot-customer-credit">The customer has paid {plain(customerCreditPence)} more than this invoice now comes to. Pay it back to them yourself: Complete Works doesn't move money.</p>}
   {!open?<button type="button" className={designed?"btn":undefined} onClick={()=>{setOpen(true);setError("")}}>Correct this invoice with a credit note</button>
   :<div><p>A credit note takes an amount off invoice {invoiceNumber}. The invoice itself stays as it was issued.</p>
    <label>Amount to take off, before any VAT (£)<input data-testid="pilot-credit-net" inputMode="decimal" value={amount} onChange={e=>{setAmount(e.target.value);setPreview(null)}}/></label>

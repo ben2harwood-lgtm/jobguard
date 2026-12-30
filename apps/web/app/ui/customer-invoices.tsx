@@ -108,7 +108,7 @@ function PracticeCustomerInvoices({jobId,finalAccount,designed,issueElsewhere}:{
    <PilotInvoiceDownload href={`/api/jobs/${jobId}/customer-invoices/${invoice.id}`} number={invoice.number} copy={invoice.copy} designed={designed}/>
    <CustomerReceipts key={invoice.id} jobId={jobId} invoiceId={invoice.id} designed={designed} pilot onChanged={()=>void load(true)}/>
    {/* CREDIT-NOTE A (2372): a mistake on an issued invoice is corrected with a credit note, never by editing it. */}
-   <PilotCreditNotes jobId={jobId} invoiceId={invoice.id} invoiceNumber={invoice.number} designed={designed} onChanged={()=>void load(true)}/>
+   <PilotCreditNotes customerCreditPence={invoice.customerCreditPence} jobId={jobId} invoiceId={invoice.id} invoiceNumber={invoice.number} designed={designed} onChanged={()=>void load(true)}/>
   </article>)}
   {(view.stageInvoices??[]).map(stage=><article key={stage.id} data-testid="pilot-stage-invoice">
    <PilotInvoiceFacts number={stage.number} kind={stage.kind} billTo={stage.billTo} copy={stage.copy}/><dl>
