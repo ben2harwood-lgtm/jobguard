@@ -629,3 +629,15 @@ it("keeps the interrupted photo recoverable before adding a certificate", async 
     expect(panel.html()).toMatch(/data-testid="proof-add"[^>]*disabled/u);
   } finally { panel.done(); }
 });
+
+it("still allows the pilot No to Yes correction after the photo completed the stage", async () => {
+  const panel = proofPanel(async () => ok({}));
+  Object.assign(panel.view, { pilotProof: true, canChange: false, requiredEvidenceType: "completion_photo",
+    statement: { includesElectricalWork: false, membershipId: "m", recordedAt: "2026-12-26T10:00:00Z" },
+    completion: { id: "c", reviewRequired: false, evidenceId: "photo" } });
+  try {
+    await panel.open();
+    expect(panel.html()).toMatch(/<fieldset(?![^>]*disabled)[^>]*>/u);
+    expect(panel.html()).toMatch(/<button(?![^>]*disabled)[^>]*>Yes</u);
+  } finally { panel.done(); }
+});
