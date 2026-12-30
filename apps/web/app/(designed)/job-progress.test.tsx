@@ -121,12 +121,18 @@ it("reads the extras with the Money screen's own check: anything left off, chang
   const line = (n: number, netPence: number, kind = "variation") => ({ scopeItemId: scope(n), description: `Line ${n}`, netPence, kind });
   const view = (lines: unknown[], snapshot: unknown, extra: Record<string, unknown> = {}) => ({ captures: [], account: { id: scope(9), lines, pending: [] },
     lock: { finalAccountRevisionId: scope(8), snapshot }, ...extra }) as never;
-  expect(extrasAfterFinal(null)).toBe("unknown");
-  expect(extrasAfterFinal({ captures: [], account: null, lock: null } as never)).toBe("unknown");
+  const clear = { undecided: 0, pending: [], drafts: [], outside: [] };
+  expect(extrasAfterFinal(null, clear)).toBe("unknown");
+  expect(extrasAfterFinal({ captures: [], account: null, lock: null } as never, clear)).toBe("unknown");
   // Locked account is still the current one, nothing pending: clear.
-  expect(extrasAfterFinal({ captures: [], account: { id: scope(8), lines: [line(1, 100, "baseline")], pending: [] }, lock: { finalAccountRevisionId: scope(8) } } as never)).toBe("clear");
-  expect(extrasAfterFinal(view([line(1, 100, "baseline"), line(2, 4500)], { lines: [{ scopeItemId: scope(1), netPence: 100 }] }))).toBe("outstanding");
-  expect(extrasAfterFinal(view([line(1, 200, "baseline")], { lines: [{ scopeItemId: scope(1), netPence: 100 }] }))).toBe("outstanding");
-  expect(extrasAfterFinal(view([line(1, 100, "baseline")], "unreadable"))).toBe("unknown");
-  expect(extrasAfterFinal({ captures: [{ origin: "final_review", state: "draft" }], account: { id: scope(8), lines: [], pending: [] }, lock: { finalAccountRevisionId: scope(8) } } as never)).toBe("outstanding");
+  expect(extrasAfterFinal({ captures: [], account: { id: scope(8), lines: [line(1, 100, "baseline")], pending: [] }, lock: { finalAccountRevisionId: scope(8) } } as never, clear)).toBe("clear");
+  expect(extrasAfterFinal(view([line(1, 100, "baseline"), line(2, 4500)], { lines: [{ scopeItemId: scope(1), netPence: 100 }] }), clear)).toBe("outstanding");
+  expect(extrasAfterFinal(view([line(1, 200, "baseline")], { lines: [{ scopeItemId: scope(1), netPence: 100 }] }), clear)).toBe("outstanding");
+  expect(extrasAfterFinal(view([line(1, 100, "baseline")], "unreadable"), clear)).toBe("unknown");
+  const locked = { captures: [], account: { id: scope(8), lines: [], pending: [] }, lock: { finalAccountRevisionId: scope(8) } } as never;
+  expect(extrasAfterFinal(locked, null)).toBe("unknown");
+  expect(extrasAfterFinal(locked, { ...clear, drafts: ["Manual tap"] })).toBe("outstanding");
+  expect(extrasAfterFinal(locked, { ...clear, undecided: 1 })).toBe("outstanding");
+  expect(extrasAfterFinal(locked, { ...clear, pending: [{ description: "Tap", pence: 4500 }] })).toBe("outstanding");
+  expect(extrasAfterFinal(locked, { ...clear, outside: ["Socket"] })).toBe("outstanding");
 });

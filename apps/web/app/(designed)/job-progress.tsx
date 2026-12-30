@@ -8,7 +8,7 @@ import { useLiveWork, type NextStepInput } from "./next-step";
 import { onJobRefresh, readJson } from "./designed-ui";
 import { finalAccountLockViewV1 } from "../ui/final-account-lock";
 import { closeOutReadPath, finalAccountFromCloseOut, useV2CloseOut } from "../ui/close-out-route";
-import { issueWarning } from "../ui/v2-issue-warning";
+import { type IssueFacts, hasOpenExtras, issueWarning, readIssueFacts } from "../ui/v2-issue-warning";
 
 // CW-10: where the job is, at a glance, on every job screen. Display only, from the status and quote delivery the
 // Overview already reads, and on a live job the saved site-work state the Next step button reads. A job that exists always has its first step under way, so the bar is never empty.
@@ -63,11 +63,11 @@ export function JobProgressBar({ jobId, status, delivery, payment }: { jobId: st
 }
 
 /** The close-out view the Money screen reads, judged by the same issueWarning as its note; unknown until read. */
-export function extrasAfterFinal(view: ReturnType<typeof finalAccountLockViewV1.parse> | null): ExtrasAfterFinal {
-  if (!view?.lock || !view.account) return "unknown";
+export function extrasAfterFinal(view: ReturnType<typeof finalAccountLockViewV1.parse> | null, facts: IssueFacts | null): ExtrasAfterFinal {
+  if (!view?.lock || !view.account || !facts) return "unknown";
   const warning = issueWarning(view);
   if (warning.changedUnknown) return "unknown";
-  return warning.unbilled.length || warning.changed.length || warning.undecided ? "outstanding" : "clear";
+  return warning.unbilled.length || warning.changed.length || hasOpenExtras(facts) ? "outstanding" : "clear";
 }
 
 function useExtrasAfterFinal(jobId: string, enabled: boolean): ExtrasAfterFinal {
@@ -81,7 +81,8 @@ function useExtrasAfterFinal(jobId: string, enabled: boolean): ExtrasAfterFinal 
       if (final.jobId !== jobId) throw new Error("WRONG_JOB_RESPONSE");
       const lock = final.account ? finalAccountLockViewV1.parse(closeOut ?? await readJson(`${path}/lock`, signal)) : null;
       if (lock && lock.jobId !== jobId) throw new Error("WRONG_JOB_RESPONSE");
-      if (!signal.aborted) setExtras({ jobId, value: extrasAfterFinal(lock) });
+      const facts = await readIssueFacts(lock, signal, readJson);
+      if (!signal.aborted) setExtras({ jobId, value: extrasAfterFinal(lock, facts) });
     } catch { if (!signal.aborted) setExtras({ jobId, value: "unknown" }); }
   }, [jobId, v2]);
   useEffect(() => {
