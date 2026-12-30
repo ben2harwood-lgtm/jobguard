@@ -7,7 +7,7 @@ type Session={csrfToken:string;principal:{id:string};memberships:{id:string;tena
 // account that was already signed in ("added"), or verification signed this browser in as a different account ("switched").
 type Accepted="new"|"added"|"switched";
 const field={display:"block",width:"100%",minHeight:44,marginBottom:16,boxSizing:"border-box" as const};
-export function IdentitySignIn({ embedded = false }: { embedded?: boolean }) {
+export function IdentitySignIn({ embedded = false, pilot = false }: { embedded?: boolean; pilot?: boolean }) {
   const[email,setEmail]=useState("builder@practice.invalid"),[purpose,setPurpose]=useState("signup"),[invitationId,setInvitationId]=useState(""),[code,setCode]=useState(""),[fixtureCode,setFixtureCode]=useState(""),[requested,setRequested]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(""),[session,setSession]=useState<Session|null>(null),[checking,setChecking]=useState(true),[invitationLink,setInvitationLink]=useState(false),[accepted,setAccepted]=useState<Accepted|null>(null);
   const errorRef=useRef<HTMLParagraphElement>(null);
   useEffect(()=>{const id=new URLSearchParams(location.search).get("invitationId");if(id){setInvitationId(id);setPurpose("invitation");setInvitationLink(true);}void fetch("/api/auth/session",{cache:"no-store"}).then(async r=>{if(r.ok)setSession(await r.json() as Session);else if(r.status!==401)setError("Identity storage is unavailable. Try again.");}).catch(()=>setError("Identity storage is unavailable. Try again.")).finally(()=>setChecking(false));},[]);
@@ -35,7 +35,7 @@ export function IdentitySignIn({ embedded = false }: { embedded?: boolean }) {
     }
     const response=await fetch("/api/auth/practice",{method:"POST",headers:{"content-type":"application/json","x-csrf-token":current.csrfToken},body:JSON.stringify({version:"linked-practice-company.v1",action:"enter"})});
     if(!response.ok)throw new Error("PRACTICE_ENTRY_REFUSED");
-    location.assign("/practice-company");
+    location.assign(pilot ? "/today" : "/practice-company");
   }
   async function openJobs() {
     setBusy(true);setError("");

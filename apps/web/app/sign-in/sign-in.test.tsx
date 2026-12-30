@@ -259,3 +259,28 @@ it.each([true, false])("H1 CE-02: signing out clears this device's certificate d
   expect(fetch).toHaveBeenCalledWith("/api/auth/signout", { method: "POST", headers: { "x-csrf-token": "fictional-csrf" } });
   expect([...map.keys()]).toEqual(["jobguard:quote-draft"]);
 });
+
+it.each(["signin", "invitation"])("opens the pilot Today page after successful owner entry via %s", async purpose => {
+  const next = { ...session, csrfToken: "fictional-csrf", memberships: owner.memberships };
+  const assign = vi.fn();
+  vi.stubGlobal("location", { assign });
+  const fetcher = vi.fn();
+  if (purpose === "signin") {
+    fetcher.mockResolvedValueOnce({ ok: true, json: async () => ({}) }).mockResolvedValueOnce({ ok: true, json: async () => next });
+  }
+  fetcher.mockResolvedValueOnce({ ok: true });
+  vi.stubGlobal("fetch", fetcher);
+  const invited = purpose === "invitation";
+  state.values = ["builder@practice.invalid", purpose, "", "12345678", "", !invited, false, "", invited ? next : null, false, invited, invited ? "new" : null];
+  const page = IdentitySignIn({ pilot: true });
+  if (invited) {
+    const button = elements(page, "button").find(item => item.props.children === "Open my jobs")!;
+    (button.props.onClick as () => void)();
+  } else {
+    const form = elements(page, "form").at(-1)!;
+    (form.props.onSubmit as (event: unknown) => void)({ preventDefault: vi.fn() });
+  }
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(fetcher).toHaveBeenLastCalledWith("/api/auth/practice", expect.objectContaining({ method: "POST" }));
+  expect(assign).toHaveBeenCalledWith("/today");
+});
