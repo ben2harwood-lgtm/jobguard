@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "lanes": {
+    "ent-yearly-minimum-rules": {
+      "branches": [
+        "claude/project-thread-h5mrw2-ent-rules"
+      ],
+      "allow": [
+        "AGENTS.md",
+        "BUILD_PLAN.md",
+        "config/release-inventory.v1.json",
+        "docs/contracts/enterprise-yearly-minimum-v1.md",
+        "docs/decisions/d16-enterprise-commercial-terms.md",
+        "docs/operations/enterprise-real-data-route-inventory.md",
+        "packages/config/src/enterprise-real-data.test.ts",
+        "packages/config/src/enterprise-real-data.ts",
+        "packages/core/src/enterprise-yearly-minimum.test.ts",
+        "packages/core/src/enterprise-yearly-minimum.ts",
+        "packages/core/src/index.ts"
+      ],
+      "note": "ENT-RULES (RED: money). D16 v2: 10% of paid site extras or an agreed yearly minimum, whichever is bigger, as Ben chose on 29 December 2026, and the minimum's pure sums in core. No migration, screen, posting or charge."
+    }
+  }
+}
