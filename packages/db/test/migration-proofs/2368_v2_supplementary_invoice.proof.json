@@ -1,0 +1,6 @@
+{
+  "migration": "2368_v2_supplementary_invoice.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

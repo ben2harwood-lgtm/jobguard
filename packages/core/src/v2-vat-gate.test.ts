@@ -57,6 +57,20 @@ describe("Q133 V2 VAT safety gate", () => {
     expect(V2_VAT_REFUSALS.JOB_VAT_MODE_CHANGED).toMatch(/can't mix/u);
   });
 
+  it("PILOT-INVOICE: in the pilot a registered builder also answers the disabled adaptation and mobility aid question; a yes is refused", () => {
+    expect(v2VatGate(registered, yes(), account, { pilot: true })).toEqual({ allowed: false, code: "VAT_PILOT_QUESTION_UNANSWERED",
+      reason: V2_VAT_REFUSALS.VAT_PILOT_QUESTION_UNANSWERED });
+    expect(v2VatGate(registered, yes({ adaptationOrMobilityWork: false }), account, { pilot: true }).allowed).toBe(true);
+    for (const pilot of [true, false]) {
+      expect(v2VatGate(registered, yes({ adaptationOrMobilityWork: true }), account, { pilot })).toEqual({ allowed: false,
+        code: "VAT_ADAPTATION_OR_MOBILITY_WORK", reason: V2_VAT_REFUSALS.VAT_ADAPTATION_OR_MOBILITY_WORK });
+    }
+    // Rehearsal never asks it, so leaving it out stays allowed there; a builder who isn't registered is never asked.
+    expect(v2VatGate(registered, yes(), account).allowed).toBe(true);
+    expect(v2VatGate({ revision: 3, registered: false, vatNumber: null }, yes({ vatNumberShown: "" }), account, { pilot: true }).allowed).toBe(true);
+    expect(V2_VAT_REFUSALS.VAT_ADAPTATION_OR_MOBILITY_WORK).toMatch(/draft is kept/u);
+  });
+
   it("a malformed checklist is refused outright", () => {
     expect(() => v2VatGate(registered, { ...yes(), extra: true } as never, account)).toThrow();
   });

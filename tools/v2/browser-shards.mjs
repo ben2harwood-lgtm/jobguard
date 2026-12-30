@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 /** Gated in the CI v2-seed job already, so not run again here. */
-export const gatedElsewhere = ["quote-to-paid.browser.test.mjs", "prices.browser.test.mjs"];
+export const gatedElsewhere = ["quote-to-paid.browser.test.mjs", "prices.browser.test.mjs", "reading-age.browser.test.mjs"];
 /** The Friday update proof is a Playwright spec with its own config, not a node:test file. */
 export const fridaySpec = "friday-update";
 // Order inside a shard matters, because each shard shares one seeded job:

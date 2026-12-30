@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { HandoverChoice, HandoverContent, HandoverRefusal, HandoverSectionKey, HandoverSources, HandoverVersion } from "@jobguard/api/workspace";
 import { Card, Note } from "../(designed)/designed-ui";
-import { HandoverPack, handoverIntro, handoverProblem, handoverProblemText, handoverRefreshFailed, handoverRefusalText, handoverSaved,
+import { AftercareHolding, HandoverPack, handoverIntro, handoverProblem, handoverProblemText, handoverRefreshFailed, handoverRefusalText, handoverSaved,
   handoverTitle, handoverVersionLine } from "./v2-handover-label";
 import { HandoverReleases } from "./v2-handover-release";
 import { UndoBar, useUndo } from "./undo";
@@ -152,5 +152,6 @@ export function HandoverScreen({ jobId }: { jobId: string }) {
       </div>) : <p>No version saved yet.</p>}
       {versions.length > 0 && <HandoverReleases jobId={jobId} versions={versions.map(row => row.version)}/>}
     </div></Card>
+    <AftercareHolding/>
   </div>;
 }

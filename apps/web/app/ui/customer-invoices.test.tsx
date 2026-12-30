@@ -1,6 +1,7 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { CustomerCreditNotes } from "./customer-credit-notes";
 import { CustomerInvoices } from "./customer-invoices";
 import { notifyInvoiceChanged } from "./customer-payment-status";
 
@@ -204,4 +205,32 @@ it("STALE_REVISION explains reloading and rebuilding the saved account after an 
  (button.props.onClick as ()=>void)();await tick();
  expect(children(render()).find(n=>n.props.role==="alert")!.props).toMatchObject({"data-error-code":"STALE_REVISION",children:"The final account changed. Please reload and rebuild the saved account before issuing this invoice."});
  expect(fetch.mock.calls.filter(call=>call[1]?.method==="POST")).toHaveLength(1);
+});
+
+// C13 P3-10: on V2 (issueElsewhere) credit notes and supplementary invoices are hidden until V2 supports them.
+it("V2 hides the supplementary prompts under the lock-bound history; main keeps them", async () => {
+ vi.stubGlobal("React", React);
+ vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => history([invoice]) }));
+ const both = (issueElsewhere: boolean) => { hooks.render(); const element = CustomerInvoices({ jobId, finalAccount, lockGuard: guard, issueElsewhere });
+  const tree = (element.type as (props: unknown) => React.ReactNode)(element.props); hooks.effects(); return tree; };
+ both(true); await tick();
+ const v2 = renderToStaticMarkup(both(true) as React.ReactElement);
+ expect(v2).not.toMatch(/supplementary/iu);
+ expect(v2).toContain("DEMO-001");
+ hooks.reset();
+ both(false); await tick();
+ expect(renderToStaticMarkup(both(false) as React.ReactElement)).toMatch(/supplementary/iu);
+});
+it("V2 hides the credit-note correction on a saved invoice; main keeps it", async () => {
+ vi.stubGlobal("React", React);
+ vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => history([invoice]) }));
+ const practice = (issueElsewhere: boolean) => { hooks.render(); const element = CustomerInvoices({ jobId, finalAccount, issueElsewhere });
+  const tree = (element.type as (props: unknown) => React.ReactNode)(element.props); hooks.effects(); return tree; };
+ practice(true); await tick();
+ const v2 = practice(true);
+ expect(children(v2).some(node => node.type === CustomerCreditNotes)).toBe(false);
+ expect(renderToStaticMarkup(v2 as React.ReactElement)).not.toContain("Issue a correction");
+ hooks.reset();
+ practice(false); await tick();
+ expect(children(practice(false)).some(node => node.type === CustomerCreditNotes)).toBe(true);
 });
