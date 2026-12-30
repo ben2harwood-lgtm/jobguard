@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "dep-forge150-v2": {
+      "branches": [
+        "claude/deps-forge150-v2-4lzypu"
+      ],
+      "note": "Dependency audit on v2/main (28-29 Dec): seven node-forge advisories (GHSA-4f24-j528-49r3 on 27 Dec, six more late on 28 Dec, two of them high) have fixes 1.4.6 and 1.5.0 that are inside the 14-day release-age rule until 10 Jan, so dependency-review (and checks) failed on every PR. Named, path-limited exceptions for the one @expo/cli copy, expiring 11 Jan 2027 when the bump to 1.5.0 is due. The 23 tar exceptions (tar 8 still breaks Expo CLI 54, re-checked 29 Dec) are renewed to 14 Jan 2027, past the pilot start. Test-setup change: needs a review from a different model and Ben's list.",
+      "test": "node --test tools/dependency-audit.test.mjs",
+      "allow": [
+        "tools/dependency-audit.mjs",
+        "tools/dependency-audit.test.mjs"
+      ]
+    }
+  }
+}
