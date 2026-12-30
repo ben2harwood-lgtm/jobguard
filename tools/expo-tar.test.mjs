@@ -40,3 +40,19 @@ test("Expo propagates archive stream failures", async t => {
   })());
   await assert.rejects(extractNpmTarballAsync(broken, { cwd }), /interrupted template download/);
 });
+
+test("Expo hashes the complete download and rejects an interrupted trailer after tar has finished", async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "expo-trailer-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const bytes = await readFile(mobile.resolve("expo/template.tgz"));
+  async function* delayed(fail) {
+    yield bytes.subarray(0, -8);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    if (fail) throw new Error("interrupted trailer");
+    yield bytes.subarray(-8);
+  }
+  const options = { cwd, filter: () => false, checksumAlgorithm: "sha256" };
+  const hash = await extractNpmTarballAsync(Readable.from(delayed(false)), options);
+  assert.equal(hash, createHash("sha256").update(bytes).digest("hex"));
+  await assert.rejects(extractNpmTarballAsync(Readable.from(delayed(true)), options), /interrupted trailer/);
+});
