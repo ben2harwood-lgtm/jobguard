@@ -29,7 +29,7 @@ export const evidenceAccessSchema = z.object({ evidenceId: UUID, jobId: UUID, sc
 export type EvidenceUpload = z.infer<typeof syntheticMediaUploadSchema> & { id: string; objectKey: string; serverReceivedAt: Date };
 
 /** A storage adapter throws this when the caller's authority (not the object) is gone. Finalization then fails without
- * rejecting the upload, so a still-authorised colleague can finalize the same valid bytes (#1285 desktop Codex P2). */
+ * rejecting the upload, so it can be retried when authority is restored. */
 export class StorageAccessRefusedError extends Error {
   constructor() { super("STORAGE_ACCESS_REFUSED"); this.name = "StorageAccessRefusedError"; }
 }
@@ -64,7 +64,7 @@ export function hasCompletePcmWav(bytes: Uint8Array): boolean {
     (b.length-44)%(channels*2)===0;
 }
 
-type UploadRow = { id:string; tenant_id:string; job_id:string; scope_item_id:string|null; object_key:string;
+type UploadRow = { is_resumable?: boolean; starter_membership_id?: string | null; id:string; tenant_id:string; job_id:string; scope_item_id:string|null; object_key:string;
  expected_sha256:string; expected_content_type:string; maximum_bytes:string; retention_class:string; state:string;
  rejection_code:string|null; object_version_id:string|null; device_captured_at:Date|null; server_received_at:Date; server_verified_at:Date|null; expires_at:Date };
 
@@ -93,7 +93,7 @@ export function pilotEvidenceStorage(): PrivateVersionedStorage {
 
 export class EvidenceService {
   constructor(private readonly pool: Pool, private readonly storage: PrivateVersionedStorage,
-    private readonly syntheticAudio = false, private readonly pilotJobId?: string,
+    private readonly resumable = false, private readonly pilotJobId?: string,
     /** "extra": only a logged extra's own scope item (QW-1 photos), so the proof and photo flows cannot begin or finalize each other's uploads. */
     private readonly pilotScope: "baseline" | "extra" = "baseline") {}
 
@@ -114,25 +114,28 @@ export class EvidenceService {
   private async finalizationTarget(db: TenantTransaction, tenantId: string, uploadId: string) {
     const keys = [tenantId, uploadId];
     type Target = { job_id: string; expected_content_type: string; scope_item_id?: string | null };
-    const target = this.pilotJobId
-      ? (await db.$client.query<Target>("SELECT job_id,expected_content_type,scope_item_id FROM app.evidence_upload WHERE tenant_id=$1 AND id=$2", keys)).rows[0]
-      : (await db.$client.query<Target>("SELECT job_id,expected_content_type FROM app.evidence_upload WHERE tenant_id=$1 AND id=$2", keys)).rows[0];
+    // Historical upgrade fixtures also run ordinary uploads before the starter column exists.
+    const ownership = this.resumable ? "is_resumable AND starter_membership_id=app.current_actor()"
+      : "NOT coalesce((to_jsonb(evidence_upload)->>'is_resumable')::boolean,false)";
+    const scope = this.pilotJobId ? ",scope_item_id" : "";
+    const target = (await db.$client.query<Target>(
+      `SELECT job_id,expected_content_type${scope} FROM app.evidence_upload WHERE tenant_id=$1 AND id=$2 AND ${ownership}`, keys)).rows[0];
     if (!target) throw new EvidenceError("UPLOAD_NOT_FOUND");
     await this.requirePilotUpload(db, target.job_id, target.scope_item_id ?? null, tenantId);
     return target;
   }
 
   private async assertSyntheticMedia(db: TenantTransaction, jobId: string, audio = false) {
-    if ((this.syntheticAudio || audio) && !(await db.$client.query(`SELECT 1 FROM app.job_commercial_track
+    if ((this.resumable || audio) && !(await db.$client.query(`SELECT 1 FROM app.job_commercial_track
       WHERE tenant_id=nullif(current_setting('app.tenant_id',true),'')::uuid AND job_id=$1 AND environment='synthetic_demo'`, [jobId])).rows[0])
       throw new EvidenceError("EVIDENCE_NOT_AUTHORIZED");
   }
 
-  async beginUpload(context: VerifiedTenantContext, raw: unknown, persistOriginal?: (db: TenantTransaction, upload: { id: string; objectKey: string }) => Promise<void>): Promise<EvidenceUpload & { uploadUrl: string }> {
+  async beginUpload(context: VerifiedTenantContext, raw: unknown, persistOriginal?: (db: TenantTransaction, upload: { id: string; objectKey: string }, fresh: boolean) => Promise<void>): Promise<EvidenceUpload & { uploadUrl: string }> {
     const input = syntheticMediaUploadSchema.parse(raw); const id = input.id ?? randomUUID();
     // Resumable synthetic media keeps its existing WAV validation; the dark
     // speech intake accepts only the explicitly labelled generated fixture.
-    if (!this.syntheticAudio && input.contentType === "audio/wav" && (!input.syntheticAudioFixture ||
+    if (!this.resumable && input.contentType === "audio/wav" && (!input.syntheticAudioFixture ||
         input.expectedSha256 !== sha256(syntheticSpeechAudio()) || input.maximumBytes !== 46)) {
       throw new EvidenceError("OBJECT_INVALID", "synthetic_audio_only");
     }
@@ -140,13 +143,16 @@ export class EvidenceService {
     // The identity covers the request-owned fields, including the client's capture time. The expiry is generated by the server on every call, so an exact retry carries a different one and must not conflict: it is not part of the request.
     const request = { scopeItemId: input.scopeItemId, expectedSha256: input.expectedSha256, contentType: input.contentType, maximumBytes: input.maximumBytes, retentionClass: input.retentionClass, deviceCapturedAt: input.deviceCapturedAt?.toISOString() ?? null };
     const result = await withTenant(this.pool, context, async db => { await this.requirePilotUpload(db,input.jobId,input.scopeItemId,context.tenantId);await this.assertSyntheticMedia(db,input.jobId,input.contentType === "audio/wav");await checkPostLockSourceLifecycle(db,input.jobId);await requireLiveJob(db,input.jobId);await lockJobProofAuthority(db,input.jobId);
-      await claimCommandIdentity(db,{tenantId:context.tenantId,commandId:id,jobId:input.jobId,kind:"evidence.begin_upload",requestHash:requestHashFor("evidence.begin_upload",input.jobId,request)});
+      const claim = await claimCommandIdentity(db,{tenantId:context.tenantId,commandId:id,jobId:input.jobId,kind:"evidence.begin_upload",requestHash:requestHashFor("evidence.begin_upload",input.jobId,request)});
       const inserted = await db.$client.query<UploadRow>(`INSERT INTO app.evidence_upload
-      (id,tenant_id,job_id,scope_item_id,object_key,expected_sha256,expected_content_type,maximum_bytes,retention_class,device_captured_at,expires_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT (tenant_id,id) DO UPDATE SET id=EXCLUDED.id
-      RETURNING *`, [id,context.tenantId,input.jobId,input.scopeItemId,objectKey,input.expectedSha256,input.contentType,input.maximumBytes,input.retentionClass,input.deviceCapturedAt,input.expiresAt]); const stored=inserted.rows[0]!;
+      (id,tenant_id,job_id,scope_item_id,object_key,expected_sha256,expected_content_type,maximum_bytes,retention_class,device_captured_at,expires_at${this.resumable ? ",is_resumable,starter_membership_id" : ""})
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11${this.resumable ? ",true,app.current_actor()" : ""}) ON CONFLICT (tenant_id,id) DO UPDATE SET id=EXCLUDED.id
+      ${this.resumable ? "WHERE evidence_upload.starter_membership_id=EXCLUDED.starter_membership_id" : ""}
+      RETURNING *`, [id,context.tenantId,input.jobId,input.scopeItemId,objectKey,input.expectedSha256,input.contentType,input.maximumBytes,input.retentionClass,input.deviceCapturedAt,input.expiresAt]);
+      const stored=inserted.rows[0];
+      if (!stored || (stored.is_resumable ?? false) !== this.resumable || Boolean(stored.starter_membership_id) !== this.resumable) throw new EvidenceError("UPLOAD_NOT_FOUND");
       if(stored.job_id!==input.jobId || stored.scope_item_id!==input.scopeItemId || stored.expected_sha256.trim()!==input.expectedSha256 || stored.expected_content_type!==input.contentType || Number(stored.maximum_bytes)!==input.maximumBytes || stored.retention_class!==input.retentionClass || (stored.device_captured_at?.getTime() ?? null)!==(input.deviceCapturedAt?.getTime() ?? null))throw new EvidenceError("COMMAND_CONFLICT");
-      if(persistOriginal) await persistOriginal(db,{id:inserted.rows[0]!.id,objectKey:inserted.rows[0]!.object_key}); return inserted; }).catch(rethrowJobWorkState);
+      if(persistOriginal) await persistOriginal(db,{id:stored.id,objectKey:stored.object_key},claim === "new"); return inserted; }).catch(rethrowJobWorkState);
     const row=result.rows[0]!;
     const uploadUrl=await this.storage.createUploadUrl({key:row.object_key,contentType:row.expected_content_type,expiresInSeconds:300});
     // Everything but the signed URL is read back from the persisted row, so a retry returns what was first stored (including the first expiry).
@@ -174,7 +180,7 @@ export class EvidenceService {
     catch (error) { if (error instanceof StorageAccessRefusedError) throw error; await this.reject(context,input.uploadId,"missing_version",input.objectVersionId); throw new EvidenceError("OBJECT_INVALID","missing_version"); }
     const rejection=object.key!==prepared.upload.object_key||object.versionId!==input.objectVersionId ? "missing_version" : (object.byteLength!==object.bytes.byteLength||object.byteLength>Number(prepared.upload.maximum_bytes)) ? "size_exceeded" :
       object.contentType!==prepared.upload.expected_content_type ? "wrong_type" : sha256(object.bytes)!==prepared.upload.expected_sha256.trim() ? "wrong_hash" : object.contentType === "audio/wav"
-      ? this.syntheticAudio
+      ? this.resumable
         ? (hasCompletePcmWav(object.bytes) ? null : "corrupt_image")
         : (object.byteLength !== 46 || object.bytes.length !== 46 || input.evidenceType !== "synthetic_speech_audio" || sha256(object.bytes) !== sha256(syntheticSpeechAudio()) ? "synthetic_audio_only" : null)
       : !hasCompleteImage(object.bytes,object.contentType)?"corrupt_image":null;

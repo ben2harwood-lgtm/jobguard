@@ -93,7 +93,9 @@ beforeAll(async () => {
         // 0817 (D6/D6b tenant setting guard) replaces 0793/0795 routines, so it is deferred with them.
         "_connector_exception_tenant_guard.sql",
         // 0818 (DB-E14 owner work list) replaces a 0786 routine, so it is deferred with it.
-        "_extra_work_list_owner_read.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
+        "_extra_work_list_owner_read.sql",
+        // 0834 uses the bound request actor.
+        "_evidence_upload_actor.sql"].some(stem => String(values?.[0]).endsWith(stem))) return { rows: [{}], rowCount: 1 };
     return admin.query(sql, values);
   } } as Pick<Pool, "query">);
   await admin.query("INSERT INTO control_plane.tenant(id) VALUES($1)", [DEMO_TENANT_ID]);

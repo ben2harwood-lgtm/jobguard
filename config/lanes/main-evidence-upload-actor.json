@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "lanes": {
+    "main-evidence-upload-actor": {
+      "branches": ["codex/sandbox/cdx-l6-upload-belongs-to-starter"],
+      "note": "RED access hardening for resumable evidence uploads (0834).",
+      "allow": [
+        "packages/db/MIGRATIONS.md",
+        "packages/db/migrations/0834_evidence_upload_actor.sql",
+        "packages/db/src/evidence.ts",
+        "packages/db/src/resumable-evidence.test.ts",
+        "packages/db/src/resumable-evidence.ts",
+        "packages/db/test/migfix-6-upgrade.integration.test.ts",
+        "packages/db/test/migfix-7-upgrade.integration.test.ts",
+        "packages/db/test/migration-proofs/0834_evidence_upload_actor.proof.json",
+        "packages/db/test/native-capture-cover.integration.test.ts",
+        "packages/db/test/purchase-order-audit.integration.test.ts",
+        "packages/db/test/real-gap-proof-by-trade.integration.test.ts"
+      ]
+    }
+  }
+}

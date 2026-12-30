@@ -99,7 +99,8 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
   // EP-CC-S2b (0788) and #1158 (0790) add policies only on their own new tables; metadata in their proofs.
   // 0791 adds only the lp5b_command_read policy on extra_event for the completion check; metadata in the 0791 proof.
   // C4b (0798) adds only the lp11_operative_site_head policy on audit_head (pending practice revocation in this transaction); metadata in the 0798 proof.
-  const addedPolicies = [...lp12.upgrade, ...pilotFinalCheck.upgrade, ...pilotEmail.upgrade, ...variationPhoto.upgrade, ...commercialReads.upgrade, ...entitlement.upgrade, ...evidenceRejection.upgrade, ...heldPriceCorrection.upgrade, ...withdrawRequest.upgrade, ...operativeSite.upgrade]
+  const uploadActor = successors.find(proof => proof.migration.endsWith("_evidence_upload_actor.sql"))!;
+  const addedPolicies = [...lp12.upgrade, ...pilotFinalCheck.upgrade, ...pilotEmail.upgrade, ...variationPhoto.upgrade, ...commercialReads.upgrade, ...entitlement.upgrade, ...evidenceRejection.upgrade, ...heldPriceCorrection.upgrade, ...withdrawRequest.upgrade, ...operativeSite.upgrade, ...uploadActor.upgrade]
     .filter(change => change.section === "policies" && change.before === null);
   const lp12Relations = lp12.upgrade.filter(change => change.section === "relations");
   const replayCatalog = installedCatalog.map(relation => {
@@ -502,6 +503,9 @@ it("MIGFIX-7 preserves populated rows, types and privileges; changes only the tw
   const ownerReadSql = await readFile(new URL("../migrations/0818_extra_work_list_owner_read.sql", import.meta.url), "utf8");
   for (const match of ownerReadSql.matchAll(/CREATE OR REPLACE FUNCTION ([\w.]+)\((.*?)\)\s*RETURNS\b.*?\bAS\s+\$\$(.*?)\$\$;/gsu))
     lp6dBodies.set(`${match[1]}(${argNames(match[2]!)})`, match[3]!);
+  const uploadSql = await readFile(new URL(`../migrations/${uploadActor.migration}`, import.meta.url), "utf8");
+  lp6dBodies.set("app.verify_evidence_upload(p_tenant,p_upload,p_version,p_type,p_bytes)",
+    uploadSql.split("CREATE OR REPLACE FUNCTION app.verify_evidence_upload(")[1]!.split("AS $$")[1]!.split("$$;")[0]!);
   // QW-1 (0781) supersedes the LP-11 customer_variation body; catalogue metadata is still checked above.
   const variationPhotoSql = await readFile(new URL("../migrations/0781_variation_revision_photo.sql", import.meta.url), "utf8");
   lp6dBodies.set("identity.customer_variation(t,j,c,digest,command)", variationPhotoSql.split("CREATE OR REPLACE FUNCTION identity.customer_variation(")[1]!.split("AS $$")[1]!.split("$$;")[0]!);
