@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-sq-26": {
+      "branches": ["codex/sandbox/cdx-sq-26"],
+      "note": "SQ-26: keep bare provisional sums open in the spoken quote reader. Pure parser change, no new web workflow.",
+      "test": "pnpm --filter @jobguard/ai test src/redteam/sq-st-03.test.ts --maxWorkers=2",
+      "allow": [
+        "packages/ai/src/context-reader.ts",
+        "packages/ai/src/redteam/sq-st-03.test.ts"
+      ]
+    }
+  }
+}
