@@ -560,6 +560,80 @@ describe("words as you speak", () => {
     expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("(missed a few words) Tiles, £300.");
   });
 
+  it("HS-06: Try again never resends a clip refused for good beside a retryable clip", async () => {
+    const waiting = new Map<string, (answer: { ok: true; text: string } | { ok: false; code?: string }) => void>();
+    const sent: string[] = [];
+    hosted.answer = async clip => new Promise(resolve => { void clip.blob.text().then(name => { sent.push(name); waiting.set(name, resolve); }); });
+    const reply = async (name: string, answer: { ok: true; text: string } | { ok: false; code?: string }) => { await flush(); waiting.get(name)!(answer); await flush(); };
+    hosted.recording.stop = async () => null;
+    const s = solo();
+    s.render(); await flush();
+    s.button("Talk through a quote")!.props.onClick(); await flush();
+    hosted.onSegment!(clipOf("c1")); hosted.onSegment!(clipOf("c2")); await flush();
+    await reply("c1", { ok: false, code: "DAILY_ALLOWANCE_USED" }); await reply("c1", { ok: false, code: "DAILY_ALLOWANCE_USED" });
+    await reply("c2", { ok: false, code: "NETWORK" }); await reply("c2", { ok: false, code: "NETWORK" });
+    s.button("Finish and show my words")!.props.onClick(); await flush();
+    expect(text(s.render())).toContain("Code: NETWORK");
+    sent.length = 0;
+    s.button("Try again")!.props.onClick(); await flush();
+    expect(sent).toEqual(["c2"]);
+    await reply("c2", { ok: true, text: "Tiles, £300." });
+    expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("(missed a few words) Tiles, £300.");
+    expect(text(s.render())).toContain("Code: DAILY_ALLOWANCE_USED");
+  });
+
+  it("HS-06: a failed retry shows the kept clip's real error instead of an earlier lost part's RECORDING_FAILED", async () => {
+    const reply = controlled();
+    hosted.recording.stop = async () => null;
+    const s = solo();
+    s.render(); await flush();
+    s.button("Talk through a quote")!.props.onClick(); await flush();
+    hosted.onSegment!({ lost: true }); hosted.onSegment!(clipOf("c2")); await flush();
+    await reply("c2", { ok: false, code: "SPEECH_FAILED" } as never); await reply("c2", { ok: false, code: "SPEECH_FAILED" } as never);
+    s.button("Finish and show my words")!.props.onClick(); await flush();
+    s.button("Try again")!.props.onClick(); await flush();
+    await reply("c2", { ok: false, code: "UNAUTHENTICATED" } as never);
+    const view = text(s.render());
+    expect(view).toContain("Your practice session has ended. Reload the page to start again.");
+    expect(view).toContain("Code: UNAUTHENTICATED");
+    expect(view).not.toContain("RECORDING_FAILED");
+    expect(view).not.toContain("Part of the recording failed on this device.");
+    expect(view).toContain(LOCAL_NOTICE);
+  });
+
+  it("HS-04: Cancel while recording a second hosted take keeps edits made in the review box", async () => {
+    const s = solo();
+    s.render(); await flush();
+    s.button("Talk through a quote")!.props.onClick(); await flush();
+    s.button("Finish and show my words")!.props.onClick(); await flush();
+    s.button("Talk through a quote")!.props.onClick(); await flush();
+    all(s.render(), node => node.type === "textarea")[0]!.props.onChange({ target: { value: "Kitchen. New worktop, £650." } });
+    s.button("Cancel dictation")!.props.onClick(); await flush();
+    expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Kitchen. New worktop, £650.");
+    expect(hosted.calls.transcribe).toBe(1);
+    s.button("Use these words")!.props.onClick();
+    expect(s.onUse).toHaveBeenCalledWith("Kitchen. New worktop, £650.", "Kitchen. New worktop, £600.", "hosted");
+  });
+
+  it("HS-04: Use these words is disabled and keeps a pending clip waiting after the time limit", async () => {
+    const s = solo();
+    s.render(); await flush();
+    s.button("Talk through a quote")!.props.onClick(); await flush();
+    s.button("Finish and show my words")!.props.onClick(); await flush();
+    hosted.result = { ok: true, text: "Bathroom, retile." };
+    s.button("Talk through a quote")!.props.onClick(); await flush();
+    hosted.onLimit!(); await flush();
+    const useButton = s.button("Use these words")!;
+    expect(useButton.props.disabled).toBe(true);
+    useButton.props.onClick(); await flush();
+    expect(s.onUse).not.toHaveBeenCalled();
+    expect(s.button("Turn into words")).toBeDefined();
+    expect(s.button("Discard recording")).toBeDefined();
+    s.button("Turn into words")!.props.onClick(); await flush();
+    expect(hosted.calls.transcribe).toBe(2);
+    expect(all(s.render(), node => node.type === "textarea")[0]!.props.value).toBe("Kitchen. New worktop, £600. Bathroom, retile.");
+  });
+
   it("a failed phrase is resent once by itself; if that works, nothing is missed", async () => {
     const reply = controlled();
     hosted.recording.stop = async () => null;
@@ -686,4 +760,42 @@ describe("Q134: unsure figure words follow the words into the review box", () =>
     expect(words).toBe("Fit fifty sockets.");
     expect(unsure?.map((span: { start: number; end: number }) => words.slice(span.start, span.end)) ?? []).toEqual(unsure ? ["fifty"] : []);
   });
+});
+
+it.each([false, true])("CW-19: the designed control uses the same bottom actions and typed fallback (hosted=%s)", async hostedSpeech => {
+  const onUse = vi.fn(), focus = vi.fn();
+  let callbacks!: Parameters<import("./local-dictation").LocalSpeechAdapter["start"]>[0];
+  if (!hostedSpeech) vi.stubGlobal("window", { __JOBGUARD_SPEECH_ADAPTER__: {
+    configuration: { language: "en-GB", processLocally: true, remoteFallback: false },
+    available: async () => "installed", install: async () => true,
+    start: (next: typeof callbacks) => { callbacks = next; return { stop: () => callbacks.end(), cancel: () => {} }; },
+  } });
+  const getElementById = vi.fn(() => ({ focus }));
+  vi.stubGlobal("document", { getElementById });
+  const render = () => { hooks.render("cw19"); return LocalDictation({ designed: true, hostedSpeech, typedInputId: "work-input", submitLabel: hostedSpeech ? "Make my draft" : "Add proposed variation", onUse }); };
+  const button = (label: string) => all(render(), node => node.type === "button" && text(node.props.children) === label)[0]!;
+  render(); await flush();
+  button("Type it instead").props.onClick();
+  expect(getElementById).toHaveBeenCalledWith("work-input"); expect(focus).toHaveBeenCalledOnce();
+  expect(button("Say the work").props.style.minHeight).toBe(48);
+  button("Say the work").props.onClick(); await flush();
+  if (!hostedSpeech) {
+    callbacks.final("Fit a rail", "phrase-1");
+    expect(button("Use these words").props.disabled).toBe(true);
+  }
+  expect(button("Type it instead").props.disabled).toBe(true);
+  const finish = button("Finish and show my words");
+  expect(finish.props.style.minHeight).toBe(48);
+  expect(all(render(), node => node.type === "button").at(-1)?.props.children).toBe("Finish and show my words");
+  expect(onUse).not.toHaveBeenCalled();
+  finish.props.onClick(); await flush();
+  const words = all(render(), node => node.type === "textarea")[0]!;
+  const raw = hostedSpeech ? hosted.result.ok && hosted.result.text : "Fit a rail";
+  expect(words.props.value).toBe(raw);
+  words.props.onChange({ target: { value: "Fit a new rail" } });
+  expect(button("Use these words").props.style.minHeight).toBe(48);
+  button("Use these words").props.onClick();
+  expect(onUse).toHaveBeenCalledWith("Fit a new rail", raw, ...(hostedSpeech ? ["hosted"] : []));
+  expect(hosted.calls.start).toBe(hostedSpeech ? 1 : 0);
+  expect(hosted.calls.probe).toBe(hostedSpeech ? 2 : 0);
 });

@@ -4,8 +4,9 @@ export type Read<T> = { ok: true; value: T; canEdit: boolean } | { ok: false };
 export type Profile = { tradingName: string; addressLines: string[] } | null;
 export type Rate = { kind: string };
 export type CrewContact = { crewId: string };
-export type StepState = "done" | "missing" | "unknown";
-export type Step = { key: "firm" | "prices" | "crew"; title: string; state: StepState; detail: string; unlocks: string; href: string; action: string;
+/** "later": the step's screen isn't open on this site yet (CW-46: the crew pages in the pilot wait for CREW-PS). */
+export type StepState = "done" | "missing" | "unknown" | "later";
+export type Step = { key: "firm" | "prices" | "crew"; title: string; state: StepState; detail: string; unlocks: string; /** No link for a "later" step. */ href: string | null; action: string;
   /** False when this session can't change it (the example firm, or a member who isn't the owner): not counted as to do. */
   editable: boolean };
 
@@ -22,7 +23,8 @@ function step<T>(base: Base, read: Read<T>, describe: (value: T) => { done: bool
     detail: done || read.canEdit ? detail : detail + READ_ONLY, action: done || !read.canEdit ? check : add };
 }
 
-export function gettingStartedSteps(input: { profile: Read<Profile>; rates: Read<Rate[]>; crew: Read<CrewContact[]> }): Step[] {
+export function gettingStartedSteps(input: { profile: Read<Profile>; rates: Read<Rate[]>; crew: Read<CrewContact[]>;
+  /** False in the pilot until the crew pages open there: the step says so and links nowhere. */ crewOpen?: boolean }): Step[] {
   return [
     step({ key: "firm", title: "Your firm's details", href: "/firm-details", add: "Add your details", check: "See your details",
       unlocks: "Your trading name on the quotes and invoices you issue from now on.", unread: "Could not check your firm's details. Reload the page to try again." },
@@ -42,7 +44,8 @@ export function gettingStartedSteps(input: { profile: Read<Profile>; rates: Read
     step({ key: "crew", title: "Your crew", href: "/crew", add: "Add your crew", check: "See your crew",
       unlocks: "Named people on a job's work plan, crew briefs and the day list.", unread: "Could not check your crew. Reload the page to try again." },
     input.crew, crew => crew.length ? { done: true, detail: `${plural(crew.length, "person", "people")} added.` } : { done: false, detail: "Nobody added yet." }),
-  ];
+  ].map(step => step.key === "crew" && input.crewOpen === false ? { ...step, state: "later" as const, href: null, editable: false,
+    action: "", detail: "Adding your crew comes with the crew pages. There's nothing to do here yet." } : step);
 }
 
 /** Steps still to do that this session can do. */

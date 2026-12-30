@@ -1,16 +1,17 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { appendAuditBatch } from "./audit.js";
-import { PracticeAccessError } from "./practice-session.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 import { approvalsBeforeDue, initialStageAmounts, paymentScheduleSetV1, paymentScheduleTaskDoneV1, PaymentScheduleError, pounds, projectPaymentSchedule,
   replayPaymentSchedule, stageDraftCommandV1, stageDraftWithdrawCommandV1, type FrozenStage, type PaymentStage,
   type ScheduleFact } from "./v2-payment-schedule.js";
 import { WorkPlanRepository } from "./v2-work-plan-repository.js";
 import { approvedExtrasTotal } from "./v2-approved-extras.js";
+import { requireV2Features } from "./v2-feature-gate.js";
 
 type DraftRow = { stageIndex: number; draftNo: number; commandId: string; amountPence: string; countedApprovalIds: string[];
-  requestDigest: string; recordedAt: Date; withdrawnAt: Date | null; withdrawReason: string | null; extras: string[] | null };
+  requestDigest: string; recordedAt: Date; withdrawnAt: Date | null; withdrawReason: string | null;
+  quoteRevisionId: string; netPence: string; extras: { variationId: string; description: string }[] | null };
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 type Saved = { tenant_id: string; command_id: string; quote_revision_id: string; job_id: string; stages: PaymentStage[];
@@ -22,14 +23,11 @@ export class PaymentScheduleRepository {
   private readonly plans: WorkPlanRepository;
   constructor(private readonly pool: Pool) { this.plans = new WorkPlanRepository(pool); }
 
-  private fence() {
-    if (process.env.JOBGUARD_LOCAL_V2 !== "1" || process.env.JOBGUARD_ENV !== "synthetic_demo") {
-      throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
-    }
-  }
+  // CW-46: rehearsal, or the V2 pilot on a pilot-marked database (P4 gate).
+  private async fence() { await requireV2Features(this.pool, "open"); }
 
   async read(context: VerifiedTenantContext, jobId: string) {
-    this.fence();
+    await this.fence();
     return withTenant(this.pool, context, async db => {
       const client = db.$client;
       // Desktop Codex P2 on the K5 train: READ COMMITTED gives each query its own snapshot. Every input is insert-only,
@@ -106,13 +104,13 @@ export class PaymentScheduleRepository {
     if (!saved) return { ...base, schedule: null };
     const { facts } = await this.facts(client, context.tenantId, jobId, saved);
     const frozen = await this.frozenRows(client, context.tenantId, jobId, saved.quote_revision_id);
-    const projected = projectPaymentSchedule(Number(head.net), saved.stages, facts, now, frozen);
+    const { allocations, ...projected } = projectPaymentSchedule(Number(head.net), saved.stages, facts, now, frozen);
     // A trigger task that left the effective plan stays visible; its amount stays in the total.
     const drafts = await this.drafts(client, context.tenantId, jobId, saved.quote_revision_id);
     const stages = projected.stages.map((stage, index) => ({ ...stage, triggerRemoved: stage.status === "planned" &&
       stage.trigger.kind === "task" && !hasTask(tasks, stage.trigger.scopeItemId, stage.trigger.taskKey),
       // K5B-1: drafts only, never an invoice.
-      drafts: drafts.filter(draft => draft.stageIndex === index).map(publicDraft) }));
+      drafts: drafts.filter(draft => draft.stageIndex === index).map(draft => publicDraft(draft, allocations[index]!)) }));
     // V2-K5A-1 read-only check: the shared rule's total, which equals extras before plus since the schedule.
     const extrasTotal = pounds(await approvedExtrasTotal(client, context.tenantId, jobId));
     return { ...base, schedule: { ...projected, stages, extrasTotal,
@@ -121,7 +119,7 @@ export class PaymentScheduleRepository {
   }
 
   async set(context: VerifiedTenantContext, jobId: string, sessionId: string, raw: unknown) {
-    this.fence();
+    await this.fence();
     const parsed = paymentScheduleSetV1.safeParse(raw);
     if (!parsed.success || parsed.data.jobId !== jobId) throw new PaymentScheduleError("SCHEDULE_INVALID");
     const command = parsed.data;
@@ -192,7 +190,7 @@ export class PaymentScheduleRepository {
   }
 
   async recordTaskDone(context: VerifiedTenantContext, jobId: string, sessionId: string, raw: unknown) {
-    this.fence();
+    await this.fence();
     const parsed = paymentScheduleTaskDoneV1.safeParse(raw);
     if (!parsed.success || parsed.data.jobId !== jobId) throw new PaymentScheduleError("SCHEDULE_INVALID");
     const command = parsed.data;
@@ -282,7 +280,7 @@ export class PaymentScheduleRepository {
    * from before 2139) is frozen here, in this transaction, at the moment it became due. A stage not due is refused.
    */
   async draftStage(context: VerifiedTenantContext, jobId: string, sessionId: string, raw: unknown) {
-    this.fence();
+    await this.fence();
     const parsed = stageDraftCommandV1.safeParse(raw);
     if (!parsed.success) throw new PaymentScheduleError("SCHEDULE_INVALID");
     const command = parsed.data;
@@ -295,7 +293,7 @@ export class PaymentScheduleRepository {
       const prior = await this.draftByCommand(client, context.tenantId, command.commandId);
       if (prior) {
         if (prior.requestDigest !== requestDigest) throw new PaymentScheduleError("STAGE_DRAFT_COMMAND_CONFLICT");
-        return publicDraft(prior);
+        return this.commandDraft(client, context.tenantId, jobId, prior);
       }
       if (await this.commandUsed(client, context.tenantId, command.commandId)) throw new PaymentScheduleError("STAGE_DRAFT_COMMAND_CONFLICT");
       // Desktop Codex P1: a tab still showing an earlier accepted quote can't draft against the one accepted since.
@@ -331,13 +329,13 @@ export class PaymentScheduleRepository {
         payload: { references: { commandId: command.commandId, quoteRevisionId: key[2], stageIndex: String(command.stageIndex),
           draftNo: String(draftNo), amountPence: String(frozen.amountPence) }, hashes: { request: requestDigest },
         classifications: { action: "operational" } } }]);
-      return publicDraft((await this.draftByCommand(client, context.tenantId, command.commandId))!);
+      return this.commandDraft(client, context.tenantId, jobId, (await this.draftByCommand(client, context.tenantId, command.commandId))!);
     });
   }
 
   /** K5B-1: withdraw a live draft. The frozen amount never changes; a fresh draft can then be made. */
   async withdrawDraft(context: VerifiedTenantContext, jobId: string, sessionId: string, raw: unknown) {
-    this.fence();
+    await this.fence();
     const parsed = stageDraftWithdrawCommandV1.safeParse(raw);
     if (!parsed.success) throw new PaymentScheduleError("SCHEDULE_INVALID");
     const command = parsed.data;
@@ -371,7 +369,7 @@ export class PaymentScheduleRepository {
       }
       const draft = (await this.drafts(client, context.tenantId, jobId, prior?.quoteRevisionId ?? head.revision))
         .find(row => row.stageIndex === command.stageIndex && row.draftNo === command.draftNo)!;
-      return publicDraft(draft);
+      return this.commandDraft(client, context.tenantId, jobId, draft);
     });
   }
 
@@ -400,6 +398,17 @@ export class PaymentScheduleRepository {
 
   private async draftByCommand(client: PoolClient, tenantId: string, commandId: string) {
     return (await client.query<DraftRow>(`${draftSelect} WHERE d.tenant_id=$1 AND d.command_id=$2`, [tenantId, commandId])).rows[0];
+  }
+
+  // Commands (including replays) use the draft's own quote and frozen stages, just like a schedule read.
+  private async commandDraft(client: PoolClient, tenantId: string, jobId: string, draft: DraftRow) {
+    if (!draft.extras?.length) return publicDraft(draft, new Map());
+    const saved = await this.schedule(client, tenantId, jobId, draft.quoteRevisionId);
+    if (!saved) throw new PaymentScheduleError("SCHEDULE_STALE");
+    const { facts } = await this.facts(client, tenantId, jobId, saved);
+    const frozen = await this.frozenRows(client, tenantId, jobId, draft.quoteRevisionId);
+    const { allocations } = replayPaymentSchedule(Number(draft.netPence), saved.stages, facts, await this.clock(client), frozen);
+    return publicDraft(draft, allocations[draft.stageIndex]!);
   }
 
   private receipt(saved: Saved) {
@@ -571,21 +580,25 @@ export class PaymentScheduleRepository {
 const draftSelect = `SELECT d.stage_index AS "stageIndex", d.draft_no AS "draftNo", d.command_id AS "commandId",
     d.amount_pence AS "amountPence", d.counted_approval_ids::text[] AS "countedApprovalIds", d.request_digest AS "requestDigest",
     d.recorded_at AS "recordedAt", w.recorded_at AS "withdrawnAt", w.reason AS "withdrawReason",
-    (SELECT array_agg(x.description ORDER BY x.created_at, x.id) FROM (
+    d.quote_revision_id AS "quoteRevisionId", q.net_pence AS "netPence",
+    (SELECT json_agg(json_build_object('variationId', x.variation_id, 'description', x.description) ORDER BY x.created_at, x.id) FROM (
       -- One line per extra: its latest approved revision among this draft's counted approvals (desktop Codex P2 on
       -- f31ff4d), so a superseded revision is never listed and a later approval can't change a saved draft.
-      SELECT DISTINCT ON (a.variation_id) r.description, a.created_at, a.id FROM app.variation_approval a
+      SELECT DISTINCT ON (a.variation_id) a.variation_id, r.description, a.created_at, a.id FROM app.variation_approval a
       JOIN app.variation_revision r ON (r.tenant_id,r.job_id,r.id)=(a.tenant_id,a.job_id,a.revision_id)
       JOIN app.v2_payment_schedule s ON (s.tenant_id,s.job_id,s.quote_revision_id)=(d.tenant_id,d.job_id,d.quote_revision_id)
       -- Only extras the schedule did not already see are shared into its stages; the ones it saw when it was set belong
       -- to a later invoice. The same recorded ids decide the amounts, so a late-committing approval is listed too.
       WHERE (a.tenant_id,a.job_id)=(d.tenant_id,d.job_id) AND a.id = ANY(d.counted_approval_ids) AND NOT (a.id = ANY(s.prior_approval_ids))
       ORDER BY a.variation_id, a.revision DESC, a.created_at DESC, a.id DESC) x) AS extras
-  FROM app.v2_stage_invoice_draft d LEFT JOIN app.v2_stage_invoice_draft_withdrawal w
+  FROM app.v2_stage_invoice_draft d
+  JOIN app.quote_revision q ON (q.tenant_id,q.job_id,q.id)=(d.tenant_id,d.job_id,d.quote_revision_id)
+  LEFT JOIN app.v2_stage_invoice_draft_withdrawal w
     ON (w.tenant_id,w.job_id,w.quote_revision_id,w.stage_index,w.draft_no)=(d.tenant_id,d.job_id,d.quote_revision_id,d.stage_index,d.draft_no)`;
-const publicDraft = (row: DraftRow) => ({ stageIndex: row.stageIndex, draftNo: row.draftNo, commandId: row.commandId,
+const publicDraft = (row: DraftRow, allocations: ReadonlyMap<string, number>) => ({ stageIndex: row.stageIndex, draftNo: row.draftNo, commandId: row.commandId,
   amount: pounds(Number(row.amountPence)), countedApprovalIds: row.countedApprovalIds, madeAt: row.recordedAt.toISOString(),
-  withdrawnAt: row.withdrawnAt?.toISOString() ?? null, withdrawReason: row.withdrawReason, extras: row.extras ?? [], basis: "net" as const,
+  withdrawnAt: row.withdrawnAt?.toISOString() ?? null, withdrawReason: row.withdrawReason,
+  extras: (row.extras ?? []).filter(extra => allocations.has(extra.variationId)).map(extra => extra.description), basis: "net" as const,
   label: "Draft · this is not a VAT invoice · not sent" as const });
 const hasTask = (tasks: {scopeItemId: string; taskKey: string}[], scopeItemId: string, taskKey: string) =>
   tasks.some(task => task.scopeItemId === scopeItemId && task.taskKey === taskKey);
