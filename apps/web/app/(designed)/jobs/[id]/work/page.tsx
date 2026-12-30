@@ -27,10 +27,10 @@ export default async function JobWorkPage({ params }: { params: Promise<{ id: st
   return <DesignedJob jobId={id} tab="work" planned={v2} stages={{
     job: <>
       {v2 && demo && <a className="btn primary" id="walk-the-job" href={`/jobs/${id}/walk`}>Walk the job</a>}
-      {/* The demo-only practice tools are not part of a pilot firm's job. */}
-      {pilot ? <WorkspaceShell designed jobId={id} practiceTools={false}/> : <WorkspaceShell designed jobId={id}/>}
+      {/* CW-46 quote area: pilot builders see their own real job, without the practice examples; the demo-only practice tools are not mounted. */}
+      {pilot ? <WorkspaceShell designed pilot jobId={id} practiceTools={false}/> : <WorkspaceShell designed jobId={id}/>}
       {v2 && <V2SpokenQuestions key={`spoken-${id}`} jobId={id}/>}
-      {v2 && <V2FactReplies jobId={id}/>}
+      {v2 && <V2FactReplies jobId={id} pilot={v2FeatureMode(process.env) === "pilot"}/>}
     </>,
     plan: v2 ? <><WorkPlan key={id} jobId={id}/><AfternoonCheck key={`tomorrow:${id}`} jobId={id}/><CrewLists key={`crew-lists:${id}`} jobId={id}/><Briefs key={id} jobId={id}/></> : null,
     site: v2 ? <><TaskProgress key={`progress:${id}`} jobId={id}/><Measurements key={`measurements:${id}`} jobId={id}/><Materials key={`materials:${id}`} jobId={id}/></> : null,

@@ -1,0 +1,21 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-aftercare-holding": {
+      "branches": [
+        "claude/project-thread-qd5g8m-aftercare-holding"
+      ],
+      "note": "[routine] G1 walk 28 Dec (Opus): pilot wording. The handover page says plainly \"Aftercare checks: Not switched on yet.\" until the aftercare row (#1654) replaces it; the pilot's Finish and bill walk shows \"Run the final check\" with no \"(practice)\" and no old-evidence practice tool. Screen and wording only.",
+      "allow": [
+        "apps/web/app/(designed)/jobs/[id]/finish/finish-walk.tsx",
+        "apps/web/app/(designed)/jobs/[id]/finish/page.test.tsx",
+        "apps/web/app/(designed)/jobs/[id]/finish/page.tsx",
+        "apps/web/app/ui/final-check-reveal.test.tsx",
+        "apps/web/app/ui/final-check-reveal.tsx",
+        "apps/web/app/ui/v2-handover-label.test.tsx",
+        "apps/web/app/ui/v2-handover-label.tsx",
+        "apps/web/app/ui/v2-handover.tsx"
+      ]
+    }
+  }
+}

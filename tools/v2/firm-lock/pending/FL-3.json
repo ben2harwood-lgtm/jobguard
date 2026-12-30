@@ -1,11 +1,9 @@
 {
   "slice": "FL-3",
   "packet": "Q37",
-  "note": "Copied from reviews/v2/codex-queue/Q37-v2-fl3-firm-lock-orders-site.md at a3f4c1462. The slice deletes this file when it locks these tables.",
+  "note": "Copied from reviews/v2/codex-queue/Q37-v2-fl3-firm-lock-orders-site.md at a3f4c1462. The slice deletes this file when it locks these tables. material_requirement, rate_book_observation and activation_acceptance_operation_use left it with 2385 (FL-3A).",
   "tables": [
-    "app.activation_acceptance_operation_use",
     "app.late_source_import",
-    "app.material_requirement",
     "app.planned_work_revision",
     "app.property_constraint_fact",
     "app.readiness_decision",
@@ -26,7 +24,6 @@
     "app.purchase_order_manual_attestation",
     "app.purchase_order_placement",
     "app.purchase_order_revision",
-    "app.rate_book_observation",
     "app.receipt_line_allocation",
     "app.work_order",
     "app.work_order_line",
