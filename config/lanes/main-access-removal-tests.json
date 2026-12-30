@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "lanes": {
+    "main-access-removal-tests": {
+      "branches": ["codex/sandbox/cdx-l8-access-removal-tests"],
+      "allow": ["packages/db/test/access-removal.integration.test.ts"]
+    }
+  }
+}
