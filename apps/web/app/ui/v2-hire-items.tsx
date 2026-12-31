@@ -2,7 +2,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { HireItem, HireTask } from "@jobguard/api/workspace";
 import { jobPageFetch as fetch } from "./job-page-fetch";
-import { hireTaskKey, isHireTaskLinked, toggleHireTask } from "./v2-hire-links";
+import { currentHireTaskLinks, droppedHireTasks, hireTaskKey, isHireTaskLinked, toggleHireTask } from "./v2-hire-links";
 
 type Details = Pick<HireItem, "kind" | "supplier" | "bookedFrom" | "weeklyCost" | "neededUntil">;
 type Task = HireTask & { title: string };
@@ -41,6 +41,10 @@ export function V2HireItems({ jobId }: { jobId: string }) {
         await load(); pending.current = null;
         throw new Error("Hire item changed. Review it again before saving.");
       }
+      if (body.code === "HIRE_TASK_NOT_FOUND") {
+        await load(); pending.current = null;
+        throw new Error("Plan tasks changed. Review the linked tasks and try again.");
+      }
       throw new Error("Could not save hire item. Check the details and try again.");
     }
     // Keep the identity until the refresh succeeds, so a retry after a failed reload replays this command.
@@ -71,7 +75,9 @@ export function V2HireItems({ jobId }: { jobId: string }) {
       <button style={control} disabled={busy || !loaded} type="submit">{editing ? "Save hire changes" : "Add hire item"}</button>
       {editing && <button style={control} type="button" onClick={() => { setEditing(null); setDetails(empty); }}>Cancel edit</button>}
     </form>
-    {view.items.map(item => <article key={item.hireId} aria-label={`${item.kind} from ${item.supplier}`}>
+    {view.items.map(item => {
+      const dropped = droppedHireTasks(item.tasks, view.tasks);
+      return <article key={item.hireId} aria-label={`${item.kind} from ${item.supplier}`}>
       <h3>{item.kind} — {item.supplier}</h3>
       <p>{item.status === "on_hire" ? "On hire" : item.status === "off_hire_requested" ? "Off-hire requested — contact the supplier yourself" : "Off hire"}</p>
       <p>Booked from {item.bookedFrom}. £{item.weeklyCost} per week. About £{item.approximateCost} so far.</p>
@@ -82,15 +88,25 @@ export function V2HireItems({ jobId }: { jobId: string }) {
         <fieldset disabled={busy}><legend>Tasks that need this hire item</legend>
           {view.tasks.map(task => <label key={hireTaskKey(task)} style={{ display: "block", minHeight: 44 }}>
             <input type="checkbox" checked={isHireTaskLinked(item.tasks, task)}
-              onChange={event => { const { title: _title, ...link } = task;
-                const tasks = toggleHireTask(item.tasks, link, event.target.checked);
+              onChange={event => {
+                const tasks = toggleHireTask(item.tasks, task, event.target.checked, view.tasks);
                 void run(() => change("link", item, { tasks })); }}/>{task.title}
           </label>)}
+          {dropped.length > 0 && <>
+            <p>{dropped.length === 1
+              ? "1 linked task is no longer in the plan."
+              : `${dropped.length} linked tasks are no longer in the plan.`}</p>
+            <button type="button" style={control} disabled={busy}
+              onClick={() => void run(() => change("link", item, { tasks: currentHireTaskLinks(item.tasks, view.tasks) }))}>
+              {dropped.length === 1 ? "Remove dropped task link" : "Remove dropped task links"}
+            </button>
+          </>}
           {!view.tasks.length && <p>No dated plan tasks yet. Use Needed until for a reminder.</p>}
         </fieldset>
         {item.status === "on_hire" && <button style={control} disabled={busy} onClick={() => void run(() => change("request_off_hire", item))}>Mark off-hire requested</button>}
         <button style={control} disabled={busy} onClick={() => void run(() => change("off_hire", item))}>Mark off hire</button>
       </>}
-    </article>)}
+    </article>;
+    })}
   </section>;
 }

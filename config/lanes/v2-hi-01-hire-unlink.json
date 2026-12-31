@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-hi-01-hire-unlink": {
+      "branches": [
+        "ag/hi-01-hire-unlink"
+      ],
+      "note": "HI-01: allow removing hire task links whose task was dropped from the current plan, and prune dropped links when toggling remaining plan tasks so relinking does not fail HIRE_TASK_NOT_FOUND. UI link helpers and component only; no migration, money, auth or isolation change.",
+      "allow": [
+        "apps/web/app/ui/v2-hire-items.tsx",
+        "apps/web/app/ui/v2-hire-links.ts",
+        "apps/web/app/ui/v2-hire-links.test.ts"
+      ]
+    }
+  }
+}
