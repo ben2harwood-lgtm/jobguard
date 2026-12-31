@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-c10": {
+      "branches": ["codex/sandbox/cdx-c10"],
+      "note": "C10 test only. Exercise QE-01 quote line recovery in the full-ci V2 browser suite.",
+      "allow": ["tools/v2/quote-to-paid.browser.test.mjs"]
+    }
+  }
+}
