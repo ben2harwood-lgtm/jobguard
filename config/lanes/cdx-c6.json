@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-c6": {
+      "branches": ["codex/sandbox/cdx-c6"],
+      "allow": [
+        "apps/web/app/(designed)/accounts/accounts-screen.tsx",
+        "apps/web/app/(designed)/accounts/accounts-export.test.tsx",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

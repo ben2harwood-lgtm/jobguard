@@ -66,6 +66,13 @@ export async function fetchExport(choice: ExportChoice) {
     blob: await response.blob() };
 }
 
+export function downloadMessage({ name, rows, leftOut }: { name: string; rows: number; leftOut: LeftOut[] | null }) {
+  if (rows) return `Downloaded ${name} with ${rows} ${rows === 1 ? "row" : "rows"}.`;
+  if (leftOut?.length === 0) return `Downloaded ${name}. There was nothing in those dates, so it has only the column names.`;
+  const message = `Downloaded ${name} with only the column names.`;
+  return leftOut ? `${message} These dates contain only credits. See the list below.` : message;
+}
+
 export function AccountsExport() {
   const [choice, setChoice] = useState<ExportChoice>(() => ({ kind: "invoices", format: "xero", ...thisMonth() }));
   const [busy, setBusy] = useState(false);
@@ -85,8 +92,7 @@ export function AccountsExport() {
       const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(file.blob), download: file.name });
       link.click();
       URL.revokeObjectURL(link.href);
-      setDone(file.rows ? `Downloaded ${file.name} with ${file.rows} ${file.rows === 1 ? "row" : "rows"}.`
-        : `Downloaded ${file.name}. There was nothing in those dates, so it has only the column names.`);
+      setDone(downloadMessage(file));
     } catch (error) {
       setProblem(exportRefusal(error instanceof ExportError ? error.message : undefined));
     } finally {
@@ -117,7 +123,7 @@ export function AccountsExport() {
         credits from a file, so these are not in it. Enter each one in QuickBooks by hand:
         <ul>{leftOut.map(row => <li key={`${row.kind}:${row.number}:${row.date}`}>{leftOutLine(row)}</li>)}</ul></Note></div>}
       <div className="form-actions">
-        <button type="submit" className="btn primary" disabled={busy || !choice.from || !choice.to}>{busy ? "Making the file…" : "Download CSV"}</button>
+        <button type="submit" className="btn primary" style={{ minHeight: 48 }} disabled={busy || !choice.from || !choice.to}>{busy ? "Making the file…" : "Download CSV"}</button>
       </div>
       <Note>Check the file before you import. The Xero file uses Xero&apos;s standard codes, 200 for sales and 310 for supplier
         bills. Each due date is set to the document&apos;s own date, so change it to your terms in Xero or QuickBooks. Supplier
