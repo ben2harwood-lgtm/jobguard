@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-c1": {
+      "branches": ["codex/sandbox/cdx-c1"],
+      "note": "C1 (T1) isolates the Q104B browser fixtures from the prices suite.",
+      "allow": [
+        "tools/v2-local.test.mjs",
+        "tools/v2/fixtures/q104b.mjs",
+        "tools/v2/seed.mjs",
+        "tools/v2/seed.integration.test.mjs",
+        "tools/v2/quote-to-paid.browser.test.mjs"
+      ]
+    }
+  }
+}

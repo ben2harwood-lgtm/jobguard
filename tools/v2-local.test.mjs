@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { assertV2Recipient, captureV2Delivery } from "../packages/db/src/v2-local-catcher.ts";
+import { q104b } from "./v2/fixtures/q104b.mjs";
 import { database, refuseDotenvFiles, validateSettings } from "./v2/settings.mjs";
 
 const { settings } = validateSettings({});
@@ -94,13 +95,17 @@ test("the start entry point fails before it can launch other programs", () => {
   }
 });
 
-test("V2 delivery captures approved fictional destinations and refuses unlisted ones", t => {
+function useLocalCatcher(t) {
   const previous = process.env.JOBGUARD_LOCAL_V2;
   process.env.JOBGUARD_LOCAL_V2 = "1";
   t.after(() => {
     if (previous === undefined) delete process.env.JOBGUARD_LOCAL_V2;
     else process.env.JOBGUARD_LOCAL_V2 = previous;
   });
+}
+
+test("V2 delivery captures approved fictional destinations and refuses unlisted ones", t => {
+  useLocalCatcher(t);
   const localSink = t.mock.method(console, "info", () => undefined);
   for (const destination of ["customer@jobguard-v2.invalid", '["merchant@jobguard-v2.invalid"]', "+447700900042"]) {
     captureV2Delivery("fixture", destination);
@@ -114,6 +119,15 @@ test("V2 delivery captures approved fictional destinations and refuses unlisted 
 
 test("V2 catcher adds no recipient restrictions outside its own mode", () => {
   assert.doesNotThrow(() => assertV2Recipient("other-practice-user@practice.invalid"));
+});
+
+test("Q104B uses three local inboxes separate from the prices logins and the seeded quote", t => {
+  useLocalCatcher(t);
+  const firms = [q104b.owner, q104b.otherFirm].map(firm => `${firm.localPart}@jobguard-v2.invalid`);
+  const journey = [...firms, q104b.customer.email];
+  for (const email of journey) assertV2Recipient(email);
+  const original = ["builder@jobguard-v2.invalid", "second-builder@jobguard-v2.invalid", "customer@jobguard-v2.invalid"];
+  assert.equal(new Set([...original, ...journey]).size, 6);
 });
 
 test("V2 runtime refuses unlisted TCP and HTTP(S) destinations", () => {
