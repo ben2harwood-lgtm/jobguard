@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-pb-05": {
+      "branches": ["codex/sandbox/cdx-pb-05"],
+      "note": "T1. PB-05 adds the price-book GET to rule 29 and checks revoked cookies. Test coverage only.",
+      "allow": ["tools/v2/test/refusals.mjs", "tools/v2-refusals.test.mjs"]
+    }
+  }
+}
