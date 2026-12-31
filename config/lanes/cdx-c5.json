@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-c5": {
+      "branches": ["codex/sandbox/cdx-c5"],
+      "note": "C5 (T0): clarify the audit resolver policies in the migration note only. No web workflow changes.",
+      "allow": ["packages/db/migration-notes/2314_v2_audit_firm_resolver_read.md"]
+    }
+  }
+}
