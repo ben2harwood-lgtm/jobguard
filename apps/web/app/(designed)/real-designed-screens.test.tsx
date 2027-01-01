@@ -2,7 +2,8 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { JobSummary } from "../lib/contracts";
-const state = vi.hoisted(() => ({ jobs: [] as JobSummary[], facts: null as Record<string, JobFacts> | null, decisions: null as Decisions | null }));
+const state = vi.hoisted(() => ({ jobs: [] as JobSummary[], facts: null as Record<string, JobFacts> | null, decisions: null as Decisions | null,
+  factReads: [] as Array<{ ids: readonly string[]; paymentDay: boolean; retry?: boolean | undefined }>, riskReads: [] as Array<readonly string[] | null> }));
 const hooks = vi.hoisted(() => {
   let cursor = 0;
   const slots: unknown[] = [], effects: (() => void)[] = [];
@@ -46,14 +47,20 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), usePat
 // The hook stand-in above keeps one slot list for the whole tree, so a subtree that appears once data loads shifts
 // every later slot. CW-22's practice guide bar renders after the page; none of these tests is about it.
 vi.mock("./guide-bar", () => ({ GuideBar: () => null }));
+vi.mock("./money-at-risk", async original => {
+  const actual = await original<typeof import("./money-at-risk")>();
+  return { ...actual, useMoneyAtRisk: (...args: Parameters<typeof actual.useMoneyAtRisk>) => { state.riskReads.push(args[0]?.map(item => item.id) ?? null); return actual.useMoneyAtRisk(...args); } };
+});
+const closeOut = vi.hoisted(() => ({ v2: false }));
+vi.mock("../ui/close-out-route", async original => ({ ...await original<typeof import("../ui/close-out-route")>(), useV2CloseOut: () => closeOut.v2 }));
 vi.mock("./designed-ui", async original => {
   const actual = await original<typeof import("./designed-ui")>();
   return { ...actual, Screen: ({ children }: { children: (workspace: Workspace) => React.ReactNode }) => children(workspace),
-    useJobs: () => ({ jobs: state.jobs, failed: false }), useJobFacts: () => state.facts,
+    useJobs: () => ({ jobs: state.jobs, failed: false }), useJobFacts: (_tenant: string, ids: readonly string[], paymentDay = false, retry?: boolean) => { state.factReads.push({ ids, paymentDay, retry }); return state.facts; },
     useAttention: () => ({ items: actual.attentionJobs(state.jobs, state.decisions, state.facts), complete: state.decisions !== null && state.facts !== null && state.jobs.every(job => actual.jobChecked(state.facts?.[job.id])), loading: state.facts === null && state.decisions === null, failed: state.facts !== null && (state.decisions === null || state.jobs.some(job => !actual.jobChecked(state.facts?.[job.id]))) }) };
 });
 import { StateScreen, shortDate, quoteLine, agreedLine, attentionJobs, projectBillCheck, readJobFacts, unavailableFacts, jobValueV1, catchLabel, type JobFacts, type Decisions, type Workspace } from "./designed-ui";
-import { DesignedNewJob, DesignedJob, JobsList, Overview, MoneyTab, useJobDetail } from "./jobs-screens";
+import { DesignedNewJob, DesignedJob, JobPaidMoment, JobsList, Overview, MoneyTab, useJobDetail } from "./jobs-screens";
 import { Today } from "./home-screens";
 import MoneyPage from "./money/page";
 vi.stubGlobal("React", React);
@@ -361,6 +368,127 @@ it("on JobGuard Ultimate reads the bill check from V2's close-out read, never ma
   expect(paths).toContain(`/api/jobs/${job.id}/close-out/account`);
   expect(paths.some(path => path.includes("/final-account"))).toBe(false);
 });
+function paidReads({ pilot = false, extras = 101, paidOn = "2026-12-20", source = job.id, invoices = [invoice], receiptId = invoice.id,
+  stageInvoices = undefined as unknown[] | undefined } = {}) {
+  const check = lock("completed", null);
+  const receipt = { id: job.id, paidOn, amountPence: 108000, method: "cash", reference: "Practice", recordedAt: "2026-12-20", reversal: null };
+  return reads({
+    "/close-out/account": response({ ...check, lock: { ...check.lock, finalAccountRevisionId: job.id },
+      account: { id: job.id, lines: [{ kind: "variation", commercialRevisionId: job.id }] } }),
+    "/customer-invoices": response({ version: 1, environment: "synthetic_demo", jobId: job.id, invoices, ...(pilot && { pilot }), ...(stageInvoices && { stageInvoices }) }),
+    "/value": response({ version: "job-value.v1", environment: "synthetic_demo", jobId: job.id,
+      approvedExtras: { pence: extras, sources: [{ id: source }] }, invoicedGross: { pence: 108000 },
+      recordedGross: { pence: 108000 }, outstandingGross: { pence: 0 }, pendingExtras: [] }),
+    [`/customer-invoices/${invoice.id}/receipts`]: response({ version: 1, jobId: job.id, environment: "synthetic_demo",
+      invoice: { ...invoice, id: receiptId }, eligibleRecoveryPrincipalPence: 0, baseCreditPence: 0,
+      receipts: [receipt, { ...receipt, id: job.tenantId, paidOn: "2099-01-01",
+        reversal: { id: job.id, reason: "Wrong date", reversedAt: "2099-01-01" } }] }),
+  });
+}
+it("CW-34 counts the job once on the last unreversed payment day and leaves out last year's jobs", async () => {
+  const year = new Date().getUTCFullYear();
+  vi.stubGlobal("fetch", paidReads({ paidOn: `${year}-01-01` }));
+  const paid = await readJobFacts(job.id, job.tenantId, undefined, true, true);
+  expect(paid.paidExtras).toEqual({ invoiceIds: [invoice.id], paidOn: `${year}-01-01` });
+  const second = { ...job, id: "10000000-0000-4000-8000-000000000002" };
+  state.jobs = [job, second].map(item => ({ ...item, customerPayment: "settled" }));
+  state.facts = { [job.id]: paid, [second.id]: { ...paid, paidExtras: { invoiceIds: [second.id], paidOn: `${year - 1}-12-31` } } };
+  const today = () => renderToStaticMarkup(<Today workspace={workspace}/>);
+  expect(today()).toContain("Extras kept this year: £1.01");
+  state.facts[second.id] = { ...paid, paidExtras: { invoiceIds: [second.id], paidOn: `${year}-01-02` } };
+  expect(today()).toContain("Extras kept this year: £2.02");
+  vi.stubGlobal("fetch", paidReads({ receiptId: second.id }));
+  state.facts[second.id] = await readJobFacts(job.id, job.tenantId, undefined, true, true);
+  expect(today()).not.toContain("Extras kept this year");
+});
+it("CW-34 takes the payment day from stage invoice receipts too, so a stage paid this year counts this year", async () => {
+  // Neon at c4716885: V2 stage invoices can be paid after (or instead of) the final invoice's receipts.
+  const year = new Date().getUTCFullYear();
+  const stage = { id: "10000000-0000-4000-8000-000000000021", number: "S-1", totalPence: 5000, paidPence: 5000, creditedPence: 0,
+    balancePence: 0, customerCreditPence: 0, lastPaidOn: `${year}-01-05` };
+  vi.stubGlobal("fetch", paidReads({ paidOn: `${year - 1}-12-31`, stageInvoices: [stage] }));
+  expect((await readJobFacts(job.id, job.tenantId, undefined, true, true)).paidExtras)
+    .toEqual({ invoiceIds: [invoice.id], paidOn: `${year}-01-05` });
+  vi.stubGlobal("fetch", paidReads({ pilot: true, paidOn: `${year - 1}-12-31`, stageInvoices: [stage] }));
+  expect((await readJobFacts(job.id, job.tenantId, undefined, true, true)).paidExtras)
+    .toEqual({ pilot: true, invoiceIds: [invoice.id, stage.id], paidOn: `${year}-01-05` });
+  // A paid stage whose receipt day is unknown leaves the day unknown, so Today never files the job under the wrong year.
+  const { lastPaidOn: _day, ...undated } = stage;
+  vi.stubGlobal("fetch", paidReads({ paidOn: `${year - 1}-12-31`, stageInvoices: [undated] }));
+  expect((await readJobFacts(job.id, job.tenantId, undefined, true, true)).paidExtras).toEqual({ invoiceIds: [invoice.id] });
+});
+it("CW-34 leaves a job out of the yearly extras once any stage invoice is credited or holds customer credit", async () => {
+  // Codex BD7 P1: only the final invoices' credits were checked, so a credited stage could still put the job's extras
+  // (and its stage payment day) into this year's figure and overstate it. Credit notes on stage invoices (#1831) set
+  // creditedPence on the stage; an overpaid stage holds customerCreditPence. Either way the job is left out.
+  const year = new Date().getUTCFullYear();
+  const stage = { id: "10000000-0000-4000-8000-000000000021", number: "S-1", totalPence: 5000, paidPence: 5000, creditedPence: 0,
+    balancePence: 0, customerCreditPence: 0, lastPaidOn: `${year}-01-05` };
+  vi.stubGlobal("fetch", paidReads({ paidOn: `${year}-01-01`, stageInvoices: [stage] }));
+  expect((await readJobFacts(job.id, job.tenantId, undefined, true, true)).paidExtras)
+    .toEqual({ invoiceIds: [invoice.id], paidOn: `${year}-01-05` });
+  // A second stage, so the job stays "paid" on the stage that is fine and only the credited one can leave it out.
+  const second = { ...stage, id: "10000000-0000-4000-8000-000000000022", number: "S-2" };
+  // Overpaid stage: the read succeeds and the job is paid, so only the credit check leaves it out (Neon at 5bf7a088).
+  vi.stubGlobal("fetch", paidReads({ paidOn: `${year}-01-01`, stageInvoices: [stage, { ...second, totalPence: 0, customerCreditPence: 5000 }] }));
+  const overpaid = await readJobFacts(job.id, job.tenantId, undefined, true, true);
+  expect(overpaid).toMatchObject({ checksAvailable: true, payment: { state: "paid" } });
+  expect(overpaid.paidExtras).toBeUndefined();
+  // Credited stages: today's contract still refuses a stage with creditedPence (the read fails closed); once #1831's
+  // stage credit notes widen it, the read succeeds and the credit check must still leave the job out.
+  for (const credited of [{ ...second, creditedPence: 1000, paidPence: 4000 },
+    { ...second, creditedPence: 5000, paidPence: 5000, customerCreditPence: 5000 }]) {
+    vi.stubGlobal("fetch", paidReads({ paidOn: `${year}-01-01`, stageInvoices: [stage, credited] }));
+    const facts = await readJobFacts(job.id, job.tenantId, undefined, true, true);
+    expect(facts.paidExtras).toBeUndefined();
+    if (facts.checksAvailable) expect(facts.payment?.state).toBe("paid");
+  }
+  // On Today the overpaid job is simply left out: another paid job's extras still show.
+  const other = { ...job, id: "10000000-0000-4000-8000-000000000002" };
+  state.jobs = [job, other].map(item => ({ ...item, customerPayment: "settled" }));
+  state.facts = { [job.id]: overpaid, [other.id]: { ...overpaid, paidExtras: { invoiceIds: [other.id], paidOn: `${year}-01-02` } } };
+  const today = renderToStaticMarkup(<Today workspace={workspace}/>);
+  expect(today).toContain("Extras kept this year: £1.01");
+});
+it("CW-34 hides the yearly figure when a job whose payment state is unknown failed to load", async () => {
+  const year = new Date().getUTCFullYear();
+  vi.stubGlobal("fetch", paidReads({ paidOn: `${year}-01-01` }));
+  const paid = await readJobFacts(job.id, job.tenantId, undefined, true, true);
+  const second = { ...job, id: "10000000-0000-4000-8000-000000000003" };
+  state.jobs = [{ ...job, customerPayment: "settled" }, { ...second, customerPayment: "unknown" }];
+  state.facts = { [job.id]: paid, [second.id]: { ...paid, paidExtras: { invoiceIds: [second.id], paidOn: `${year}-01-02` } } };
+  const today = () => renderToStaticMarkup(<Today workspace={workspace}/>);
+  expect(today()).toContain("Extras kept this year: £2.02");
+  const { paidExtras: _unread, ...failed } = paid;
+  state.facts[second.id] = { ...failed, checksAvailable: false };
+  expect(today()).not.toContain("Extras kept this year");
+});
+it("CW-34 Today reads payment days only for paid jobs (or jobs whose payment state is unknown), and those first", () => {
+  const ids = ["10000000-0000-4000-8000-000000000011", "10000000-0000-4000-8000-000000000012", "10000000-0000-4000-8000-000000000013"];
+  state.jobs = (["settled", "due", "unknown"] as const).map((customerPayment, index) => ({ ...job, id: ids[index]!, customerPayment }));
+  state.facts = {}; state.factReads = []; state.riskReads = [];
+  renderToStaticMarkup(<Today workspace={workspace}/>);
+  // The paid jobs are read first; every job's checks are asked for once those are in.
+  expect(state.factReads.map(read => [read.paymentDay, read.ids])).toEqual([[true, [ids[0], ids[2]]], [false, ids]]);
+  expect(state.riskReads).toEqual([ids]);
+  state.factReads = []; state.riskReads = []; state.facts = null;
+  renderToStaticMarkup(<Today workspace={workspace}/>);
+  expect(state.factReads.map(read => [read.paymentDay, read.ids])).toEqual([[true, [ids[0], ids[2]]], [false, []]]);
+  expect(state.riskReads).toEqual([null]); // money at risk waits its turn too
+});
+it.each([
+  { extras: 0 }, { source: job.tenantId },
+  { invoices: [{ ...invoice, creditedPence: 108000, paidPence: 0 }] },
+  { invoices: [{ ...invoice, paidPence: 107999, balancePence: 1 }] },
+  { invoices: [{ ...invoice, paidPence: 0, balancePence: 108000 }] },
+  { invoices: [invoice, { ...invoice, id: job.tenantId, paidPence: 0, balancePence: 108000 }] },
+])("CW-34 hides unbilled, absent, credited or still owed extras %#", async input => {
+  const fetch = paidReads(input);
+  vi.stubGlobal("fetch", fetch);
+  const result = await readJobFacts(job.id, job.tenantId, undefined, true, true);
+  expect(result.paidExtras).toBeUndefined();
+  expect(fetch.mock.calls.some(([url]) => url.endsWith("/receipts"))).toBe(false);
+});
 // CW-12: a finished Final Check's unanswered items show on Today, by count only, and a failed read changes nothing else.
 const found = (disposition: string | null, n: number) => ({ signalId: `30000000-0000-4000-8000-00000000000${n}`, signalRevision: 0, description: `Found ${n}`, evidence: [],
   comparisons: { lockedLineIds: [], baselineItemIds: [] }, estimatedValuePence: null, disposition, answer: disposition });
@@ -437,6 +565,151 @@ it("reads a running check again quietly every 15 s, through a failed read, until
     expect(lockReads()).toBe(after);
     hooks.reset();
   } finally { vi.useRealTimers(); }
+});
+it.each(["/value", "/receipts"])("CW-34 reads a paid job again quietly after one failed %s read, and leaves the jobs that loaded alone", async failing => {
+  const actual = await vi.importActual<typeof import("./designed-ui")>("./designed-ui");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    vi.stubGlobal("window", new EventTarget());
+    const second = "10000000-0000-4000-8000-000000000009", paidOn = `${new Date().getUTCFullYear()}-01-01`;
+    let failures = 1;
+    const paid = paidReads({ paidOn });
+    // The second job answers exactly as the first does, under its own id.
+    const fetch = vi.fn(async (url: string) => {
+      if (url.startsWith(`/api/jobs/${job.id}`) && url.endsWith(failing) && failures-- > 0) return response({ code: "UNAVAILABLE" }, 503);
+      if (!url.startsWith(`/api/jobs/${second}`)) return paid(url);
+      const answer = await paid(url.replaceAll(second, job.id));
+      return response(JSON.parse(JSON.stringify(await answer.json()).replaceAll(job.id, second)));
+    });
+    vi.stubGlobal("fetch", fetch); hooks.active = true; closeOut.v2 = true;
+    const render = () => { hooks.render(); const result = actual.useJobFacts(job.tenantId, [job.id, second], true); hooks.flush(); return result; };
+    const reads = (id: string) => fetch.mock.calls.filter(([url]) => url === `/api/jobs/${id}`).length;
+    render();
+    await vi.waitFor(() => expect(render()?.[second]?.paidExtras?.paidOn).toBe(paidOn));
+    expect(render()?.[job.id]?.paidExtras?.paidOn).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(actual.CHECKING_MS);
+    await vi.waitFor(() => expect(render()?.[job.id]?.paidExtras?.paidOn).toBe(paidOn));
+    expect(render()?.[second]?.paidExtras?.paidOn).toBe(paidOn);
+    await vi.advanceTimersByTimeAsync(actual.CHECKING_MS * 3);
+    expect([reads(job.id), reads(second)]).toEqual([2, 1]);
+    hooks.reset();
+  } finally { closeOut.v2 = false; vi.useRealTimers(); }
+});
+it("CW-34 one paid job's answer that never comes holds nothing back past a round, and is asked for again", async () => {
+  const actual = await vi.importActual<typeof import("./designed-ui")>("./designed-ui");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    vi.stubGlobal("window", new EventTarget());
+    const second = "10000000-0000-4000-8000-000000000009", paidOn = `${new Date().getUTCFullYear()}-01-01`;
+    let hangs = 1;
+    const paid = paidReads({ paidOn });
+    const fetch = vi.fn(async (url: string) => {
+      if (url === `/api/jobs/${job.id}/value` && hangs-- > 0) return new Promise<Response>(() => {});
+      if (!url.startsWith(`/api/jobs/${second}`)) return paid(url);
+      const answer = await paid(url.replaceAll(second, job.id));
+      return response(JSON.parse(JSON.stringify(await answer.json()).replaceAll(job.id, second)));
+    });
+    vi.stubGlobal("fetch", fetch); hooks.active = true; closeOut.v2 = true;
+    const render = () => { hooks.render(); const result = actual.useJobFacts(job.tenantId, [job.id, second], true); hooks.flush(); return result; };
+    render();
+    await vi.advanceTimersByTimeAsync(actual.READ_ROUND_MS - 1);
+    expect(render()).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    await vi.waitFor(() => expect(render()?.[second]?.paidExtras?.paidOn).toBe(paidOn));
+    expect(render()?.[job.id]?.checksAvailable).toBe(false);
+    await vi.advanceTimersByTimeAsync(actual.CHECKING_MS);
+    await vi.waitFor(() => expect(render()?.[job.id]?.paidExtras?.paidOn).toBe(paidOn));
+    hooks.reset();
+  } finally { closeOut.v2 = false; vi.useRealTimers(); }
+});
+it.each([
+  ["no bill lines", "/close-out/account", (body: any) => { delete body.account.lines; }],
+  ["no account on a locked bill", "/close-out/account", (body: any) => { body.account = null; }],
+  ["an extra's bill line without its approval", "/close-out/account", (body: any) => { delete body.account.lines[0].commercialRevisionId; }],
+  ["no approval sources", "/value", (body: any) => { delete body.approvedExtras.sources; }],
+  ["no recorded total", "/value", (body: any) => { body.recordedGross.pence = null; }],
+  ["no paid amount on the invoice", "/customer-invoices", (body: any) => { delete body.invoices[0].paidPence; }],
+])("CW-34 an answer with %s hides the yearly figure instead of showing it short", async (_what, suffix, drop) => {
+  const year = new Date().getUTCFullYear(), paid = paidReads({ paidOn: `${year}-01-01` });
+  vi.stubGlobal("fetch", paid);
+  const whole = await readJobFacts(job.id, job.tenantId, undefined, true, true);
+  vi.stubGlobal("fetch", async (url: string) => {
+    const body = structuredClone(await (await paid(url)).json());
+    if (url.endsWith(suffix)) drop(body);
+    return response(body);
+  });
+  const part = await readJobFacts(job.id, job.tenantId, undefined, true, true);
+  expect([part.paidExtras, part.paidExtrasUnknown]).toEqual([undefined, true]);
+  const second = { ...job, id: "10000000-0000-4000-8000-000000000002" };
+  state.jobs = [job, second].map(item => ({ ...item, customerPayment: "settled" }));
+  state.facts = { [job.id]: whole, [second.id]: part };
+  expect(renderToStaticMarkup(<Today workspace={workspace}/>)).not.toContain("Extras kept this year");
+});
+it.each([
+  ["a credit", "/customer-invoices", (body: any) => { body.invoices[0].creditedPence = 500; }],
+  ["money still owed", "/value", (body: any) => { body.outstandingGross.pence = 500; }],
+  ["an extra that isn't on the bill", "/close-out/account", (body: any) => { body.account.lines = []; }],
+  ["no extras on the bill and no list of approvals", "", (body: any) => { if (body.account) body.account.lines = []; if (body.approvedExtras) delete body.approvedExtras.sources; }],
+  ["no locked bill", "/close-out/account", (body: any) => { body.lock = null; }],
+])("CW-34 a settled job with %s can't count, so an amount missing from it doesn't hide the other jobs' figure", async (_what, suffix, change) => {
+  const year = new Date().getUTCFullYear(), paid = paidReads({ paidOn: `${year}-01-01` });
+  vi.stubGlobal("fetch", paid);
+  const counts = await readJobFacts(job.id, job.tenantId, undefined, true, true);
+  vi.stubGlobal("fetch", async (url: string) => {
+    const body = structuredClone(await (await paid(url)).json());
+    if (url.endsWith("/customer-invoices")) delete body.invoices[0].paidPence;
+    if (url.endsWith(suffix)) change(body);
+    return response(body);
+  });
+  const ruledOut = await readJobFacts(job.id, job.tenantId, undefined, true, true);
+  expect([ruledOut.payment?.state, ruledOut.checksAvailable, ruledOut.paidExtras, ruledOut.paidExtrasUnknown]).toEqual(["settled", true, undefined, undefined]);
+  const second = { ...job, id: "10000000-0000-4000-8000-000000000002" };
+  state.jobs = [job, second].map(item => ({ ...item, customerPayment: "settled" }));
+  state.facts = { [job.id]: counts, [second.id]: ruledOut };
+  expect(renderToStaticMarkup(<Today workspace={workspace}/>)).toContain("Extras kept this year: £1.01");
+});
+it("CW-34 the paid screen survives a failed refresh after the last penny, and a job that turns out not paid never shows it", async () => {
+  vi.stubGlobal("fetch", paidReads());
+  const paid = await readJobFacts(job.id, job.tenantId, undefined, true);
+  const { paidExtras: _none, ...unpaid } = paid;
+  const browser = new EventTarget(); vi.stubGlobal("window", browser); hooks.active = true;
+  const render = (facts: JobFacts | undefined) => { hooks.render(); JobPaidMoment({ jobId: job.id, facts }); hooks.flush(); hooks.render(); const shown = JobPaidMoment({ jobId: job.id, facts }); hooks.flush(); return shown !== null; };
+  const record = () => browser.dispatchEvent(new CustomEvent("jobguard:invoice-changed", { detail: { jobId: job.id, paidInvoiceId: invoice.id } }));
+  expect(render(unpaid)).toBe(false);
+  record();
+  expect(render(undefined)).toBe(false);
+  expect(render(unavailableFacts)).toBe(false);
+  expect(render({ ...unpaid, paidExtrasUnknown: true })).toBe(false);
+  expect(render(paid)).toBe(true);
+  hooks.reset();
+  render(unpaid); record();
+  expect(render(unpaid)).toBe(false);
+  expect(render(paid)).toBe(false); // answered already: nothing left to show
+  hooks.reset();
+});
+it("CW-34 only the V2 Money tab asks for failed reads to be tried again", () => {
+  state.factReads = [];
+  for (const [tab, planned] of [["money", true], ["money", false], ["work", true]] as const) renderToStaticMarkup(<DesignedJob jobId={job.id} tab={tab} planned={planned}/>);
+  expect(state.factReads.map(read => read.retry)).toEqual([true, false, false]);
+});
+it("CW-34 a failed read is tried again quietly only where that is asked for", async () => {
+  const actual = await vi.importActual<typeof import("./designed-ui")>("./designed-ui");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    for (const retry of [true, false]) {
+      vi.stubGlobal("window", new EventTarget());
+      let failures = 1; const paid = paidReads();
+      const fetch = vi.fn(async (url: string) => url.endsWith("/value") && failures-- > 0 ? response({ code: "UNAVAILABLE" }, 503) : paid(url));
+      vi.stubGlobal("fetch", fetch); hooks.active = true; closeOut.v2 = true;
+      const render = () => { hooks.render(); const result = actual.useJobFacts(job.tenantId, [job.id], false, retry); hooks.flush(); return result; };
+      render();
+      await vi.waitFor(() => expect(render()?.[job.id]?.checksAvailable).toBe(false));
+      await vi.advanceTimersByTimeAsync(actual.CHECKING_MS);
+      if (retry) await vi.waitFor(() => expect(render()?.[job.id]?.paidExtras?.invoiceIds).toEqual([invoice.id]));
+      else expect(fetch.mock.calls.filter(([url]) => url.endsWith("/value"))).toHaveLength(1);
+      hooks.reset();
+    }
+  } finally { closeOut.v2 = false; vi.useRealTimers(); }
 });
 it("uses every saved invoice, including an older outstanding balance", async () => {
   vi.stubGlobal("fetch", reads({ "/customer-invoices": response({ version: 1, environment: "synthetic_demo", jobId: job.id, invoices: [{ ...invoice, id: "10000000-0000-4000-8000-000000000002", balancePence: 108000, paidPence: 0 }, invoice] }) }));

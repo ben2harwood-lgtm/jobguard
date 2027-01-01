@@ -12,7 +12,7 @@ import { z } from "zod";
 import { jobsResponseV1, sessionResponseV1, type JobSummary, type SessionView } from "../lib/contracts";
 import { jobWorkspaceResponseV1 } from "@jobguard/api/workspace-contracts";
 import { jobValueResponseV1, catchAttentionV1 } from "@jobguard/api/value-contracts";
-import { practiceInvoiceResponseV1 } from "@jobguard/api/customer-invoice-contracts";
+import { practiceInvoiceResponseV1, practiceReceiptViewV1, type PracticeInvoiceResponse } from "@jobguard/api/customer-invoice-contracts";
 import { deriveJobPaymentState, jobPaymentFacts, type JobPaymentState } from "../lib/invoice-payment-state";
 import { jobStatusLabels } from "../ui/workspace-lifecycle";
 import { useV2CloseOut } from "../ui/close-out-route";
@@ -118,7 +118,7 @@ export const jobValueV1 = z.object({
   version: z.literal("job-value.v1"), environment: z.literal("synthetic_demo"), jobId: z.guid(),
   foundAfterLock: jobValueResponseV1.shape.foundAfterLock,
   catchAttention: z.array(catchAttentionV1).default([]),
-  approvedExtras: z.object({ pence: z.number().int().nullable() }), invoicedGross: z.object({ pence: z.number().int().nullable() }),
+  approvedExtras: z.object({ pence: z.number().int().nullable(), sources: z.array(z.object({ id: z.guid() })).optional() }), invoicedGross: z.object({ pence: z.number().int().nullable() }),
   recordedGross: z.object({ pence: z.number().int().nullable() }), outstandingGross: z.object({ pence: z.number().int().nullable() }),
   pendingExtras: z.array(z.unknown()),
 });
@@ -209,6 +209,9 @@ const lockReadV1 = z.object({ version: z.literal("final-account-lock.view.v1"), 
   invoiceGuard: z.enum(["FINAL_ACCOUNT_LOCK_REQUIRED", "FINAL_CHECK_NOT_COMPLETE", "FINAL_CHECK_FAILED"]).nullable(),
 });
 export type JobFacts = { agreed: number | null | undefined; payment: JobPaymentState | null; value: JobValue | null;
+  paidExtras?: { pilot?: true; invoiceIds: string[]; paidOn?: string };
+  /** CW-34: the job is paid and has extras, but an answer left out what says whether they were on the bill. */
+  paidExtrasUnknown?: true;
   blocker: string | null; checksAvailable: boolean;
   /** CW-12: unanswered items of a finished Final Check; null when unknown. Never counts towards checksAvailable. */
   found?: number | null;
@@ -228,8 +231,58 @@ export function projectBillCheck(raw: unknown, jobId: string, tenantId: string) 
   if (view.checkStatus !== "completed" || view.invoiceGuard) return "Waiting for the Final Check — this bill stays locked. No invoice can be issued yet.";
   return null;
 }
+// Only count approved extras actually on the locked bill. A paid deposit, credit or
+// approval added after issue cannot turn into a paid job.
+const paidBill = z.object({
+  lock: z.object({ finalAccountRevisionId: z.guid() }),
+  account: z.object({ id: z.guid(), lines: z.array(z.object({ kind: z.string(), commercialRevisionId: z.guid().nullish() })) }),
+});
+/** null: an answer left something out, so this can't be said either way. Never read as "no extras". Anything that rules the
+ * job out is looked at first, so a job that can't count is never "unknown" and never hides the yearly figure. A credit or
+ * customer credit on ANY invoice of the job, final or stage, rules it out (Codex BD7 P1). */
+function paidWithExtras(value: JobValue, invoices: PracticeInvoiceResponse["invoices"],
+  stages: NonNullable<PracticeInvoiceResponse["stageInvoices"]>, raw: unknown): boolean | null {
+  const extras = value.approvedExtras, paid = value.recordedGross.pence, invoiced = value.invoicedGross.pence, owed = value.outstandingGross.pence;
+  // No approved extras is a null total: the server's own answer, not a missing one.
+  if (!extras.pence || extras.pence < 0) return false;
+  if (owed !== null && owed !== 0 || paid !== null && (paid <= 0 || invoiced !== null && paid !== invoiced) ||
+      [...invoices, ...stages].some(i => Boolean(i.creditedPence) || i.customerCreditPence !== 0)) return false;
+  if (!lockReadV1.parse(raw).lock) return false;
+  const bill = paidBill.safeParse(raw), sources = extras.sources ?? [];
+  if (!bill.success) return null;
+  const { lock, account } = bill.data;
+  if (account.id !== lock.finalAccountRevisionId || !invoices.some(i => i.finalAccountRevisionId === account.id)) return false;
+  const billed = account.lines.filter(line => line.kind === "variation").map(line => line.commercialRevisionId);
+  // A bill with no extras on it rules the job out even when the approvals' own list is missing.
+  if (!billed.length || billed.every(Boolean) && !sources.every(source => billed.includes(source.id))) return false;
+  return sources.length && billed.every(Boolean) && paid !== null && invoiced !== null && owed !== null &&
+    invoices.every(i => i.creditedPence !== undefined && i.paidPence !== undefined) ? true : null;
+}
+
+// Today uses the latest payment day across the job, excluding reversed receipts: the final invoices' receipts and, on V2,
+// its stage invoices' (Neon at c4716885: stages can pay the whole job, leaving the final invoice at 0 paid).
+async function lastPaymentDay(invoices: PracticeInvoiceResponse["invoices"], stages: NonNullable<PracticeInvoiceResponse["stageInvoices"]>,
+  read: (path: string) => Promise<unknown>) {
+  let latest = "";
+  for (const stage of stages) {
+    if (!stage.paidPence) continue;
+    if (!stage.lastPaidOn) throw new Error("RECEIPTS_UNAVAILABLE");
+    if (stage.lastPaidOn > latest) latest = stage.lastPaidOn;
+  }
+  for (const invoice of invoices) {
+    if (!invoice.paidPence) continue;
+    const saved = practiceReceiptViewV1.parse(await read(`/customer-invoices/${invoice.id}/receipts`));
+    if (saved.invoice.id !== invoice.id || saved.invoice.paidPence !== invoice.paidPence ||
+        saved.invoice.balancePence !== 0 || saved.invoice.creditedPence !== 0) throw new Error("RECEIPTS_CHANGED");
+    const active = saved.receipts.filter(receipt => !receipt.reversal);
+    if (!active.length) throw new Error("RECEIPTS_UNAVAILABLE");
+    for (const receipt of active) if (receipt.paidOn > latest) latest = receipt.paidOn;
+  }
+  return latest;
+}
+
 // v2: on JobGuard Ultimate the bill check reads V2's close-out read (the same lock view); main's read refuses a V2 session.
-export async function readJobFacts(jobId: string, tenantId: string, signal?: AbortSignal, v2 = false): Promise<JobFacts> {
+export async function readJobFacts(jobId: string, tenantId: string, signal?: AbortSignal, v2 = false, includePaymentDay = false): Promise<JobFacts> {
   const path = `/api/jobs/${encodeURIComponent(jobId)}`;
   // Establish workspace membership before reading private facts; UUIDs alone are not authority.
   const { job } = jobWorkspaceResponseV1.parse(await readJson(path, signal));
@@ -248,9 +301,13 @@ export async function readJobFacts(jobId: string, tenantId: string, signal?: Abo
     if (identity.jobId !== jobId || (identity.tenantId !== undefined && identity.tenantId !== tenantId)) throw new Error("WRONG_JOB_RESPONSE");
     return raw;
   }
-  const [acceptance, payment, value, blocker] = await Promise.all([
+  const [acceptance, payments, value, bill] = await Promise.all([
     optional(async () => acceptanceReadV1.parse(await readBound("/quotes/acceptance")).activeAcceptance),
-    optional(async () => deriveJobPaymentState(jobPaymentFacts(practiceInvoiceResponseV1.parse(await readBound("/customer-invoices"))))),
+    optional(async () => {
+      const response = practiceInvoiceResponseV1.parse(await readBound("/customer-invoices"));
+      // Q149B: the job's payment state counts its stage invoices; CW-34's paid-extras check reads the final invoices.
+      return { pilot: response.pilot, invoices: response.invoices, stageInvoices: response.stageInvoices ?? [], payment: deriveJobPaymentState(jobPaymentFacts(response)) };
+    }),
     optional(async () => {
       const value = jobValueV1.parse(await readBound("/value"));
       for (const row of [...value.foundAfterLock, ...value.catchAttention]) {
@@ -264,9 +321,19 @@ export async function readJobFacts(jobId: string, tenantId: string, signal?: Abo
       const blocker = projectBillCheck(raw, jobId, tenantId), view = lockReadV1.parse(raw);
       finished = Boolean(view.lock) && blocker === null && view.checkStatus === "completed";
       checking = Boolean(view.lock) && view.checkStatus !== "completed" && view.checkStatus !== "failed" && view.invoiceGuard !== "FINAL_CHECK_FAILED";
-      return blocker;
+      return { raw, blocker };
     }),
   ]);
+  const payment = payments?.payment, blocker = bill?.blocker;
+  let paidExtras: JobFacts["paidExtras"];
+  // "settled" is a cleared balance whose payment source was left out of the answer.
+  const withExtras = v2 && acceptance && value && bill && !blocker && (payments?.payment.state === "paid" || payments?.payment.state === "settled")
+    ? paidWithExtras(value, payments.invoices, payments.stageInvoices, bill.raw) : false;
+  if (withExtras && payments) {
+    const paidOn = includePaymentDay ? await optional(() => lastPaymentDay(payments.invoices, payments.stageInvoices, readBound)) : undefined;
+    const payable = payments.pilot ? [...payments.invoices, ...payments.stageInvoices] : payments.invoices;
+    paidExtras = { ...(payments.pilot && { pilot: true as const }), invoiceIds: payable.map(i => i.id), ...(paidOn && { paidOn }) };
+  }
   signal?.throwIfAborted();
   if (revoked) return unavailableFacts;
   // A finished check's unanswered items go on Today. A failed read leaves the count unknown and marks it unavailable,
@@ -279,7 +346,7 @@ export async function readJobFacts(jobId: string, tenantId: string, signal?: Abo
       else foundAvailable = false;
     } catch { signal?.throwIfAborted(); foundAvailable = false; }
   }
-  return { agreed: acceptance === undefined ? undefined : acceptance?.totalPence ?? null, payment: payment ?? null,
+  return { ...(paidExtras && { paidExtras }), ...(withExtras === null && { paidExtrasUnknown: true as const }), agreed: acceptance === undefined ? undefined : acceptance?.totalPence ?? null, payment: payment ?? null,
     value: value ?? null, blocker: blocker ?? null, checksAvailable: blocker !== undefined && acceptance !== undefined && payment !== undefined && value !== undefined, found, foundAvailable, checking };
 }
 const JOB_EVENTS = ["job-lifecycle-changed", "job-saved", "jobguard:invoice-changed"];
@@ -305,37 +372,54 @@ export function onJobRefresh(jobIds: readonly string[], refresh: () => void) {
 }
 /** Today reads a running Final Check again every 15 s, for up to 30 minutes. */
 export const CHECKING_MS = 15_000, CHECKING_READS = 120;
+/** CW-34: how long one round of the reads that are tried again may take. A job not read by then counts as not loaded. */
+export const READ_ROUND_MS = 30_000;
 /** Identity is part of the render key as well as the effect: old-company data is never rendered for one frame. */
-export function useJobFacts(tenantId: string, jobIds: readonly string[]) {
+/** `retryFailed` reads a job again quietly until all its facts are known, and never waits on one answer for longer than a round. */
+export function useJobFacts(tenantId: string, jobIds: readonly string[], includePaymentDay = false, retryFailed = includePaymentDay) {
   const ids = JSON.stringify(jobIds);
   const v2 = useV2CloseOut();
-  const key = `${tenantId}:${ids}:${v2}`;
+  const key = `${tenantId}:${ids}:${v2}:${includePaymentDay}:${retryFailed}`;
   const [saved, setSaved] = useState<{ key: string; facts: Record<string, JobFacts> } | null>(null);
   useEffect(() => {
     let current = true, generation = 0;
     let controller: AbortController | undefined;
     const requested = JSON.parse(ids) as string[];
     // CW-12: while a locked bill's Final Check runs, read again quietly (no loading flash) until it finishes.
-    let timer: ReturnType<typeof setTimeout> | undefined, quietReads = 0;
-    const load = (quiet = false) => {
+    let timer: ReturnType<typeof setTimeout> | undefined, roundTimer: ReturnType<typeof setTimeout> | undefined, quietReads = 0, polling = false;
+    let facts: Record<string, JobFacts> = {};
+    const load = (quiet = false, reread = requested) => {
       const run = ++generation;
-      clearTimeout(timer); if (!quiet) quietReads = 0;
-      controller?.abort(); controller = new AbortController();
-      const signal = controller.signal;
+      clearTimeout(timer); clearTimeout(roundTimer); if (!quiet) { quietReads = 0; polling = false; facts = {}; }
+      controller?.abort(); const round = controller = new AbortController();
+      const signal = round.signal;
       if (!quiet) setSaved(null);
-      void Promise.all(requested.map(async id => [id, await readJobFacts(id, tenantId, signal, v2).catch(() => unavailableFacts)] as const))
+      // One answer that never comes must not hold back the jobs that did load, or the next try.
+      const tooLong = retryFailed ? new Promise<JobFacts>(resolve => {
+        roundTimer = setTimeout(() => { resolve(unavailableFacts); round.abort(); }, READ_ROUND_MS);
+      }) : null;
+      const read = (id: string) => {
+        const facts = readJobFacts(id, tenantId, signal, v2, includePaymentDay).catch(() => unavailableFacts);
+        return tooLong ? Promise.race([facts, tooLong]) : facts;
+      };
+      void Promise.all(reread.map(async id => [id, await read(id)] as const))
         .then(entries => {
           if (!current || run !== generation) return;
-          setSaved({ key, facts: Object.fromEntries(entries) });
+          clearTimeout(roundTimer);
+          facts = { ...facts, ...Object.fromEntries(entries) };
+          setSaved({ key, facts });
+          polling ||= requested.some(id => facts[id]?.checking);
           // Keep reading while a check runs, and through a failed read once polling has started, so one 503 never
           // stops Today from showing the result. Bounded either way.
-          const waiting = entries.some(([, facts]) => facts.checking) || (quietReads > 0 && entries.some(([, facts]) => !jobChecked(facts)));
-          if (waiting && quietReads < CHECKING_READS) { quietReads++; timer = setTimeout(() => load(true), CHECKING_MS); }
+          const waiting = polling && requested.some(id => facts[id]?.checking || !jobChecked(facts[id]));
+          // CW-34: one failed read hides the whole yearly figure, so read those jobs, and only those, again.
+          const again = waiting ? requested : retryFailed ? requested.filter(id => !paidExtrasKnown(facts[id]) || (includePaymentDay && facts[id]?.paidExtras && !facts[id].paidExtras.paidOn)) : [];
+          if (again.length && quietReads < CHECKING_READS) { quietReads++; timer = setTimeout(() => load(true, again), CHECKING_MS); }
         });
     };
     load(); const cleanup = onJobRefresh(requested, () => load());
-    return () => { current = false; clearTimeout(timer); controller?.abort(); cleanup(); };
-  }, [key, ids, tenantId, v2]);
+    return () => { current = false; clearTimeout(timer); clearTimeout(roundTimer); controller?.abort(); cleanup(); };
+  }, [key, ids, tenantId, v2, includePaymentDay, retryFailed]);
   return saved?.key === key ? saved.facts : null;
 }
 export type AttentionLink = { label: string; href: string };
@@ -358,6 +442,8 @@ export function attentionJobs(jobs: readonly JobSummary[], decisions: Decisions 
     return links.length ? [{ id: job.id, title: job.title, reasons: links.map(link => link.label), links, href: links[0]!.href }] : [];
   });
 }
+/** CW-34: whether this job is paid with extras on its bill is known, either way. */
+export const paidExtrasKnown = (facts: JobFacts | undefined) => Boolean(facts?.checksAvailable) && !facts?.paidExtrasUnknown;
 /** Every check Today needs for this job loaded, including a finished Final Check's items (CW-12). */
 export const jobChecked = (facts: JobFacts | undefined) => Boolean(facts?.checksAvailable) && facts?.foundAvailable !== false;
 export function useAttention(workspace: Workspace, jobs: JobSummary[] | null, facts: Record<string, JobFacts> | null, refreshKey = 0, jobsFailed = false) {

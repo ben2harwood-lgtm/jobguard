@@ -93,7 +93,8 @@ function ReceiptForm({cardBalance,jobId,invoiceId,onChanged,designed,pilot}:Rece
    if(!isCurrent())return outcome;
    outcome="saved";
    setView(next);setListVersion(v=>v+1);setListMark(mark);setAmount(balanceAmount(next.invoice.balancePence));initialised.current=true;
-   notifyInvoiceChanged(jobId);onChanged();
+   const cleared = path === base && view && view.invoice.balancePence > 0 && next.invoice.balancePence === 0;
+   notifyInvoiceChanged(jobId, cleared ? invoiceId : undefined);onChanged();
    return outcome;
   }catch{
    return outcome=unknown();

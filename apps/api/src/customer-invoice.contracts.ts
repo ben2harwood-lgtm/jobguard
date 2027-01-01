@@ -28,7 +28,7 @@ export const practiceInvoiceV1=z.object({id:uuid,number:z.string(),issuedOn:z.st
  copy:z.boolean().optional()});
 // Q149B (Codex P1 at 27dc9f9e): the job's stage invoices with their unreversed receipts. Job-level payment labels add them
 // to the final invoices; per-invoice screens ignore them. Optional: main has no stage invoices.
-export const practiceStageInvoiceFactV1=z.object({id:uuid,number:z.string(),totalPence:pence,paidPence:pence,creditedPence:pence,balancePence:pence,customerCreditPence:pence,
+export const practiceStageInvoiceFactV1=z.object({id:uuid,number:z.string(),totalPence:pence,paidPence:pence,creditedPence:pence,balancePence:pence,customerCreditPence:pence,lastPaidOn:receiptDate.optional(),
  /** PILOT-INVOICE (pilot only): the stage or deposit invoice's own PDF and who it is to. */
  kind:z.enum(["deposit","stage"]).optional(),billTo:z.object({name:z.string(),email:z.string()}).optional(),
  /** PILOT-INVOICE (pilot only): false for an invoice issued before its copy was kept, so it has no PDF here. */

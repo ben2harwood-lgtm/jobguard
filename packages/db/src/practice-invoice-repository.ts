@@ -76,7 +76,9 @@ export async function practiceInvoiceColumns(client: Querier): Promise<string> {
  * each stage invoice with its unreversed receipts. Main's databases have no such table, so there it is empty.
  */
 /** CREDIT-NOTE B (2373): creditedPence is what the invoice's credit notes took off (their totals, VAT included). */
-export type StageInvoiceFact = { id: string; number: string; totalPence: number; paidPence: number; creditedPence: number; balancePence: number; customerCreditPence: number };
+export type StageInvoiceFact = { id: string; number: string; totalPence: number; paidPence: number; creditedPence: number; balancePence: number; customerCreditPence: number;
+ /** CW-34: the latest unreversed receipt day (YYYY-MM-DD), absent while nothing is paid. */
+ lastPaidOn?: string };
 export async function stageInvoiceFacts(client: Querier, tenantId: string, jobIds: readonly string[]): Promise<Map<string, StageInvoiceFact[]>> {
  const facts = new Map<string, StageInvoiceFact[]>();
  if (jobIds.length === 0) return facts;
@@ -87,14 +89,17 @@ export async function stageInvoiceFacts(client: Querier, tenantId: string, jobId
    ? "COALESCE((SELECT sum(c.total_pence) FROM app.v2_stage_credit_note c WHERE(c.tenant_id,c.stage_invoice_id)=(s.tenant_id,s.id)),0)"
    : "0"} credited_pence,
    COALESCE((SELECT sum(p.amount_pence) FROM app.v2_stage_invoice_payment p WHERE(p.tenant_id,p.job_id,p.stage_invoice_id)=(s.tenant_id,s.job_id,s.id)
-    AND NOT EXISTS(SELECT 1 FROM app.v2_stage_invoice_payment_reversal x WHERE(x.tenant_id,x.payment_id)=(p.tenant_id,p.id))),0) paid_pence
+    AND NOT EXISTS(SELECT 1 FROM app.v2_stage_invoice_payment_reversal x WHERE(x.tenant_id,x.payment_id)=(p.tenant_id,p.id))),0) paid_pence,
+   (SELECT to_char(max(p.paid_on),'YYYY-MM-DD') FROM app.v2_stage_invoice_payment p WHERE(p.tenant_id,p.job_id,p.stage_invoice_id)=(s.tenant_id,s.job_id,s.id)
+    AND NOT EXISTS(SELECT 1 FROM app.v2_stage_invoice_payment_reversal x WHERE(x.tenant_id,x.payment_id)=(p.tenant_id,p.id))) last_paid_on
   FROM app.v2_stage_invoice s WHERE s.tenant_id=$1 AND s.job_id=ANY($2::uuid[]) ORDER BY s.job_id,s.created_at,s.id`, [tenantId, jobIds])).rows;
  for (const row of rows) {
   const total = checkedPence(row.total_pence), paid = checkedPence(row.paid_pence), credited = checkedPence(row.credited_pence);
   if (credited > total) throw new Error("INVOICE_AMOUNT_INVALID");
   const charged = total - credited;
   const list = facts.get(row.job_id) ?? [];
-  list.push({ id: row.id, number: row.invoice_number, totalPence: total, paidPence: paid, creditedPence: credited, balancePence: Math.max(0, charged - paid), customerCreditPence: Math.max(0, paid - charged) });
+  list.push({ id: row.id, number: row.invoice_number, totalPence: total, paidPence: paid, creditedPence: credited, balancePence: Math.max(0, charged - paid), customerCreditPence: Math.max(0, paid - charged), ...(row.last_paid_on ? { lastPaidOn: row.last_paid_on } : {}) });
+
   facts.set(row.job_id, list);
  }
  return facts;
