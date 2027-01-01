@@ -47,3 +47,9 @@ export const practiceReceiptReverseV1=z.object({version:z.literal("practice-cust
 export const practiceReceiptV1=z.object({id:uuid,paidOn:receiptDate,amountPence:pence.positive(),method:z.string(),reference:z.string(),recordedAt:z.string(),reversal:z.object({id:uuid,reason:z.string(),reversedAt:z.string()}).nullable()});
 export const practiceReceiptViewV1=z.object({version:z.literal(1),environment:z.literal("synthetic_demo"),jobId:uuid,invoice:practiceInvoiceV1,receipts:z.array(practiceReceiptV1),eligibleRecoveryPrincipalPence:z.literal(0),baseCreditPence:z.literal(0)});
 export type PracticeReceiptView=z.infer<typeof practiceReceiptViewV1>;
+// PILOT-RECEIPTS (pilot only): a job's stage and deposit invoices with the payments the builder recorded against each.
+// Money is in pence as decimal strings, as the stage-invoice read returns it.
+const pencePlain=z.string().regex(/^\d{1,13}$/u);
+export const pilotStageReceiptV1=z.object({id:uuid,paidOn:receiptDate,amountPence:pencePlain,method:z.string(),reference:z.string(),reversed:z.boolean(),reversalReason:z.string().optional()});
+export const pilotStageReceiptsViewV1=z.object({stageInvoices:z.array(z.object({id:uuid,totalPence:pencePlain,paidPence:pencePlain,balancePence:pencePlain,receipts:z.array(pilotStageReceiptV1)}))});
+export type PilotStageReceiptsView=z.infer<typeof pilotStageReceiptsViewV1>;
