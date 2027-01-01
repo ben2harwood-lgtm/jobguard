@@ -1,4 +1,3 @@
-import { v2FeatureMode } from "@jobguard/core";
 import { practiceOwnedJobsSql, PracticeAccessError } from "./practice-session.js";
 import { mapRequestBindingRefusal } from "./request-binding-error.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -6,6 +5,8 @@ import type { Pool } from "pg";
 import { appendAuditBatch } from "./audit.js";
 import { withTenant, type TenantTransaction, type VerifiedTenantContext } from "./tenant-context.js";
 import { recordV2CloseOutActor } from "./v2-close-out-authority.js";
+import { v2FeatureMode } from "@jobguard/core";
+import { freezePilotCreditNote } from "./v2-pilot-invoice-repository.js";
 
 const amounts = `to_char(i.issued_on,'YYYY-MM-DD') issued_date,COALESCE((SELECT sum(c.amount_pence) FROM app.customer_credit_note c WHERE(c.tenant_id,c.invoice_id)=(i.tenant_id,i.id)),0) credited_pence,
  COALESCE((SELECT sum(p.amount_pence) FROM app.customer_payment p WHERE(p.tenant_id,p.invoice_id)=(i.tenant_id,i.id) AND NOT EXISTS(SELECT 1 FROM app.customer_payment_reversal r WHERE(r.tenant_id,r.payment_id)=(p.tenant_id,p.id))),0) paid_pence`;
@@ -16,6 +17,30 @@ type Querier = { query<R extends Record<string, unknown> = any>(sql: string, val
  * are paid on the stage invoices, so they are not owed on the final invoice: they come off its balance, and a receipt
  * for the amount now due clears it. Main's databases have no such table, so there the column is always 0.
  */
+/**
+ * A credit's VAT and total, the same way as app.issue_practice_customer_credit_note after 2372: half-up 20% on the
+ * cumulative credited net, and the credit that reaches the full net takes exactly the VAT that is left. On a V2 final
+ * invoice every figure is what the invoice charged, after its stage deductions (outside review R2, A8.37: working it
+ * out on the whole account could be a penny off at the end). An invoice with no deductions keeps its own figures.
+ */
+export function creditFigures(row:{net_pence:unknown;tax_pence:unknown;total_pence:unknown;credited:unknown;credited_net:unknown;credited_tax:unknown;deducted_net?:unknown;deducted_tax?:unknown},netPence:number) {
+ const dNet=Number(row.deducted_net??0),dTax=Number(row.deducted_tax??0);
+ const net=Number(row.net_pence)-dNet,vat=Number(row.tax_pence)-dTax,total=Number(row.total_pence)-dNet-dTax;
+ const creditedNet=Number(row.credited_net),creditedTax=Number(row.credited_tax),credited=Number(row.credited);
+ if(creditedNet+netPence>net)throw new Error("CREDIT_EXCEEDS_AVAILABLE_AMOUNT");
+ const cumulativeNet=creditedNet+netPence,cumulativeTax=cumulativeNet===net?vat:Math.min(Math.floor((cumulativeNet+2)/5),vat);
+ const tax=Math.max(0,Math.min(cumulativeTax-creditedTax,vat-creditedTax)),gross=netPence+tax;
+ if(gross>total-credited)throw new Error("CREDIT_EXCEEDS_AVAILABLE_AMOUNT");
+ return {tax,gross,available:total-credited};
+}
+/** CREDIT-NOTE A: a final invoice's deducted net and VAT, apart (0 when there are none, or off V2). */
+export async function finalInvoiceDeductionColumns(client: Querier, alias = "i"): Promise<string> {
+ const present = (await client.query<{ present: boolean }>("SELECT to_regclass('app.v2_final_invoice_deduction') IS NOT NULL AS present")).rows[0]?.present === true;
+ return present
+  ? `COALESCE((SELECT sum(x.net_pence) FROM app.v2_final_invoice_deduction x WHERE(x.tenant_id,x.final_invoice_id)=(${alias}.tenant_id,${alias}.id)),0) deducted_net,
+   COALESCE((SELECT sum(x.tax_pence) FROM app.v2_final_invoice_deduction x WHERE(x.tenant_id,x.final_invoice_id)=(${alias}.tenant_id,${alias}.id)),0) deducted_tax`
+  : "0::bigint deducted_net, 0::bigint deducted_tax";
+}
 export async function finalInvoiceDeductedColumn(client: Querier, alias = "i"): Promise<string> {
  const present = (await client.query<{ present: boolean }>("SELECT to_regclass('app.v2_final_invoice_deduction') IS NOT NULL AS present")).rows[0]?.present === true;
  return present
@@ -161,9 +186,13 @@ export class PracticeInvoiceRepository {
   const row=(await db.$client.query<any>(`SELECT i.pdf_sha256,i.invoice_number,i.net_pence,i.tax_pence,i.total_pence,
    COALESCE((SELECT sum(c.amount_pence) FROM app.customer_credit_note c WHERE(c.tenant_id,c.invoice_id)=(i.tenant_id,i.id)),0) credited,
    COALESCE((SELECT -sum(c.net_pence) FROM app.customer_credit_note c WHERE(c.tenant_id,c.invoice_id)=(i.tenant_id,i.id)),0) credited_net,
-   COALESCE((SELECT -sum(c.tax_pence) FROM app.customer_credit_note c WHERE(c.tenant_id,c.invoice_id)=(i.tenant_id,i.id)),0) credited_tax
+   COALESCE((SELECT -sum(c.tax_pence) FROM app.customer_credit_note c WHERE(c.tenant_id,c.invoice_id)=(i.tenant_id,i.id)),0) credited_tax,
+   ${await finalInvoiceDeductionColumns(db.$client)}
    FROM app.customer_invoice i WHERE i.tenant_id=$1 AND i.job_id=$2 AND i.id=$3`,[context.tenantId,input.jobId,input.invoiceId])).rows[0];
   if(!row)throw new Error("INVOICE_NOT_FOUND");
+  // CREDIT-NOTE A review P1: a V2 final invoice charged only what is left after its stage deductions; credits stop there
+  // (2372's v2_credit_within_charged does the same in the database).
+  if(BigInt(row.credited_net)+BigInt(input.netPence)>BigInt(row.net_pence)-BigInt(row.deducted_net??0))throw new Error("CREDIT_EXCEEDS_AVAILABLE_AMOUNT");
   // Independent net ceiling: split VAT rounding must never create principal.
   if(BigInt(row.credited_net)+BigInt(input.netPence)>BigInt(row.net_pence))throw new Error("CREDIT_EXCEEDS_AVAILABLE_AMOUNT");
   return row;
@@ -172,10 +201,8 @@ export class PracticeInvoiceRepository {
   return withTenant(this.pool,context,async db=>{
    await this.lockCredits(db,context,input.invoiceId);
    const row=await this.creditAmounts(db,context,input);
-   // Same cumulative whole-invoice VAT rule as app.issue_practice_customer_credit_note (0156): half-up on cumulative net; the credit reaching full net takes exactly the original VAT.
-   const cumulativeNet=Number(row.credited_net)+input.netPence,cumulativeTax=cumulativeNet===Number(row.net_pence)?Number(row.tax_pence):Math.min(Math.floor((cumulativeNet+2)/5),Number(row.tax_pence)),tax=Math.max(0,Math.min(cumulativeTax-Number(row.credited_tax),Number(row.tax_pence)-Number(row.credited_tax))),gross=input.netPence+tax;
-   if(gross>Number(row.total_pence)-Number(row.credited))throw new Error("CREDIT_EXCEEDS_AVAILABLE_AMOUNT");
-   return {previewHash:createHash("sha256").update(`${input.jobId}${input.invoiceId}${input.netPence}${row.credited}${row.pdf_sha256.trim()}`).digest("hex"),invoiceNumber:row.invoice_number,netPence:-input.netPence,taxPence:-tax,totalPence:-gross,reason:input.reason,availablePence:Number(row.total_pence)-Number(row.credited)};
+   const amounts=creditFigures(row,input.netPence);
+   return {previewHash:createHash("sha256").update(`${input.jobId}${input.invoiceId}${input.netPence}${row.credited}${row.pdf_sha256.trim()}`).digest("hex"),invoiceNumber:row.invoice_number,netPence:-input.netPence,taxPence:-amounts.tax,totalPence:-amounts.gross,reason:input.reason,availablePence:amounts.available};
   });
  }
  async issueCredit(context:VerifiedTenantContext,input:{jobId:string;invoiceId:string;actorMembershipId:string;commandId:string;netPence:number;reason:string;previewHash:string}) {
@@ -191,6 +218,9 @@ export class PracticeInvoiceRepository {
   });
   return withTenant(this.pool,context,async db=>{
    const row=(await db.$client.query<any>(`SELECT * FROM app.issue_practice_customer_credit_note($1,$2,$3,$4,$5,$6,$7,$8)`,[context.tenantId,input.jobId,input.invoiceId,input.actorMembershipId,input.commandId,input.netPence,input.reason,input.previewHash])).rows[0];
+   // CREDIT-NOTE A (2372): in the pilot the credit note is frozen as a plain document in the same transaction; a refused
+   // copy rolls the credit back. A replay finds its copy already there.
+   if(v2FeatureMode(process.env)==="pilot")await freezePilotCreditNote(db,context.tenantId,input.jobId,row.credit_note_id);
    const seen=(await db.$client.query(`SELECT 1 FROM app.audit_event WHERE tenant_id=$1 AND event_type='customer_credit_note.synthetic_approved' AND payload->'references'->>'creditNoteId'=$2`,[context.tenantId,row.credit_note_id])).rowCount;
    if(!seen)await appendAuditBatch(db,[{id:randomUUID(),version:"audit.v1",actorRef:`membership:${input.actorMembershipId}`,eventType:"customer_credit_note.synthetic_approved",subjectType:"job",subjectRef:input.jobId,payload:{references:{creditNoteId:row.credit_note_id,invoiceId:input.invoiceId,commandId:input.commandId},hashes:{pdfSha256:row.pdf_sha256,previewHash:input.previewHash},classifications:{action:"commercial",environment:"operational"}}}]);
    return {creditNoteId:row.credit_note_id,creditNumber:row.credit_number,pdfSha256:row.pdf_sha256.trim(),totalPence:Number(row.total_pence)};

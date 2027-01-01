@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { describe, expect, it, vi } from "vitest";
-import { PracticeInvoiceRepository } from "./practice-invoice-repository.js";
+import { pilotInvoiceDocumentV1, renderPilotInvoicePdf } from "@jobguard/core";
+import { PracticeInvoiceRepository, creditFigures } from "./practice-invoice-repository.js";
 import { verifiedTenantContextFromMembership, type AuthenticatedMembership } from "./tenant-context.js";
 
 vi.mock("./audit.js", () => ({ appendAuditBatch: vi.fn(async () => []) }));
@@ -137,4 +138,50 @@ it("guarded batch retains the practice material digest binding", async () => {
     expect(await guarded.listForJobs(context, [jobId], digest)).toEqual([{ jobId, invoices: [], stageInvoices: [] }]);
     expect(query.mock.calls).toContainEqual(["SELECT set_config('app.practice_material_digest', $1, true)", [digest]]);
   } finally { vi.unstubAllEnvs(); }
+});
+
+// Outside review R2 (A8.37): a V2 final invoice's credits are worked out on what it charged after its stage deductions,
+// the same way main's credit routine does once 2372 has run. Each case below was a penny out before.
+describe("CREDIT-NOTE A: credit VAT on what a final invoice charged after its deductions", () => {
+ const final = (net: number, tax: number, dNet = 0, dTax = 0, credits: [number, number][] = []) => ({
+  net_pence: net, tax_pence: tax, total_pence: net + tax, deducted_net: dNet, deducted_tax: dTax,
+  credited_net: credits.reduce((s, [n]) => s + n, 0), credited_tax: credits.reduce((s, [, t]) => s + t, 0),
+  credited: credits.reduce((s, [n, t]) => s + n + t, 0) });
+ it("the exact remaining net takes exactly the VAT left (£100.06 + £20.01 less £50.03 + £10.01: £50.03 + £10.00)", () => {
+  expect(creditFigures(final(10006, 2001, 5003, 1001), 5003)).toEqual({ tax: 1000, gross: 6003, available: 6003 });
+ });
+ it("the other rounding direction leaves no VAT penny behind (£100.04 + £20.01 less £50.02 + £10.00: £50.02 + £10.01)", () => {
+  expect(creditFigures(final(10004, 2001, 5002, 1000), 5002)).toEqual({ tax: 1001, gross: 6003, available: 6003 });
+ });
+ // Codex BA24: £400.08 + £80.02 less three stages of £100.02 + £20.00: the full £100.02 left takes the £20.02 VAT left,
+ // two pence over a fresh 20%, and its paper is a valid credit note that prints.
+ it("a full credit after three rounded stage deductions takes all the VAT left, and its credit note parses and renders", () => {
+  const { tax, gross } = creditFigures(final(40008, 8002, 30006, 6000), 10002);
+  expect([tax, gross]).toEqual([2002, 12004]);
+  const supplier = { name: "Harbour Joinery Ltd", addressLines: ["4 Quay Street", "Bristol"] };
+  const billTo = { name: "Sam Patel", email: "sam@example.test", address: { addressLines: ["7 Elm Road"], postcode: "BS6 2BB" } };
+  const document = { version: "pilot-invoice.v1", kind: "credit", number: "INV-5", issuedOn: "2027-03-05", supplyDate: "2027-03-05",
+   supplier, vatNumber: "GB123456789", billTo, site: { addressLines: ["7 Elm Road"], postcode: "BS6 2BB" },
+   lines: [{ description: "Credit for INV-4", netPence: 10002 }], netPence: 10002, taxPence: tax, totalPence: gross, billed: [],
+   due: { netPence: 10002, taxPence: tax, totalPence: gross }, corrects: { number: "INV-4", issuedOn: "2027-03-01", reason: "Work not done" } };
+  expect(() => renderPilotInvoicePdf(pilotInvoiceDocumentV1.parse(document))).not.toThrow();
+ });
+ it("credits in parts add up to exactly what was charged, never more", () => {
+  let row = final(10006, 2001, 5003, 1001);
+  const parts: [number, number][] = [];
+  for (const net of [1, 1999, 3003]) {
+   const { tax } = creditFigures(row, net);
+   parts.push([net, tax]);
+   row = final(10006, 2001, 5003, 1001, parts);
+  }
+  expect(parts.reduce((s, [n, t]) => s + n + t, 0)).toBe(6003);
+  expect(() => creditFigures(row, 1)).toThrow("CREDIT_EXCEEDS_AVAILABLE_AMOUNT");
+ });
+ it("one penny over what was charged is refused", () => {
+  expect(() => creditFigures(final(10006, 2001, 5003, 1001), 5004)).toThrow("CREDIT_EXCEEDS_AVAILABLE_AMOUNT");
+ });
+ it("an invoice with no deductions keeps main's own rule on its own figures", () => {
+  expect(creditFigures(final(10006, 2001), 10006)).toEqual({ tax: 2001, gross: 12007, available: 12007 });
+  expect(creditFigures(final(10006, 2001), 5003)).toEqual({ tax: 1001, gross: 6004, available: 12007 });
+ });
 });
