@@ -115,17 +115,25 @@ flags=$(compose exec -T web node -e '
   console.log(["NEXT_PUBLIC_JOBGUARD_V2_PROFIT", "NEXT_PUBLIC_JOBGUARD_V2_QUOTE_PROMPTS"].map(k => `${k}=${env[k] ?? "missing"}`).join(" "))' 2>&1 || true)
 [[ "$flags" == "NEXT_PUBLIC_JOBGUARD_V2_PROFIT=1 NEXT_PUBLIC_JOBGUARD_V2_QUOTE_PROMPTS=1" ]] ||
   fail "the web image was not built with both V2 screen flags (JOBGUARD_LOCAL_V2 did not reach next build): $flags"
-# The page next build rendered ahead of time is the proof JOBGUARD_ENV=pilot_no_charge reached the build itself.
-# Review Q4 B7.6: that proof needs /sign-in to be prerendered. The build's own prerender manifest says so; if a
-# change makes the page dynamic, this says exactly that (instead of a misleading "not the pilot one").
+# A page next build rendered ahead of time freezes the notice it had at build time, so none may carry the practice
+# banner (review Q4 B7.6). Since CW-47 (09643c7cd) the root layout is force-dynamic and the notice is read per request,
+# which the served /sign-in check above proves; if /sign-in is still prerendered, its built copy must be the pilot one.
+# An unreadable build (no prerender manifest) fails rather than passing.
 render=$(compose exec -T web node -e '
   const r = require("/app/apps/web/.next/prerender-manifest.json").routes["/sign-in"];
   console.log(r && r.compute === "static" ? "static" : "dynamic")' 2>&1 || true)
-[[ "$render" == static ]] ||
-  fail "/sign-in is no longer prerendered ($render): the build-time pilot check below needs another proof"
-built=$(compose exec -T web cat /app/apps/web/.next/server/app/sign-in.html 2>/dev/null || true)
-grep -q 'aria-label="Pilot notice"' <<<"$built" && ! grep -q 'aria-label="Practice sandbox notice"' <<<"$built" ||
-  fail "the sign-in page built into the image is not the pilot one (JOBGUARD_ENV did not reach next build)"
+[[ "$render" == static || "$render" == dynamic ]] || fail "the web image has no readable prerender manifest: $render"
+practice=$(compose exec -T web node -e '
+  const fs = require("fs"), path = require("path"), hits = [];
+  const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name);
+    if (e.isDirectory()) walk(p); else if (p.endsWith(".html") && fs.readFileSync(p, "utf8").includes("aria-label=\"Practice sandbox notice\"")) hits.push(p); } };
+  walk("/app/apps/web/.next/server/app"); console.log(hits.length ? hits.join(" ") : "none")' 2>&1 || true)
+[[ "$practice" == none ]] || fail "pages built into the image show the practice banner (JOBGUARD_ENV did not reach next build): $practice"
+if [[ "$render" == static ]]; then
+  built=$(compose exec -T web cat /app/apps/web/.next/server/app/sign-in.html 2>/dev/null || true)
+  grep -q 'aria-label="Pilot notice"' <<<"$built" && ! grep -q 'aria-label="Practice sandbox notice"' <<<"$built" ||
+    fail "the sign-in page built into the image is not the pilot one (JOBGUARD_ENV did not reach next build)"
+fi
 echo "ok 1c sign-in shows the pilot notice; the web image was built in V2 pilot mode"
 [[ "$(status_of /api/v2-backend/healthz)" == 200 ]] || fail "the API did not answer through the front (/api/v2-backend/healthz)"
 echo "ok 2 API through the front"
