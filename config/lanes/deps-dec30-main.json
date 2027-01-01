@@ -9,9 +9,12 @@
         "package.json",
         "pnpm-lock.yaml",
         "apps/mobile/patches/expo-cli@54.0.25.patch",
-        "tools/expo-tar.test.mjs"
+        "tools/expo-tar.test.mjs",
+        "apps/api/src/fee-collection/test-fixture.ts",
+        "apps/api/src/fee-collection/executor.test.ts",
+        "apps/api/src/fee-collection/fake-gocardless.test.ts"
       ],
-      "note": "30 Dec 2026, Ben approved early upgrades of node-forge, minimatch, tar, brace-expansion 5.1.6 and @isaacs/nonrecursive-glob-match 1.1.13 only. Keep the 14-day default. Adapt Expo CLI 54.0.25 to tar 8 archive input. No new audit exceptions.",
+      "note": "30 Dec 2026, Ben approved early upgrades of node-forge, minimatch, tar, brace-expansion 5.1.6 and @isaacs/nonrecursive-glob-match 1.1.13 only. Keep the 14-day default. Adapt Expo CLI 54.0.25 to tar 8 archive input. No new audit exceptions. 1 Jan 2027 (coordinator): this PR also carries the M4-12 new-year test fix (the fee-collection tests use the fixture clock, not the real one; was #1880/#1881, which were blocked by this PR's check and blocked it in turn), plus js-yaml 4.3.3/3.15.3, glob 14.0.9 and ws 8.23.4/7.5.16/6.2.9 (all past the 14-day rule; no new audit exceptions).",
       "test": "node --test tools/dependency-audit.test.mjs tools/expo-tar.test.mjs && node tools/dependency-audit.mjs"
     }
   }
