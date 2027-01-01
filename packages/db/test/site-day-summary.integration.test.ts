@@ -13,7 +13,19 @@ let f: FinalCheckFixture;
 beforeAll(async () => { vi.stubEnv("JOBGUARD_ENV", "synthetic_demo"); f = await createFinalCheckFixture(); }, 120000);
 afterAll(async () => { await closeFinalCheckFixture(f); vi.unstubAllEnvs(); });
 
-const today = () => siteDayWindowV1(siteDayOfV1(new Date()));
+// The window comes from the real clock, so rows are placed from its start, not from "now": a photo at now - 60 s fell in
+// the previous site day when the test ran in the first minute after 18:00 UK (#1877, 1 Jan 2027). Rows written at the
+// database's "now" (the variation) stay inside because a window about to close is skipped.
+async function today() {
+  let window = siteDayWindowV1(siteDayOfV1(new Date()));
+  const left = Date.parse(window.closesAt) - Date.now();
+  if (left < 60_000) {
+    await new Promise(resolve => setTimeout(resolve, left + 1_000));
+    window = siteDayWindowV1(siteDayOfV1(new Date()));
+  }
+  return window;
+}
+const inside = (window: { startsAt: string }, afterMs: number) => new Date(Date.parse(window.startsAt) + afterMs).toISOString();
 async function photo(tenantId: string, jobId: string, scopeItemId: string, at: string, contentType = "image/jpeg") {
   const id = randomUUID(), version = randomUUID(), sha = "d".repeat(64);
   await workTenant(f.admin, tenantId, async db => {
@@ -26,23 +38,23 @@ async function photo(tenantId: string, jobId: string, scopeItemId: string, at: s
 }
 
 it("collects the day's extras, photos and progress, and nothing from outside the window", async () => {
-  const a = await seedFinalCheckJob(f), window = today(), repository = new SiteDaySummaryRepository(f.runtime);
+  const a = await seedFinalCheckJob(f), window = await today(), repository = new SiteDaySummaryRepository(f.runtime);
   const variationId = randomUUID();
   await withTenant(f.runtime, a.context, db => insertVariationProposal(db, a.tenantId, { version: "variation-proposal.v1", id: variationId, jobId: a.jobId, scopeItemId: variationId, existingScopeItemId: null, lineageParentScopeItemId: null, captureKind: "text", captureText: "Fictional rotten joist", description: "Fictional rotten joist", suggestion: null }));
-  const inside = await photo(a.tenantId, a.jobId, a.scopeItemId, new Date(Date.now() - 60_000).toISOString());
+  const kept = await photo(a.tenantId, a.jobId, a.scopeItemId, inside(window, 1_000));
   await photo(a.tenantId, a.jobId, a.scopeItemId, new Date(Date.parse(window.startsAt) - 1).toISOString());
-  await photo(a.tenantId, a.jobId, a.scopeItemId, new Date(Date.now() - 30_000).toISOString(), "text/plain; charset=utf-8");
+  await photo(a.tenantId, a.jobId, a.scopeItemId, inside(window, 2_000), "text/plain; charset=utf-8");
   const sources = await repository.sources(a.context, a.jobId, window);
   expect(sources.issues).toEqual([{ variationId, description: "Fictional rotten joist", at: expect.any(String) }]);
-  expect(sources.photos.map(p => p.evidenceId)).toEqual([inside]);
+  expect(sources.photos.map(p => p.evidenceId)).toEqual([kept]);
   expect(sources.workDone.every(item => item.at >= window.startsAt && item.at < window.closesAt)).toBe(true);
   const earlier = siteDayWindowV1("2020-01-01");
   expect(await repository.sources(a.context, a.jobId, earlier)).toEqual({ workDone: [], issues: [], deliveries: [], photos: [] });
 });
 
 it("never shows another job's or another tenant's rows", async () => {
-  const a = await seedFinalCheckJob(f), b = await seedFinalCheckJob(f), window = today(), repository = new SiteDaySummaryRepository(f.runtime);
-  await photo(b.tenantId, b.jobId, b.scopeItemId, new Date(Date.now() - 60_000).toISOString());
+  const a = await seedFinalCheckJob(f), b = await seedFinalCheckJob(f), window = await today(), repository = new SiteDaySummaryRepository(f.runtime);
+  await photo(b.tenantId, b.jobId, b.scopeItemId, inside(window, 1_000));
   expect((await repository.sources(a.context, a.jobId, window)).photos).toEqual([]);
   const tenant = randomUUID(), user = randomUUID(), account = randomUUID(), member = randomUUID();
   await f.admin.query("INSERT INTO control_plane.tenant(id) VALUES($1)", [tenant]);
