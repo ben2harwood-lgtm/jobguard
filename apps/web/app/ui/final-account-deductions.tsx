@@ -11,6 +11,7 @@ import { jobPageFetch } from "./job-page-fetch";
  * shows that invoice's own deductions. Outside V2, or with no deposit or stage invoice issued, it shows nothing.
  */
 type Stage = { id: string; number: string; netPence: string; taxPence: string; totalPence: string; issuedOn?: string;
+  creditedNetPence?: string; creditedTaxPence?: string;
   /** The VAT number the invoice was issued under (null: the builder wasn't VAT-registered), as recorded at issue. */
   vatNumber: string | null };
 type Final = { number: string; less: { stageInvoiceId: string; number: string; netPence: string; taxPence: string }[];
@@ -30,12 +31,15 @@ export type DeductionSummary = { less: Deduction[]; leftNetPence: number; leftTa
  *   Codex Z12 P1: whether the job is invoiced net only comes from the VAT registration its invoices were issued under
  *   (2324 keeps one mode per job), never from their VAT figures: a VAT-registered job's zero-rated deposit carries no
  *   VAT, but the rest of the job still does.
+ * - CREDIT-NOTE B (2373): each deposit or stage invoice is taken off as it stands after its credit notes, as the final
+ *   invoice takes it off; one credited in full is not taken off at all.
  */
 export function deductionSummary(totals: { netPence: number; taxPence: number }, read: StageRead): DeductionSummary | null {
   const final = read.finalInvoice ?? null;
   const less: Deduction[] = final
     ? final.less.map(row => ({ number: row.number, netPence: Number(row.netPence), taxPence: Number(row.taxPence) }))
-    : read.stageInvoices.map(row => ({ number: row.number, netPence: Number(row.netPence), taxPence: Number(row.taxPence) }));
+    : read.stageInvoices.map(row => ({ number: row.number, netPence: Number(row.netPence) - Number(row.creditedNetPence ?? "0"),
+      taxPence: Number(row.taxPence) - Number(row.creditedTaxPence ?? "0") })).filter(row => row.netPence > 0);
   if (!less.length) return null;
   const vatRegistered = read.stageInvoices.some(row => row.vatNumber !== null);
   if (final && final.netDuePence !== undefined && final.taxDuePence !== undefined && final.totalDuePence !== undefined) {
@@ -53,8 +57,16 @@ const digits = /^-?\d{1,15}$/u;
 const pence = (value: unknown) => typeof value === "string" && digits.test(value);
 const row = (value: unknown) => typeof value === "object" && value !== null && typeof (value as Deduction).number === "string"
   && pence((value as Stage).netPence) && pence((value as Stage).taxPence);
-/** Codex Z12 P1: a stage row must say which VAT registration it was issued under (a VAT number, or null for none). */
-const stageRow = (value: unknown) => row(value) && (typeof (value as Stage).vatNumber === "string" || (value as Stage).vatNumber === null);
+const optional = (value: unknown) => value === undefined || pence(value);
+/**
+ * A stage row: its credited figures, when given, are whole pence and never more than the invoice (CREDIT-NOTE B), and
+ * it says which VAT registration it was issued under, a VAT number or null for none (Codex Z12 P1).
+ */
+const stageRow = (value: unknown) => row(value) && optional((value as Stage).creditedNetPence) && optional((value as Stage).creditedTaxPence)
+  && Number((value as Stage).creditedNetPence ?? "0") >= 0 && Number((value as Stage).creditedTaxPence ?? "0") >= 0
+  && Number((value as Stage).creditedNetPence ?? "0") <= Number((value as Stage).netPence)
+  && Number((value as Stage).creditedTaxPence ?? "0") <= Number((value as Stage).taxPence)
+  && (typeof (value as Stage).vatNumber === "string" || (value as Stage).vatNumber === null);
 
 /**
  * Codex Z10 P2: the stage-invoices answer, checked before it is used. Anything unexpected is refused (null) rather than

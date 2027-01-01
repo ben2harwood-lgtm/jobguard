@@ -16694,6 +16694,9 @@ const cw11cSql = readFileSync(new URL("../../packages/db/migrations/2360_v2_no_v
 const suppSql = readFileSync(new URL("../../packages/db/migrations/2368_v2_supplementary_invoice.sql", import.meta.url), "utf8");
 // CREDIT-NOTE A: 2372 reruns after 2368 (it restores 2366's guard with the credit kind), as the bootstrap does.
 const cnSql = readFileSync(new URL("../../packages/db/migrations/2372_v2_pilot_credit_note.sql", import.meta.url), "utf8");
+// CREDIT-NOTE B (2373) redefines 2322/2323's deduction writer, 2324's printed lines and 2372's document guard, so any
+// rerun of those runs 2373 after it, as the bootstrap does.
+const cnbSql = readFileSync(new URL("../../packages/db/migrations/2373_v2_stage_credit_note.sql", import.meta.url), "utf8");
 // Main's owner, SECURITY DEFINER, config and grants for the seven, read from the live catalog before 2222 (7 Dec).
 const q74Authority = {
   "app.answer_job_proof_statement": ["jobguard_migration", true, ["search_path=pg_catalog, pg_temp", "TimeZone=UTC"],
@@ -16792,6 +16795,7 @@ test("Q74: 2222 does nothing outside the V2 database and is safe to run twice", 
   await admin.query(cw11cSql);
   await admin.query(suppSql);
   await admin.query(cnSql);
+  await admin.query(cnbSql);
   // H1 IV-01b: 2344 replaces 2308's run setter and makes 2322's stage numbers per firm; it runs last every time.
   await admin.query(iv01bSql);
   assert.deepEqual(await Promise.all(names.map(q74Catalog)), before);
@@ -17899,6 +17903,7 @@ test("Q150: 2308 is safe to run twice, does nothing outside the V2 database, and
   await admin.query(cw11cSql);
   await admin.query(suppSql);
   await admin.query(cnSql);
+  await admin.query(cnbSql);
   await admin.query(iv01bSql);
   assert.deepEqual(await catalog(), before);
   assert.deepEqual(before.map(row => [row.proname, row.owner, row.runtime]), [
@@ -18895,10 +18900,11 @@ test("Q149: a draft is issued once; replay, conflict, withdrawn drafts, the VAT 
   const shortReason = await request(q149Path(draftJob), { cookies, csrf: csrfToken, body: { version: "v2-stage-receipt.reverse.v1",
     commandId: randomUUID(), paymentId: payment.paymentId, reason: "no" } });
   assert.equal(shortReason.status, 400);
-  // Credit notes aren't reachable on V2 yet, so a stage invoice can't be credited (REAL-ISSUE BLOCKER).
+  // CREDIT-NOTE B (2373): a stage invoice is credited only by a whole credit command (its own tests below); a bare one is
+  // refused as invalid and writes nothing.
   const credit = await request(q149Path(draftJob), { cookies, csrf: csrfToken, body: { version: "v2-stage-invoice.credit.v1", stageInvoiceId: first.id } });
-  assert.equal(credit.status, 409);
-  assert.equal((await credit.json()).code, "STAGE_INVOICE_CREDIT_NOT_AVAILABLE");
+  assert.equal(credit.status, 400);
+  assert.equal((await credit.json()).code, "STAGE_INVOICE_INVALID");
   // Firm B: 404 on every route, on firm A's job, invoice and payment, and nothing is written.
   const outsider = await signIn("second-builder");
   const writes = await q149Rows(draftJob);
@@ -19023,6 +19029,7 @@ test("Q149: 2322 is safe to run twice, adds one line to the final invoice routin
   await admin.query(q149bSql);
   await admin.query(q152Sql);
   await admin.query(cw11cSql);
+  await admin.query(cnbSql);
   assert.deepEqual(await catalog(), before);
   const body = before.find(row => row.proname === "issue_lock_bound_customer_invoice").prosrc;
   assert.equal(body.split("PERFORM app.v2_record_final_deductions(p_tenant,p_job,invoice_id,p_kind);").length, 2);
@@ -20032,6 +20039,7 @@ test("PILOT-INVOICE: 2366's documents are insert-only, firm-locked and must name
   // SUPP-INV's 2368 widens 2366's kinds to the invoice for extra work; it reruns after 2366, as the bootstrap does.
   await admin.query(suppSql);
   await admin.query(cnSql);
+  await admin.query(cnbSql);
   assert.deepEqual(await table(), before);
   // The number is unique per firm, never across the shared pilot tenant (landing walk 22 Dec).
   assert.deepEqual((await admin.query(`SELECT array_agg(pg_get_constraintdef(oid) ORDER BY pg_get_constraintdef(oid)) AS rules FROM pg_constraint
@@ -20155,6 +20163,7 @@ test("CW-11c: 2360 is safe to run twice, puts the no-VAT line just before main's
   assert.deepEqual(await routine(), before);
   // 2324 run again afterwards finds its line in place and changes nothing either.
   await admin.query(q152Sql);
+  await admin.query(cnbSql);
   assert.deepEqual(await routine(), before);
   const noVat = " IF app.v2_invoice_no_vat(p_tenant,p_job,p_command) THEN tax:=0; gross:=net; END IF;";
   assert.equal(before.prosrc.split(noVat).length, 2, "the no-VAT line once");
@@ -20416,6 +20425,7 @@ test("SUPP-INV: 2368 is safe to run twice, widens only the kinds, and numbers th
   await admin.query(suppSql);
   await admin.query(suppSql);
   await admin.query(cnSql);
+  await admin.query(cnbSql);
   assert.deepEqual([await catalog(), await rules()], before);
   const [routines, checks] = before;
   const issue = routines.find(row => row.proname === "issue_lock_bound_customer_invoice");
@@ -20437,6 +20447,7 @@ test("Q152: 2324 is safe to run twice, keeps the stage VAT rule, and its definer
   const before = await catalog();
   await admin.query(q152Sql);
   await admin.query(q152Sql);
+  await admin.query(cnbSql);
   assert.deepEqual(await catalog(), before);
   assert.deepEqual(before.map(row => [row.proname, row.owner, row.definer, row.runtime]), [
     ["issue_lock_bound_customer_invoice", "jobguard_migration", true, true],
@@ -21386,6 +21397,7 @@ test("CREDIT-NOTE A: 2372 is safe to run twice, keeps the credit routine's owner
   // 2368 run again (the bootstrap reruns every V2 file in order) keeps the kinds rule, and 2372 after it restores the guard.
   await admin.query(suppSql);
   await admin.query(cnSql);
+  await admin.query(cnbSql);
   assert.deepEqual([await catalog(), await rules()], before);
   const credit = before[0].find(row => row.proname === "issue_practice_customer_credit_note");
   assert.equal(credit.prosrc.split("number:=app.v2_allocate_invoice_number(p_tenant,'credit',new_id);").length, 2);
@@ -21445,6 +21457,291 @@ test("WALK-FIXES fault 9: the next invoice starts from the last issued invoice's
   // Review P3: below the job check, the repository itself (2307's firm and job RLS) shows firm B none of firm A's answers.
   const { context: theirContext } = await authenticatePracticeSession(runtime, other.sessionId);
   assert.equal(await new VatGateRepository(runtime).lastIssuedAnswers(theirContext, other.sessionId, draftJob), null);
+});
+
+// CREDIT-NOTE B (2373): credit notes against issued deposit and stage invoices. The repository the route calls, as the
+// signed-in builder, in pilot mode unless a test says otherwise (pilot freezes a plain credit note).
+const cnbStage = async (sessionId, job, body, pilot = true) => {
+  const { context } = await authorizePracticeJob(runtime, sessionId, job);
+  const repository = new StageInvoiceRepository(runtime);
+  const run = () => body.version === "v2-stage-invoice.credit-preview.v1" ? repository.previewCredit(context, job, sessionId, body)
+    : repository.issueCredit(context, job, sessionId, body);
+  return pilot ? pinvAsPilot(run) : run();
+};
+const cnbPreview = (invoice, netPence) => ({ version: "v2-stage-invoice.credit-preview.v1", stageInvoiceId: invoice.id, netPence });
+const cnbIssue = (preview, reason, changes = {}) => ({ version: "v2-stage-invoice.credit.v1", commandId: randomUUID(),
+  stageInvoiceId: preview.stageInvoiceId, netPence: Number(preview.netPence), taxPence: Number(preview.taxPence), reason, ...changes });
+const cnbCredit = async (sessionId, job, invoice, netPence, reason, pilot = true) => {
+  const preview = await cnbStage(sessionId, job, cnbPreview(invoice, netPence), pilot);
+  const command = cnbIssue(preview, reason);
+  return { preview, command, ...await cnbStage(sessionId, job, command, pilot) };
+};
+const cnbRows = async job => (await admin.query(`SELECT c.id, c.credit_number AS number, c.firm_key AS firm, c.stage_invoice_id AS stage,
+  c.net_pence::int AS net, c.tax_pence::int AS tax, c.total_pence::int AS total FROM app.v2_stage_credit_note c WHERE c.job_id = $1
+  ORDER BY c.created_at, c.id`, [job])).rows;
+const cnbRun = async stageInvoiceId => (await admin.query(`SELECT r.prefix, r.next_number::int AS next, r.firm_key AS firm
+  FROM app.v2_invoice_number_run r JOIN app.v2_stage_invoice s ON s.firm_key = r.firm_key WHERE s.id = $1`, [stageInvoiceId])).rows[0];
+const cnbGbp = pence => `${BigInt(pence) / 100n}.${String(BigInt(pence) % 100n).padStart(2, "0")}`;
+
+test("CREDIT-NOTE B done when: in pilot a builder credits the paid deposit in part and a stage invoice in full: numbers from the firm's run, the invoice's VAT, a plain credit note naming the invoice, the Money card nets off; the final invoice takes off only what is left, on both papers and in now due; the export lists each credit note", async () => {
+  const { app, draftJob, account, drafts, sessionId } = await q152Checked();
+  await pinvWithAddress(sessionId, async () => {
+    const stages = [];
+    for (const draft of drafts) stages.push((await pinvStage(sessionId, draftJob, q149Issue(draft, pinvSite))).invoice);
+    const [deposit, first, second] = stages;
+    // The customer paid the deposit in full before the mistake on it was found.
+    await app.stageInvoices.command(draftJob, q149Pay(deposit, Number(deposit.totalPence)));
+    const run = await cnbRun(deposit.id);
+    const { preview, command, credit, stageInvoices } = await cnbCredit(sessionId, draftJob, deposit, 10000, "Deposit was meant to be £100 less");
+    assert.deepEqual([preview.netPence, preview.taxPence, preview.totalPence, preview.leftNetPence, preview.invoiceNumber],
+      ["10000", "2000", "12000", String(Number(deposit.netPence) - 10000), deposit.number], "the figures shown before issuing");
+    assert.equal(credit.number, `${run.prefix}-${run.next}`, "the next number of the firm's one run");
+    assert.deepEqual([credit.netPence, credit.taxPence, credit.totalPence, credit.reason, credit.issuedOn],
+      ["10000", "2000", "12000", "Deposit was meant to be £100 less", q149Today()]);
+    const shown = stageInvoices.find(row => row.id === deposit.id);
+    assert.deepEqual([shown.creditedPence, shown.balancePence, shown.creditPence], ["12000", "0", "12000"],
+      "paid in full, so the £120 credited is now the customer's to have back");
+    assert.deepEqual(shown.credits.map(row => row.number), [credit.number]);
+    // A double tap replays the same credit note; the same command changed conflicts; a stale preview issues nothing.
+    assert.deepEqual((await cnbStage(sessionId, draftJob, command)).credit, credit);
+    await assert.rejects(cnbStage(sessionId, draftJob, { ...command, reason: "Another reason" }), { code: "STAGE_INVOICE_COMMAND_CONFLICT" });
+    // £1 more on top of the £100 takes 20p VAT (half up on the £101 credited); a command saying 19p issues nothing.
+    await assert.rejects(cnbStage(sessionId, draftJob, cnbIssue({ ...preview, netPence: "100", taxPence: "19" }, "Stale preview")),
+      { code: "STAGE_CREDIT_VAT_CHANGED" });
+    // The second stage credited in full, 1p then the rest: the two VAT figures add up to the invoice's own VAT exactly.
+    const penny = await cnbCredit(sessionId, draftJob, second, 1, "Stage priced twice");
+    const rest = await cnbCredit(sessionId, draftJob, second, Number(second.netPence) - 1, "Stage priced twice");
+    assert.equal(Number(penny.credit.taxPence) + Number(rest.credit.taxPence), Number(second.taxPence));
+    assert.equal(rest.credit.number, `${run.prefix}-${run.next + 2}`);
+    await assert.rejects(cnbStage(sessionId, draftJob, cnbPreview(second, 1)), { code: "CREDIT_EXCEEDS_AVAILABLE_AMOUNT" });
+    await assert.rejects(cnbStage(sessionId, draftJob, cnbPreview(deposit, Number(deposit.netPence) - 10000 + 1)), { code: "CREDIT_EXCEEDS_AVAILABLE_AMOUNT" });
+    assert.equal((await cnbRows(draftJob)).length, 3);
+    assert.equal((await cnbRun(deposit.id)).next, run.next + 3, "one number per credit note, none for a replay or a refusal");
+    // The plain credit note: the deposit invoice's business, VAT number, customer and site; the amounts credited.
+    const { document: depositPaper } = await pinvRead(sessionId, draftJob, deposit.id);
+    const { document, pdf } = await pinvRead(sessionId, draftJob, credit.id);
+    assert.equal(document.kind, "credit");
+    assert.equal(document.number, credit.number);
+    assert.deepEqual([document.netPence, document.taxPence, document.totalPence], [10000, 2000, 12000]);
+    assert.deepEqual(document.corrects, { number: deposit.number, issuedOn: deposit.issuedOn, reason: "Deposit was meant to be £100 less" });
+    assert.deepEqual([document.supplier, document.vatNumber, document.billTo, document.site],
+      [depositPaper.supplier, depositPaper.vatNumber, depositPaper.billTo, depositPaper.site]);
+    for (const id of [draftJob, deposit.id, credit.id]) assert.ok(!pdf.includes(id), "no ids");
+    // Codex BC1/BA3 P2: another firm can't read this frozen credit note, as the document or its PDF, even past the job
+    // check, and its accounts export doesn't list it.
+    const outsider = await signIn("second-builder");
+    const { context: theirs } = await authenticatePracticeSession(runtime, outsider.sessionId);
+    const theirPapers = new PilotInvoiceRepository(runtime, outsider.sessionId);
+    assert.equal(await pinvAsPilot(() => theirPapers.document(theirs, draftJob, credit.id)).catch(() => null), null);
+    assert.equal(await pinvAsPilot(() => theirPapers.pdf(theirs, draftJob, credit.id)).catch(() => null), null);
+    const theirExport = await new AccountsExportRepository(runtime).rows(theirs, outsider.sessionId, { version: "accounts-export-query.v1",
+      kind: "invoices", format: "xero", from: q149Today(), to: q149Today() });
+    assert.ok(!theirExport.some(row => row.kind === "credit_note" && row.invoiceNumber === deposit.number && row.number === credit.number));
+    assert.doesNotMatch(pdf, /SYNTHETIC|practice|sandbox|example\.invalid|pilot-invoice\.v1/iu);
+    for (const line of ["(Credit note) Tj", `(Credit note number: ${credit.number}) Tj`, `(Corrects invoice: ${deposit.number} of `,
+      "(Reason: Deposit was meant to be \\243100 less) Tj", "(Total credited excluding VAT: \\243100.00) Tj", "(VAT credited at 20%: \\24320.00) Tj",
+      "(Total credited: \\243120.00) Tj"]) assert.ok(pdf.includes(line), line);
+    // The Money card's facts and the job's payment state net off the credit notes.
+    const listed = await app.customerInvoice.get(draftJob);
+    const facts = Object.fromEntries(listed.stageInvoices.map(row => [row.id, row]));
+    assert.deepEqual([facts[deposit.id].creditedPence, facts[deposit.id].balancePence, facts[deposit.id].customerCreditPence], [12000, 0, 12000]);
+    assert.deepEqual([facts[second.id].creditedPence, facts[second.id].balancePence], [Number(second.totalPence), 0]);
+    assert.deepEqual([facts[first.id].creditedPence, facts[first.id].balancePence], [0, Number(first.totalPence)]);
+    // The final invoice takes off the deposit less its credit note and the first stage in full; the second, credited in
+    // full, not at all. Its frozen paper, main's paper and the money view agree to the penny.
+    await q133Issue(app, draftJob, q152Final(account));
+    const finalId = await pinvFinal(sessionId, draftJob, Q133_VAT, { kind: "site" });
+    const { rows: deducted } = await admin.query(`SELECT stage_invoice_number AS number, net_pence::text AS net, tax_pence::text AS tax
+      FROM app.v2_final_invoice_deduction WHERE final_invoice_id = $1 ORDER BY created_at, stage_invoice_number`, [finalId]);
+    const left = [[deposit.number, String(Number(deposit.netPence) - 10000), String(Number(deposit.taxPence) - 2000)],
+      [first.number, first.netPence, first.taxPence]];
+    assert.deepEqual(deducted.map(row => [row.number, row.net, row.tax]).sort(), [...left].sort());
+    const { finalInvoice } = await app.stageInvoices.read(draftJob);
+    const lessNet = left.reduce((sum, row) => sum + Number(row[1]), 0), lessTax = left.reduce((sum, row) => sum + Number(row[2]), 0);
+    assert.deepEqual([finalInvoice.netDuePence, finalInvoice.taxDuePence], [String(Number(finalInvoice.fullNetPence) - lessNet),
+      String(Number(finalInvoice.fullTaxPence) - lessTax)]);
+    const { document: finalPaper, pdf: finalPdf } = await pinvRead(sessionId, draftJob, finalId);
+    assert.deepEqual(finalPaper.billed.map(row => [row.number, String(row.netPence), String(row.taxPence), row.creditNotes ?? null]),
+      [[...left[0], [credit.number]], [...left[1], null]]);
+    assert.deepEqual([finalPaper.due.netPence, finalPaper.due.taxPence, finalPaper.due.totalPence].map(String),
+      [finalInvoice.netDuePence, finalInvoice.taxDuePence, finalInvoice.totalDuePence]);
+    assert.ok(finalPdf.includes(`less credit note ${credit.number}`));
+    assert.ok(!finalPdf.includes(`Invoice ${second.number} `), "a stage invoice credited in full isn't taken off");
+    const { rows: [mainRow] } = await admin.query("SELECT encode(pdf_bytes, 'escape') AS pdf FROM app.customer_invoice WHERE id = $1", [finalId]);
+    // Main's practice PDF cuts every row at 90 characters (0187), so with two-digit invoice numbers this row runs onto the
+    // next: read the rows joined back up, as a reader of the paper would.
+    mainRow.pdf = mainRow.pdf.replace(/\) Tj\nT\* \(/gu, "");
+    assert.ok(mainRow.pdf.includes(`Less stage invoice ${deposit.number} after credit note ${credit.number}: Net GBP: ${cnbGbp(left[0][1])} | VAT GBP: ${cnbGbp(left[0][2])}`));
+    assert.ok(mainRow.pdf.includes(`Less stage invoice ${first.number}: Net GBP: ${cnbGbp(first.netPence)} | VAT GBP: ${cnbGbp(first.taxPence)}`));
+    assert.ok(!mainRow.pdf.includes(`Less stage invoice ${second.number}`));
+    assert.ok(mainRow.pdf.includes(`Now due Net GBP: ${cnbGbp(finalInvoice.netDuePence)}`));
+    // Review P2: the job's value counts each stage invoice after its credit notes, so what's invoiced is the job's whole
+    // gross once, not the credited deposit and stage again on top.
+    const value = await app.value.read(draftJob);
+    assert.equal(value.invoicedGross.pence, Number(finalInvoice.fullNetPence) + Number(finalInvoice.fullTaxPence));
+    // Once the final invoice is issued, a deposit or stage invoice can't be credited: the final already took it off.
+    const before = await cnbRows(draftJob);
+    await assert.rejects(cnbStage(sessionId, draftJob, cnbPreview(first, 100)), { code: "STAGE_CREDIT_AFTER_FINAL" });
+    await assert.rejects(cnbStage(sessionId, draftJob, cnbIssue({ stageInvoiceId: first.id, netPence: "100", taxPence: "20" }, "Too late")),
+      { code: "STAGE_CREDIT_AFTER_FINAL" });
+    assert.deepEqual(await cnbRows(draftJob), before);
+    // The accounts export: each credit note its own negative row against its invoice, naming the customer.
+    const { context: exporter } = await authenticatePracticeSession(runtime, sessionId);
+    const exported = (await new AccountsExportRepository(runtime).rows(exporter, sessionId, { version: "accounts-export-query.v1",
+      kind: "invoices", format: "xero", from: q149Today(), to: q149Today() })).filter(row => row.kind === "credit_note"
+      && before.some(c => c.number === row.number));
+    const payer = depositPaper.billTo.name;
+    assert.deepEqual(exported.map(row => [row.number, row.netPence, row.taxPence, row.invoiceNumber, row.contact]).sort(), [
+      [credit.number, "-10000", "-2000", deposit.number, payer], [penny.credit.number, "-1", String(-BigInt(penny.credit.taxPence)), second.number, payer],
+      [rest.credit.number, String(1 - Number(second.netPence)), `-${rest.credit.taxPence}`, second.number, payer]].sort());
+    // Every credit note was recorded in the job's audit trail.
+    const { rows: [audit] } = await admin.query(`SELECT count(*)::int AS n FROM app.audit_event WHERE subject_ref = $1
+      AND event_type = 'v2.stage_credit.raised'`, [draftJob]);
+    assert.equal(audit.n, 3);
+  });
+});
+
+test("CREDIT-NOTE B: a builder who isn't VAT-registered credits a deposit net only, through the route; no VAT on the credit note", async () => {
+  const { app, draftJob, drafts, sessionId, cookies, csrfToken } = await q149Drafted({ noVat: true });
+  try { await pinvWithAddress(sessionId, async () => {
+    const deposit = (await pinvStage(sessionId, draftJob, q149Issue(drafts[0], { checklist: q152None() }))).invoice;
+    assert.equal(deposit.taxPence, "0");
+    // Through the route the Money card calls (rehearsal: no plain copy outside the pilot).
+    const previewed = await request(q149Path(draftJob), { cookies, csrf: csrfToken, body: cnbPreview(deposit, 5000) });
+    assert.equal(previewed.status, 200);
+    const preview = await previewed.json();
+    assert.deepEqual([preview.netPence, preview.taxPence, preview.totalPence, preview.vatNumber], ["5000", "0", "5000", null]);
+    const issued = await request(q149Path(draftJob), { cookies, csrf: csrfToken, body: cnbIssue(preview, "Skip hire was not needed") });
+    assert.equal(issued.status, 200);
+    const { credit } = await issued.json();
+    assert.deepEqual([credit.netPence, credit.taxPence, credit.totalPence], ["5000", "0", "5000"]);
+    // A refusal through the route is a 409 with its code; a bad command is a 400; nothing is written by either.
+    const over = await request(q149Path(draftJob), { cookies, csrf: csrfToken, body: cnbPreview(deposit, Number(deposit.netPence)) });
+    assert.deepEqual([over.status, (await over.json()).code], [409, "CREDIT_EXCEEDS_AVAILABLE_AMOUNT"]);
+    const bad = await request(q149Path(draftJob), { cookies, csrf: csrfToken, body: { ...cnbIssue(preview, "no"), reason: "no" } });
+    assert.equal(bad.status, 400);
+    assert.equal((await cnbRows(draftJob)).length, 1);
+    // In the pilot the plain credit note carries no VAT and no VAT number.
+    const { credit: frozen } = await cnbCredit(sessionId, draftJob, deposit, 1000, "Wrong skip size");
+    const { document, pdf } = await pinvRead(sessionId, draftJob, frozen.id);
+    assert.deepEqual([document.vatNumber, document.netPence, document.taxPence, document.totalPence], [null, 1000, 0, 1000]);
+    assert.ok(pdf.includes("(No VAT \\(not VAT-registered\\)) Tj"));
+    assert.ok(pdf.includes("(Total credited: \\24310.00) Tj"));
+    assert.doesNotMatch(pdf, /VAT registration number|VAT credited/u);
+  }); } finally {
+    await q133Register(app);
+  }
+});
+
+test("CREDIT-NOTE B: another firm can't preview, issue or read a credit; the database refuses a credit without its approval, past what is left or at another VAT; 2373 is safe twice", async () => {
+  const { app, draftJob, drafts, sessionId } = await q149Drafted();
+  const deposit = (await app.stageInvoices.command(draftJob, q149Issue(drafts[0]))).invoice;
+  const { credit } = await cnbCredit(sessionId, draftJob, deposit, 1000, "Wrong tile count", false);
+  // Firm B: 404 on firm A's job for every credit command and for the credit note's paper, and nothing is written.
+  const other = await signIn("second-builder");
+  for (const body of [cnbPreview(deposit, 100), cnbIssue({ stageInvoiceId: deposit.id, netPence: "100", taxPence: "20" }, "Outsider")]) {
+    assert.equal((await request(q149Path(draftJob), { cookies: other.cookies, csrf: other.csrfToken, body })).status, 404);
+  }
+  await assert.rejects(authorizePracticeJob(runtime, other.sessionId, draftJob));
+  const { context: theirs } = await authenticatePracticeSession(runtime, other.sessionId);
+  assert.deepEqual((await withTenant(runtime, theirs, db => db.$client.query("SELECT id FROM app.v2_stage_credit_note WHERE job_id = $1", [draftJob]))).rows, []);
+  assert.equal((await cnbRows(draftJob)).length, 1, "nothing written by the other firm");
+  // Straight into the table under firm A's binding, skipping the repository: refused without this credit's approval, past
+  // what is left, or at a VAT the rule doesn't give. Each leaves nothing behind.
+  const { context } = await authorizePracticeJob(runtime, sessionId, draftJob);
+  const credential = createHash("sha256").update(sessionId).digest("hex");
+  const builder = (await withTenant(runtime, context, db => db.$client.query("SELECT app.v2_work_plan_editor($1) AS id", [credential]))).rows[0].id;
+  assert.ok(builder, "the bound session's builder");
+  // Codex BC1/BA3 P1: an approval covers exactly one credit; `approved` changes what it was given, the row is the rest.
+  const direct = (net, tax, { approve = true, approved = {}, row = {} } = {}) => withTenant(runtime, context, async db => {
+    const digest = createHash("sha256").update(randomUUID()).digest("hex"), command = randomUUID();
+    const given = { stage: deposit.id, command, digest, net, tax, reason: "Direct insert", credential, ...approved };
+    const authorization = approve ? (await db.$client.query("SELECT app.v2_stage_credit_approve($1, $2, $3, $4, $5, $6, $7, $8) AS id",
+      [draftJob, given.stage, given.command, given.digest, String(given.net), String(given.tax), given.reason, given.credential])).rows[0].id
+      : randomUUID();
+    const insert = { stage: deposit.id, command, digest, net, tax, reason: "Direct insert", actor: builder, ...row };
+    await db.$client.query(`INSERT INTO app.v2_stage_credit_note (tenant_id, firm_key, id, job_id, stage_invoice_id, command_id,
+        request_digest, reason, net_pence, tax_pence, total_pence, actor_membership_id, authorization_id)
+      VALUES ($1, app.current_firm_profile_key(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+    [context.tenantId, randomUUID(), draftJob, insert.stage, insert.command, insert.digest, insert.reason, String(insert.net),
+      String(insert.tax), String(insert.net + insert.tax), insert.actor, authorization]);
+  });
+  // A second stage invoice on the same job, so an approval for one can be tried on the other.
+  const other2 = (await app.stageInvoices.command(draftJob, q149Issue(drafts[1]))).invoice;
+  await assert.rejects(direct(1000, 200, { approve: false }), /STAGE_CREDIT_UNAUTHORIZED/u);
+  // Same total, each approved field changed on its own: another stage, command, split, reason or builder is refused.
+  await assert.rejects(direct(1000, 200, { row: { stage: other2.id } }), /STAGE_CREDIT_UNAUTHORIZED/u);
+  await assert.rejects(direct(1000, 200, { row: { command: randomUUID() } }), /STAGE_CREDIT_UNAUTHORIZED/u);
+  await assert.rejects(direct(1000, 200, { approved: { net: 1100, tax: 100 } }), /STAGE_CREDIT_UNAUTHORIZED|STAGE_CREDIT_VAT_CHANGED/u);
+  await assert.rejects(direct(1000, 200, { row: { reason: "Another reason" } }), /STAGE_CREDIT_UNAUTHORIZED/u);
+  await assert.rejects(direct(1000, 200, { row: { actor: CN_ACTOR } }), /STAGE_CREDIT_UNAUTHORIZED/u);
+  await assert.rejects(direct(1000, 200, { row: { digest: createHash("sha256").update("other").digest("hex") } }), /STAGE_CREDIT_UNAUTHORIZED/u);
+  // An approval asked for with a credential that isn't a builder of this firm is refused outright.
+  await assert.rejects(direct(1000, 200, { approved: { credential: "f".repeat(64) } }), /FORBIDDEN/u);
+  await assert.rejects(direct(1000, 201), /STAGE_CREDIT_VAT_CHANGED/u);
+  await assert.rejects(direct(Number(deposit.netPence), Number(deposit.taxPence)), /CREDIT_EXCEEDS_AVAILABLE_AMOUNT/u);
+  await assert.rejects(withTenant(runtime, context, db => db.$client.query("UPDATE app.v2_stage_credit_note SET reason = 'Changed' WHERE id = $1",
+    [credit.id])), /V2_STAGE_INVOICE_IMMUTABLE|permission denied/u);
+  assert.equal((await cnbRows(draftJob)).length, 1);
+  // The approval routine only approves the firm's own stage invoice on this job.
+  await assert.rejects(withTenant(runtime, theirs, db => db.$client.query("SELECT app.v2_stage_credit_approve($1, $2, $3, $4, $5, $6, $7, $8)",
+    [draftJob, deposit.id, randomUUID(), "a".repeat(64), "100", "20", "Outsider", createHash("sha256").update(other.sessionId).digest("hex")])), /FORBIDDEN/u);
+  // 2373 twice (after 2372, as the bootstrap runs it) changes nothing; the table stays firm-locked and insert-only.
+  const catalog = async () => (await admin.query(`SELECT p.proname, p.prosrc, p.proowner::regrole::text AS owner, p.prosecdef AS definer,
+      has_function_privilege('jobguard_runtime', p.oid, 'EXECUTE') AS runtime FROM pg_proc p WHERE p.pronamespace = 'app'::regnamespace
+      AND p.proname IN ('v2_stage_credit_number', 'v2_stage_credit_approve', 'v2_stage_credit_binding', 'v2_stage_credit_guard', 'v2_record_final_deductions',
+        'v2_final_deduction_text', 'v2_pilot_invoice_document_guard') ORDER BY p.proname`)).rows;
+  const table = async () => (await admin.query(`SELECT c.relrowsecurity AS rls, c.relforcerowsecurity AS forced,
+      has_table_privilege('jobguard_runtime', c.oid, 'SELECT') AS can_select, has_table_privilege('jobguard_runtime', c.oid, 'INSERT') AS can_insert,
+      has_table_privilege('jobguard_runtime', c.oid, 'UPDATE') AS can_update, has_table_privilege('jobguard_runtime', c.oid, 'DELETE') AS can_delete,
+      (SELECT array_agg(p.polname::text || ':' || p.polpermissive::text ORDER BY p.polname) FROM pg_policy p WHERE p.polrelid = c.oid) AS policies
+    FROM pg_class c WHERE c.oid = 'app.v2_stage_credit_note'::regclass`)).rows[0];
+  const before = [await catalog(), await table()];
+  await admin.query(cnbSql);
+  await admin.query(cnbSql);
+  await admin.query(cnSql);
+  await admin.query(cnbSql);
+  assert.deepEqual([await catalog(), await table()], before);
+  assert.deepEqual(before[0].map(row => [row.proname, row.owner, row.definer, row.runtime]), [
+    ["v2_final_deduction_text", "jobguard_migration", true, false],
+    ["v2_pilot_invoice_document_guard", "jobguard_migration", false, false],
+    ["v2_record_final_deductions", "jobguard_migration", true, false],
+    ["v2_stage_credit_approve", "jobguard_migration", true, true],
+    ["v2_stage_credit_binding", "jobguard_migration", false, true],
+    ["v2_stage_credit_guard", "jobguard_migration", false, false],
+    ["v2_stage_credit_number", "jobguard_migration", true, true]]);
+  assert.deepEqual(before[1], { rls: true, forced: true, can_select: true, can_insert: true, can_update: false, can_delete: false,
+    policies: ["v2_practice_firm:false", "v2_stage_credit_note_owner:true", "v2_stage_credit_note_runtime:true"] });
+  assert.match(before[0].find(row => row.proname === "v2_pilot_invoice_document_guard").prosrc, /v2_stage_credit_note/u);
+  // Review P3: at most 20 credit notes on one invoice, so the final invoice's copy can name them all. With 19, a 20th
+  // that leaves something is refused, in the app and in the table; one that takes all that's left goes through.
+  for (let n = 1; n < 19; n += 1) await cnbCredit(sessionId, draftJob, deposit, 1, `Small correction ${n}`, false);
+  assert.equal((await cnbRows(draftJob)).length, 19);
+  await assert.rejects(cnbStage(sessionId, draftJob, cnbPreview(deposit, 1), false), { code: "STAGE_CREDIT_LIMIT" });
+  const [stageNow] = (await app.stageInvoices.read(draftJob)).stageInvoices.filter(row => row.id === deposit.id);
+  const allLeft = Number(stageNow.netPence) - Number(stageNow.creditedNetPence);
+  await assert.rejects(direct(1, 0), /STAGE_CREDIT_LIMIT/u);
+  const last = await cnbCredit(sessionId, draftJob, deposit, allLeft, "Credited in full", false);
+  assert.equal(Number(last.credit.netPence), allLeft);
+  assert.equal((await cnbRows(draftJob)).length, 20);
+  await assert.rejects(cnbStage(sessionId, draftJob, cnbPreview(deposit, 1), false), { code: "CREDIT_EXCEEDS_AVAILABLE_AMOUNT" });
+  // Codex BC1/BA3 P2: at the same time. Two credits on the second stage invoice that together pass what is left: one
+  // goes through, the other is refused, and the stage is never over-credited. The same command sent twice at once
+  // issues one credit note, and both answers name it.
+  const half = Math.floor(Number(other2.netPence) / 2) + 1;
+  const previewOf = await cnbStage(sessionId, draftJob, cnbPreview(other2, half), false);
+  const raced = await Promise.allSettled([cnbStage(sessionId, draftJob, cnbIssue(previewOf, "Race one"), false),
+    cnbStage(sessionId, draftJob, cnbIssue(previewOf, "Race two"), false)]);
+  assert.deepEqual(raced.map(r => r.status).sort(), ["fulfilled", "rejected"]);
+  assert.match(String(raced.find(r => r.status === "rejected").reason?.code), /CREDIT_EXCEEDS_AVAILABLE_AMOUNT|STAGE_CREDIT_VAT_CHANGED/u);
+  const { rows: [sum] } = await admin.query(`SELECT sum(net_pence)::bigint AS net, sum(tax_pence)::bigint AS tax, count(*)::int AS n
+    FROM app.v2_stage_credit_note WHERE stage_invoice_id = $1`, [other2.id]);
+  assert.deepEqual([Number(sum.net), Number(sum.tax), sum.n], [half, Number(previewOf.taxPence), 1]);
+  const small = await cnbStage(sessionId, draftJob, cnbPreview(other2, 100), false);
+  const twice = cnbIssue(small, "Sent twice at once");
+  const both = await Promise.all([cnbStage(sessionId, draftJob, twice, false), cnbStage(sessionId, draftJob, twice, false)]);
+  assert.equal(both[0].credit.id, both[1].credit.id);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_stage_credit_note WHERE command_id = $1", [twice.commandId])).rows[0].n, 1);
 });
 
 // must stay the last test: it signs the cached builder out

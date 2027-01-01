@@ -156,6 +156,29 @@ describe("CREDIT-NOTE A document", () => {
   });
 });
 
+describe("CREDIT-NOTE B document", () => {
+  it("a final invoice names the credit notes behind a stage invoice it takes off, on the amount left", () => {
+    const base = final();
+    const billed = [{ ...base.billed[0]!, netPence: 100_000, taxPence: 20_000, totalPence: 120_000, creditNotes: ["INV-5"] },
+      { ...base.billed[1]!, creditNotes: ["INV-6", "INV-7"] }];
+    const less = (key: "netPence" | "taxPence" | "totalPence") => billed.reduce((sum, row) => sum + row[key], 0);
+    const document = { ...base, billed, due: { netPence: base.netPence - less("netPence"), taxPence: base.taxPence - less("taxPence"),
+      totalPence: base.totalPence - less("totalPence") } };
+    const rows = pilotInvoiceText(document);
+    // A long line wraps onto the next, as every long line on the paper does.
+    expect(rows.join(" ")).toContain("Invoice INV-1 of 04/01/2027, less credit note INV-5: £1,000.00 + VAT £200.00 = £1,200.00");
+    expect(rows.join(" ")).toContain("Invoice INV-2 of 01/02/2027, less credit notes INV-6, INV-7: £2,000.01");
+    expect(pilotInvoiceText(final())).toContain("Invoice INV-1 of 04/01/2027: £1,234.57 + VAT £246.91 = £1,481.48");
+    expect(pilotInvoiceDocumentV1.safeParse({ ...document, billed: [{ ...billed[0]!, creditNotes: [] }, billed[1]] }).success).toBe(false);
+  });
+  it("a credit note of a deposit invoice is a credit note like any other", () => {
+    const rows = pilotInvoiceText(credit({ lines: [{ description: "Credit against deposit invoice INV-1", netPence: 10_000 }],
+      corrects: { number: "INV-1", issuedOn: "2027-01-04", reason: "Deposit was meant to be £900" } }));
+    expect(rows).toContain("Corrects invoice: INV-1 of 04/01/2027");
+    expect(rows).toContain("Credit against deposit invoice INV-1 | 20% | £100.00");
+  });
+});
+
 // Codex BA24: whole account £400.08 + £80.02; three stages of £100.02 + £20.00 each taken off; the final invoice's £100.02
 // left carries £20.02 VAT. A full credit takes exactly that, and its paper parses and prints.
 describe("CREDIT-NOTE A: a full credit after several rounded stage deductions", () => {

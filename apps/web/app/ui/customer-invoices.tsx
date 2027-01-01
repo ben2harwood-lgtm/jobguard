@@ -9,6 +9,7 @@ import { FINAL_CHECK_CHANGED_EVENT } from "./final-check-reveal-view";
 import { CustomerInvoicePayNow } from "./pay-now-synthetic";
 import { PilotInvoiceDownload, PilotInvoiceFacts } from "./pilot-invoice-facts";
 import { PilotStageReceipts } from "./pilot-receipts";
+import { PilotStageCreditNotes } from "./pilot-stage-credit-notes";
 // A saved-history refresh or account rebuild can remount an issuer. Neither
 // authorises a second command after a lost response in this page session.
 const uncertainIssues = new WeakMap<Window, Set<string>>();
@@ -112,9 +113,14 @@ function PracticeCustomerInvoices({jobId,finalAccount,designed,issueElsewhere}:{
   </article>)}
   {(view.stageInvoices??[]).map(stage=><article key={stage.id} data-testid="pilot-stage-invoice">
    <PilotInvoiceFacts number={stage.number} kind={stage.kind} billTo={stage.billTo} copy={stage.copy}/><dl>
-    <div><dt>Invoice total</dt><dd>{plainPounds(stage.totalPence)}</dd></div><div><dt>Balance due</dt><dd>{plainPounds(stage.balancePence)}</dd></div></dl>
+    <div><dt>Invoice total</dt><dd>{plainPounds(stage.totalPence)}</dd></div>
+    {/* CREDIT-NOTE B: what credit notes took off this invoice; the balance below is already net of it. */}
+    {stage.creditedPence>0&&<div><dt>Less credit notes</dt><dd data-testid="pilot-stage-credited">{plainPounds(stage.creditedPence)}</dd></div>}
+    <div><dt>Balance due</dt><dd>{plainPounds(stage.balancePence)}</dd></div></dl>
    <PilotInvoiceDownload href={`/api/jobs/${jobId}/stage-invoices/${stage.id}/pdf`} number={stage.number} copy={stage.copy} designed={designed}/>
-   <PilotStageReceipts key={stage.id} jobId={jobId} stageInvoiceId={stage.id} cardBalance={stage.balancePence} designed={designed} onChanged={()=>void load(true)}/>
+   {/* Keyed by what is credited, so a new credit note re-reads the balance the receipts panel offers. */}
+   <PilotStageReceipts key={`${stage.id}:${stage.creditedPence}`} jobId={jobId} stageInvoiceId={stage.id} cardBalance={stage.balancePence} designed={designed} onChanged={()=>void load(true)}/>
+   <PilotStageCreditNotes jobId={jobId} stageInvoiceId={stage.id} designed={designed} onChanged={()=>void load(true)}/>
   </article>)}
   {error&&<p role="alert" data-error-code={errorCode}>{error}</p>}
   {error&&<button className={designed ? "btn" : undefined} type="button" disabled={busy} onClick={()=>void load(true)}>Refresh saved invoice history</button>}

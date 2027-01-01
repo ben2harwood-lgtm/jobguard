@@ -186,6 +186,15 @@ const reads: Record<AccountsExportKind, string> = {
       JOIN app.customer_invoice i ON (i.tenant_id, i.job_id, i.id) = (c.tenant_id, c.job_id, c.invoice_id)
       JOIN app.job j ON (j.tenant_id, j.id) = (c.tenant_id, c.job_id)
       WHERE (c.created_at AT TIME ZONE 'Europe/London')::date BETWEEN $1::date AND $2::date
+      UNION ALL
+      -- CREDIT-NOTE B (2373): a credit note against a deposit or stage invoice, its own row on the day it was issued,
+      -- negative like every credit note here. The customer is the one on its frozen copy, else the invoice's.
+      SELECT 'credit_note', c.credit_number, to_char(c.issued_on, 'YYYY-MM-DD'), c.issued_on,
+        coalesce(${stagePayer("c")}, ${stagePayer("s")}), j.title, (-c.net_pence)::text, (-c.tax_pence)::text, s.invoice_number
+      FROM app.v2_stage_credit_note c
+      JOIN app.v2_stage_invoice s ON (s.tenant_id, s.job_id, s.id) = (c.tenant_id, c.job_id, c.stage_invoice_id)
+      JOIN app.job j ON (j.tenant_id, j.id) = (c.tenant_id, c.job_id)
+      WHERE c.issued_on BETWEEN $1::date AND $2::date
     ) sales ORDER BY sort_day, number COLLATE "C" LIMIT $3`,
   payments: `
     SELECT * FROM (

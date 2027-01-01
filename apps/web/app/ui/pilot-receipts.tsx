@@ -2,7 +2,7 @@
 import * as React from "react";
 import { jobPageFetch as fetch } from "./job-page-fetch";
 import { isReceiptDate, parseReceiptPounds, pilotStageReceiptsViewV1 } from "@jobguard/api/customer-invoice-contracts";
-import { notifyInvoiceChanged } from "./customer-payment-status";
+import { INVOICE_CHANGED_EVENT, notifyInvoiceChanged } from "./customer-payment-status";
 
 // PILOT-RECEIPTS (pilot only). A builder records money the customer has already paid them outside Complete Works (a bank
 // transfer, cash, a cheque), or puts right one recorded by mistake. Nothing here takes a payment or sends anything.
@@ -128,13 +128,13 @@ const isUndo = (v: Record<string, unknown>) => typeof v.paymentId === "string" &
 /** listVersion: goes up each time the wrapper takes a fresh payments list from the server (a read, or a readable reply to a
  *  command). After any payment or undo that may have changed something, every money action waits until the list has been
  *  read again, so each decision (the overpayment question included) is made against the server's balance. */
-export function PilotReceiptPanel({ cardBalance, balancePence, receipts, busy, error, designed, onRecord, onUndo, onCheckAgain, testId, pendingKey, refreshing = false, listVersion = 0, listMark }: {
+export function PilotReceiptPanel({ cardBalance, balancePence, receipts, busy, error, designed, onRecord, onUndo, onCheckAgain, testId, pendingKey, readFailed = false, refreshing = false, listVersion = 0, listMark }: {
   cardBalance?: number | undefined; balancePence: number; receipts: PilotReceipt[]; busy: boolean; error: string; designed?: boolean | undefined; refreshing?: boolean | undefined;
   onRecord: (entry: PilotReceiptEntry) => Promise<PilotRecordOutcome>; onUndo: (entry: PilotUndoEntry) => Promise<PilotRecordOutcome>;
   onCheckAgain: () => Promise<boolean>; testId?: string | undefined; pendingKey?: string | undefined; listVersion?: number | undefined;
   /** The page's command count when the list on screen was read (receiptWriteMark). Without one, only this panel's own
    *  commands are counted. */
-  listMark?: ReceiptWriteMark | undefined;
+  listMark?: ReceiptWriteMark | undefined; readFailed?: boolean;
 }) {
   const [amount, setAmount] = React.useState(() => amountText(balancePence));
   const [paidOn, setPaidOn] = React.useState(today);
@@ -208,7 +208,7 @@ export function PilotReceiptPanel({ cardBalance, balancePence, receipts, busy, e
     document.addEventListener("visibilitychange", visible);
     return () => { window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", visible); };
   }, [listVersion, onCheckAgain]);
-  const stale = cardChanged || refreshing || (writeVersion !== null && listVersion <= writeVersion) || liveStale();
+  const stale = readFailed || cardChanged || refreshing || (writeVersion !== null && listVersion <= writeVersion) || liveStale();
   const disabled = busy || stale;
   const held = pending !== null || undoPending !== null;
   async function send(entry: PilotReceiptEntry) {
@@ -371,13 +371,22 @@ export function PilotStageReceipts({ jobId, stageInvoiceId, designed, onChanged,
   React.useEffect(() => { active.current = true; void load(); return () => { active.current = false; sequence.current++; }; }, [load]);
   // The answer to this exact command: a 2xx reply (first time or the server's replay of the same command id) means it is saved;
   // a 4xx means it was not; anything else is unknown, and the panel keeps the payment to send again unchanged.
+  // A credit or payment can be recorded through either panel for this stage.
+  React.useEffect(() => {
+    const changed = (event: Event) => {
+      if ((event as CustomEvent<{ jobId?: string }>).detail?.jobId === jobId && !writing.current) void load();
+    };
+    window.addEventListener(INVOICE_CHANGED_EVENT, changed);
+    return () => window.removeEventListener(INVOICE_CHANGED_EVENT, changed);
+  }, [jobId, load]);
+
   async function send(body: Record<string, unknown>): Promise<PilotRecordOutcome> {
     // One press at a time: a second tap while the first is on its way does nothing.
     if (writing.current) return "refused";
     writing.current = true; setBusy(true); setError("");
     const current = ++sequence.current;
     // An undo whose answer is lost says so; undoing it again is safe (an undone payment can't be undone twice).
-    const unknown = (): PilotRecordOutcome => { if (active.current && String(body.version).includes("reverse")) setError(PILOT_RECEIPT_WORDS.unknown); return "unknown"; };
+    const unknown = (): PilotRecordOutcome => { notifyInvoiceChanged(jobId); if (active.current && String(body.version).includes("reverse")) setError(PILOT_RECEIPT_WORDS.unknown); return "unknown"; };
     // Counted for the whole page until its answer is in, even if this panel closes meanwhile (round 4).
     let ended = false;
     const end = () => { if (!ended) { ended = true; endReceiptWrite(writeKey); } };
@@ -409,7 +418,7 @@ export function PilotStageReceipts({ jobId, stageInvoiceId, designed, onChanged,
     <button className={designed ? "btn" : undefined} type="button" onClick={() => void load()}>Try again</button></section>
     : <section aria-live="polite"><h4>{PILOT_RECEIPT_WORDS.heading}</h4><p>Loading payments…</p></section>;
   return <PilotReceiptPanel cardBalance={cardBalance} testId="pilot-stage-receipts" pendingKey={`${jobId}:${stageInvoiceId}`} balancePence={stage.balancePence} receipts={stage.receipts}
-    busy={busy} refreshing={refreshing} error={error || readError} designed={designed} listVersion={listVersion} listMark={listMark}
+    busy={busy} refreshing={refreshing} error={error || readError} designed={designed} listVersion={listVersion} listMark={listMark} readFailed={failed}
     onRecord={entry => send({ version: "v2-stage-receipt.record.v1", stageInvoiceId, ...entry })}
     onUndo={entry => send({ version: "v2-stage-receipt.reverse.v1", ...entry })}
     onCheckAgain={load} />;
