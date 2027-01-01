@@ -155,7 +155,7 @@ test("P1a/P1c real PostgreSQL: complete empty pilot schema, immutable marker, up
       const { inviteFirstOwner } = await import("./pilot-operator.mjs");
       const { roomsQuote, sqeLayout } = await import("./test/rooms-quote.mjs");
       const { PersistedAuthProvider } = await import("../../apps/api/dist/auth/index.js");
-      const { IdentityRepository, enterLinkedPracticeCompany, QuoteDeliveryRepository } = await import("../../packages/db/dist/index.js");
+      const { DEMO_TENANT_ID, IdentityRepository, enterLinkedPracticeCompany, QuoteDeliveryRepository } = await import("../../packages/db/dist/index.js");
       const conn = { host: "127.0.0.1", port, database: "jobguard_v2_local", max: 3 };
       const identity = new Pool({ ...conn, user: "jobguard_identity", password: targets.logins.identity });
       const runtime = new Pool({ ...conn, user: "jobguard_runtime", password: targets.runtimePassword });
@@ -175,7 +175,7 @@ test("P1a/P1c real PostgreSQL: complete empty pilot schema, immutable marker, up
         const sessionId = await enterLinkedPracticeCompany(identity, session.sessionToken, secret,
           { version: "linked-practice-company.v1", action: "enter" });
         const recipient = "customer@jobguard-v2.invalid";
-        const { app, context, jobId, ids, save } = await roomsQuote(runtime, sessionId, recipient);
+        const { app, context, jobId, ids, save } = await roomsQuote(runtime, sessionId, recipient, undefined, DEMO_TENANT_ID);
         await save(0, sqeLayout("itemised")(ids));
         const repo = new QuoteDeliveryRepository(runtime);
         const preview = () => repo.preview(context, jobId, recipient);

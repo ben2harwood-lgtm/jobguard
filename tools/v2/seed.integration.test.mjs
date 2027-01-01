@@ -9093,7 +9093,7 @@ test("AUTH-1 the 2136 migration is safe to run twice", async () => {
 import { roomsQuote, sqeLayout, sqeRooms } from "./test/rooms-quote.mjs";
 async function sqeQuote(localPart = "builder", email = "rooms@jobguard-v2.invalid", rooms = sqeRooms) {
   const { sessionId } = await signIn(localPart);
-  return roomsQuote(runtime, sessionId, email, rooms);
+  return roomsQuote(runtime, sessionId, email, rooms, DEMO_TENANT_ID);
 }
 const sqeSnapshot = async documentId => (await admin.query(
   "SELECT snapshot, content_hash FROM app.quote_document_version WHERE id=$1", [documentId])).rows[0];
