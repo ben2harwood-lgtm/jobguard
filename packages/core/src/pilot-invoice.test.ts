@@ -52,6 +52,17 @@ describe("PILOT-INVOICE document", () => {
     expect(() => pilotInvoiceDocumentV1.parse(deposit({ billed: final().billed }))).toThrow(/PILOT_INVOICE_BILLED_ON_STAGE/u);
   });
 
+  it("SUPP-INV: an invoice for extra work agreed after the final invoice bills only those extras, with its own VAT and no deductions", () => {
+    const extras = deposit({ kind: "supplementary", number: "INV-4", issuedOn: "2027-03-08", supplyDate: "2027-02-26",
+      lines: [{ description: "Extra socket by the back door", netPence: 15_000 }], netPence: 15_000, taxPence: 3_000, totalPence: 18_000,
+      due: { netPence: 15_000, taxPence: 3_000, totalPence: 18_000 } });
+    const rows = pilotInvoiceText(extras);
+    for (const row of ["Invoice number: INV-4", "For: Extra work agreed after the final invoice", "Extra socket by the back door | 20% | £150.00",
+      "Total excluding VAT: £150.00", "VAT at 20%: £30.00", "Total: £180.00", "Amount due: £180.00"]) expect(rows).toContain(row);
+    expect(rows.join("\n")).not.toContain("Already invoiced");
+    expect(() => pilotInvoiceDocumentV1.parse({ ...extras, billed: final().billed })).toThrow(/PILOT_INVOICE_BILLED_ON_STAGE/u);
+  });
+
   it("a firm that isn't VAT-registered shows no VAT and no VAT number", () => {
     const text = pilotInvoiceText(final(false)).join("\n");
     expect(text).not.toMatch(/VAT registration number|VAT at 20%|VAT now due|\+ VAT/u);

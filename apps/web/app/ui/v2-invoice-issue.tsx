@@ -20,6 +20,9 @@ import { PilotStageReceipts } from "./pilot-receipts";
  * full VAT invoice shows the customer's address and Complete Works keeps none for the customer. Rehearsal asks nothing new.
  * PILOT-STAGE-ISSUE (pilot only): with a stage, the same panel issues that deposit or stage draft as an invoice, asking the
  * same questions, through the stage-invoices route. Outside the pilot it shows nothing there (stage invoices stay as they were).
+ * SUPP-INV: with `extra` (a final account newer than the locked one, holding extras agreed since), once the final invoice
+ * is issued the same panel issues an invoice for that extra work ('supplementary', 2368): the same questions, the next
+ * number of the same run, its own VAT. Before the final invoice is issued it shows nothing.
  */
 type Registration = { revision: number; registered: boolean; vatNumber: string | null } | null;
 type Run = { prefix: string; nextNumber: number; highestIssued: number; revision: number } | null;
@@ -55,10 +58,10 @@ export function billingFrom(choice: "" | "site" | "other", lines: string, postco
     ? { kind: "other", addressLines, postcode: postcode.trim().toUpperCase() } : null;
 }
 export function v2IssueCommand(commandId: string, locked: LockedRevision, vatNumber: string, answers: Answers, issuedOn = today(),
-  billingAddress: BillingAddress | null = null, adaptationOrMobilityWork: boolean | null = null) {
+  billingAddress: BillingAddress | null = null, adaptationOrMobilityWork: boolean | null = null, invoiceKind: "final" | "supplementary" = "final") {
   return { version: "v2-final-invoice.issue.v1", ...(billingAddress ? { billingAddress } : {}),
     issue: { version: "lock-bound-invoice.issue.v1", commandId, finalAccountRevisionId: locked.id, expectedSourceHash: locked.sourceHash,
-      invoiceKind: "final", recipient: "practice-customer@example.invalid", issuedOn },
+      invoiceKind, recipient: "practice-customer@example.invalid", issuedOn },
     checklist: { version: "v2-vat-checklist.v1", vatNumberShown: vatNumber, ...answers,
       ...(adaptationOrMobilityWork === null ? {} : { adaptationOrMobilityWork }) } };
 }
@@ -85,27 +88,40 @@ export function v2IssueRefusal(body: { code?: string; reason?: string } | null):
     case "STAGE_DRAFT_ALREADY_ISSUED": return "This draft has already been issued. Reload to see its invoice.";
     case "STAGE_INVOICE_AFTER_FINAL": return "The final invoice is already issued, so this draft can't be issued. Nothing was issued.";
     case "STAGE_DRAFT_NOT_LIVE": return "This draft was withdrawn or replaced. Nothing was issued.";
+    case "FINAL_INVOICE_FIRST": case "SUPPLEMENTARY_INVOICE_BASE_REQUIRED": return "Issue the final invoice first. Extra work agreed after it goes on its own invoice. Nothing was issued.";
+    case "SUPPLEMENTARY_INVOICE_NO_NEW_LINES":
+      return "There's no extra work to bill yet. Nothing was issued.";
     default: return "Complete Works refused this invoice. Nothing was issued. Check the saved account and try again.";
   }
 }
 
 type IssueProps = { jobId: string; locked?: LockedRevision | null; blocked?: boolean;
-  onV2?: (v2: boolean) => void; stage?: StageToIssue | undefined; /** true issued, false not issued, null couldn't check (Codex BK4: Withdraw stays off until a read says). */
-  onStageIssued?: ((issued: boolean | null) => void) | undefined };
+  onV2?: (v2: boolean) => void; stage?: StageToIssue | undefined; extra?: LockedRevision | undefined; onStageIssued?: ((issued: boolean | null) => void) | undefined;
+  onIssued?: ((issued: boolean) => void) | undefined };
 
 /**
  * Outside review: keyed by job, so the panel starts afresh on another job. No VAT answer, issued state, pending command
  * or saved-invoice read of one job can carry to the next.
  */
+/** SUPP-INV, outside review P2: a builder who isn't VAT-registered is never told the extras invoice carries VAT. */
+const stageId = (stage: StageToIssue) => `stage:${stage.quoteRevisionId}/${stage.stageIndex}/${stage.draftNo}`;
+
+export function extraInvoiceNote(registered: boolean) {
+  return `The extra work agreed after the final invoice goes on its own invoice, with its own number${registered ? " and VAT" : ""}.`;
+}
+
 export function V2InvoiceIssue(props: IssueProps) {
   return <V2InvoiceIssuePanel key={props.jobId} {...props}/>;
 }
 
-function V2InvoiceIssuePanel({ jobId, locked = null, blocked = false, onV2, stage, onStageIssued }: IssueProps) {
+function V2InvoiceIssuePanel({ jobId, locked = null, blocked = false, onV2, stage, extra, onStageIssued, onIssued }: IssueProps) {
   // The stage arrives as a new object on each render; reads key on its draft so they don't repeat every render.
   const stageRef = useRef(stage); stageRef.current = stage;
   const onStageIssuedRef = useRef(onStageIssued); onStageIssuedRef.current = onStageIssued;
+  const onIssuedRef = useRef(onIssued); onIssuedRef.current = onIssued;
   const stageKey = stage ? `${stage.quoteRevisionId}/${stage.stageIndex}/${stage.draftNo}` : "";
+  const extraRef = useRef(extra); extraRef.current = extra;
+  const extraKey = extra ? `${extra.id}/${extra.sourceHash}` : "";
   const [state, setState] = useState<{ registration: Registration; run: Run; issued: Issued; pilot: boolean } | "loading" | "not_v2" | "not_owner" | "failed">("loading");
   const [draft, setDraft] = useState<DraftAnswers>(UNANSWERED);
   const [vatText, setVatText] = useState(""), [prefix, setPrefix] = useState(""), [next, setNext] = useState("1");
@@ -114,17 +130,23 @@ function V2InvoiceIssuePanel({ jobId, locked = null, blocked = false, onV2, stag
   const [billingChoice, setBillingChoice] = useState<"" | "site" | "other">(""), [billingLines, setBillingLines] = useState(""), [billingPostcode, setBillingPostcode] = useState("");
   // Outside review V9: once an issue is accepted the form never comes back. Until the saved history shows its number,
   // the panel says it was issued and offers to check again.
-  const [confirming, setConfirming] = useState(false);
+  // SUPP-INV: kept per target (a stage draft, the final account or the extra work), as accepted is.
+  const [confirming, setConfirming] = useState<string | null>(null);
   // One command per issue, kept until its answer is read, so a retry after a lost answer replays instead of issuing twice.
   const pending = useRef<{ commandId: string; body: string } | null>(null);
   // Only the latest read may set the panel, so a slow earlier one can't replace it. Once an issue is accepted, no second
   // command is sent while the saved history catches up (outside review P2).
-  const reads = useRef(0), accepted = useRef(false);
+  // The latch names the invoice it issued (a stage draft, or the final account revision), so a later one on the same
+  // panel, such as the extras invoice after the final one, is not blocked (second review P2).
+  const reads = useRef(0), accepted = useRef<string | null>(null);
   // Codex BA21: what the stage card is told. An accepted issue counts as issued from that moment, whatever a read that
   // hasn't caught up yet says, so Withdraw never comes back for it. A read that fails answers "couldn't check" (null), never
   // "not issued", so the card says so and keeps Withdraw off until Try again reads it (Codex BK4; the database also
   // refuses to withdraw an issued draft: 2322's issued guard).
-  const reportStage = (issued: boolean | null) => onStageIssuedRef.current?.(accepted.current ? true : issued);
+  const reportStage = (issued: boolean | null) => {
+    const current = stageRef.current;
+    onStageIssuedRef.current?.(current !== undefined && accepted.current === stageId(current) ? true : issued);
+  };
   const load = useCallback(async () => {
     const read = ++reads.current, latest = () => read === reads.current;
     try {
@@ -162,12 +184,19 @@ function V2InvoiceIssuePanel({ jobId, locked = null, blocked = false, onV2, stag
       if (!latest()) return;
       if (saved.jobId !== jobId) { setState("failed"); return; }
       const first = saved.invoices[0];
+      const extra = extraRef.current;
+      // SUPP-INV: the extra work's invoice is offered only once the final invoice (the job's first) is issued; it is
+      // issued when a later invoice bills the newer final account.
+      if (extra && !first) { setState("not_v2"); return; }
+      const mine = extra ? saved.invoices.slice(1).find(invoice => invoice.finalAccountRevisionId === extra.id) : first;
       const next = { registration: registered.registration ?? null, run: (await run.json()).run ?? null,
-        issued: first ? { number: first.number } : null, pilot: registered.pilot === true };
-      if (latest()) setState(next);
+        issued: mine ? { number: mine.number } : null, pilot: registered.pilot === true };
+      if (!latest()) return;
+      setState(next);
+      onIssuedRef.current?.(Boolean(mine));
     } catch { if (latest()) { setState("failed"); reportStage(null); } }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- stageKey stands for the stage
-  }, [onV2, jobId, stageKey]);
+  }, [onV2, jobId, stageKey, extraKey]);
   useEffect(() => {
     void load();
     const changed = (event: Event) => { if ((event as CustomEvent<{ jobId?: string }>).detail?.jobId === jobId) void load(); };
@@ -219,28 +248,30 @@ function V2InvoiceIssuePanel({ jobId, locked = null, blocked = false, onV2, stag
     await load();
   };
   const issueStage = async (target: StageToIssue) => {
-    if (!registration || !answers || issued || !pilotReady || accepted.current) return;
+    if (!registration || !answers || issued || !pilotReady || accepted.current === stageId(target)) return;
     const shownNumber = registration.registered ? registration.vatNumber ?? "" : "";
     const fingerprint = JSON.stringify(v2StageIssueCommand("", target, shownNumber, answers, today(), billing, adaptationAnswer));
     const commandId = pending.current?.body === fingerprint ? pending.current.commandId : crypto.randomUUID();
     pending.current = { commandId, body: fingerprint };
     const issuedOn = (JSON.parse(fingerprint) as { issuedOn: string }).issuedOn;
     const answer = await post(`/api/jobs/${encodeURIComponent(jobId)}/stage-invoices`, v2StageIssueCommand(commandId, target, shownNumber, answers, issuedOn, billing, adaptationAnswer));
-    if (answer.ok) { pending.current = null; accepted.current = true; reportStage(true); setConfirming(true); setMessage("Invoice issued."); notifyInvoiceChanged(jobId); await load(); return; }
+    if (answer.ok) { pending.current = null; accepted.current = stageId(target); reportStage(true); setConfirming(stageId(target)); setMessage("Invoice issued."); notifyInvoiceChanged(jobId); await load(); return; }
     if (answer.status === 0 || answer.status >= 500) { setMessage(V2_ISSUE_UNCONFIRMED); return; }
     pending.current = null;
     setMessage(v2IssueRefusal(answer.data));
   };
   const issue = async () => {
     if (stage) { await issueStage(stage); return; }
-    if (!locked || !registration || !answers || issued || !pilotReady || accepted.current) return;
+    const target = extra ?? locked;
+    const kind = extra ? "supplementary" : "final";
+    if (!target || !registration || !answers || issued || !pilotReady || accepted.current === target.id) return;
     const shownNumber = registration.registered ? registration.vatNumber ?? "" : "";
-    const draft = v2IssueCommand("", locked, shownNumber, answers, today(), billing, adaptationAnswer);
+    const draft = v2IssueCommand("", target, shownNumber, answers, today(), billing, adaptationAnswer, kind);
     const fingerprint = JSON.stringify(draft);
     const commandId = pending.current?.body === fingerprint ? pending.current.commandId : crypto.randomUUID();
     pending.current = { commandId, body: fingerprint };
-    const answer = await post(`/api/jobs/${encodeURIComponent(jobId)}/close-out/account`, v2IssueCommand(commandId, locked, shownNumber, answers, draft.issue.issuedOn, billing, adaptationAnswer));
-    if (answer.ok) { pending.current = null; accepted.current = true; setConfirming(true); setMessage("Invoice issued."); notifyInvoiceChanged(jobId); await load(); return; }
+    const answer = await post(`/api/jobs/${encodeURIComponent(jobId)}/close-out/account`, v2IssueCommand(commandId, target, shownNumber, answers, draft.issue.issuedOn, billing, adaptationAnswer, kind));
+    if (answer.ok) { pending.current = null; accepted.current = target.id; setConfirming(target.id); setMessage("Invoice issued."); notifyInvoiceChanged(jobId); await load(); return; }
     if (answer.status === 0 || answer.status >= 500) { setMessage(V2_ISSUE_UNCONFIRMED); return; }
     pending.current = null;
     setMessage(v2IssueRefusal(answer.data));
@@ -248,13 +279,15 @@ function V2InvoiceIssuePanel({ jobId, locked = null, blocked = false, onV2, stag
   const set = <K extends keyof DraftAnswers>(key: K, value: DraftAnswers[K]) => setDraft(current => ({ ...current, [key]: value }));
   const yesNo = (value: string) => value === "yes" ? true : value === "no" ? false : null;
   const shown = (value: boolean | null) => value === null ? "" : value ? "yes" : "no";
-  const what = stage ? (stage.deposit ? "deposit invoice" : "stage invoice") : "final invoice";
-  return <section data-testid={stage ? "v2-stage-issue" : "v2-invoice-issue"} aria-label={`Issue the ${what}`}>
-    {stage ? <h4>Issue this {what}: {stage.label}</h4> : <h3>Issue the final invoice</h3>}
+  const what = stage ? (stage.deposit ? "deposit invoice" : "stage invoice") : extra ? "invoice for the extra work" : "final invoice";
+  const target = extra ?? locked;
+  return <section data-testid={stage ? "v2-stage-issue" : extra ? "v2-extra-issue" : "v2-invoice-issue"} aria-label={`Issue the ${what}`}>
+    {stage ? <h4>Issue this {what}: {stage.label}</h4> : <h3>Issue the {what}</h3>}
+    {extra && !issued && <p>{extraInvoiceNote(registration?.registered === true)}</p>}
     {issued ? <><p role="status" data-testid="v2-invoice-issued">Issued. Invoice number <strong>{issued.number}</strong>.</p>
       {/* Round 2 walk: a deposit is usually paid long before the final account exists, so its payments are recorded here. */}
       {stage && issued.id && <PilotStageReceipts jobId={jobId} stageInvoiceId={issued.id} designed onChanged={() => undefined}/>}</>
-    : confirming ? <div role="status" data-testid="v2-invoice-confirming"><p>{V2_ISSUED_NUMBER_PENDING}</p>
+    : confirming !== null && confirming === (stage ? stageId(stage) : target?.id) ? <div role="status" data-testid="v2-invoice-confirming"><p>{V2_ISSUED_NUMBER_PENDING}</p>
       <button className="btn" style={tap} type="button" disabled={busy} onClick={() => void load()}>Check again</button></div>
     : !registration && !addNumber ? <div className="form" data-testid="v2-vat-registered-question">
       <p>Are you VAT-registered? Complete Works asks once. Invoices show 20% VAT only if you are.</p>
@@ -303,9 +336,9 @@ function V2InvoiceIssuePanel({ jobId, locked = null, blocked = false, onV2, stag
           <label>Postcode<input style={tap} value={billingPostcode} onChange={event => setBillingPostcode(event.target.value)}/></label>
         </>}
       </>}
-      <button className="btn primary" style={tap} type="submit" disabled={busy || blocked || (!stage && !locked) || !answers || !pilotReady}>{stage ? `Issue ${what}` : "Issue final invoice"}</button>
-      {!stage && !locked && <p>Lock the final account before issuing.</p>}
-      {(stage || locked) && (!answers || !pilotReady) && <p>Answer every question above to issue.</p>}
+      <button className="btn primary" style={tap} type="submit" disabled={busy || (!extra && blocked) || (!stage && !target) || !answers || !pilotReady}>{stage ? `Issue ${what}` : extra ? "Issue invoice for the extra work" : "Issue final invoice"}</button>
+      {!stage && !target && <p>Lock the final account before issuing.</p>}
+      {(stage || target) && (!answers || !pilotReady) && <p>Answer every question above to issue.</p>}
     </form>}
     {busy && <p role="status">Saving. Wait for the result before continuing.</p>}
     {message && <p role={message === "Invoice issued." ? "status" : "alert"}>{message}</p>}
