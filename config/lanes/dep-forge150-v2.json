@@ -6,7 +6,7 @@
         "claude/deps-forge150-v2-4lzypu",
         "claude/deps-forge145-v2-179857423925851"
       ],
-      "note": "Dependency audit on v2/main (28-29 Dec): seven node-forge advisories (GHSA-4f24-j528-49r3 on 27 Dec, six more late on 28 Dec, two of them high) have fixes 1.4.6 and 1.5.0 that are inside the 14-day release-age rule until 10 Jan, so dependency-review (and checks) failed on every PR. Named, path-limited exceptions for the one @expo/cli copy, expiring 11 Jan 2027 when the bump to 1.5.0 is due. The 23 tar exceptions (tar 8 still breaks Expo CLI 54, re-checked 29 Dec) are renewed to 14 Jan 2027, past the pilot start. Test-setup change: needs a review from a different model and Ben's list. 29 Dec 20:00 UTC: two more node-forge advisories (GHSA-4f2g-8g52-xpr2 and GHSA-m29p-c7xq-xwj3, both high) are fixed in 1.4.5, published 14 Dec and so past the 14-day rule: the root override moves from 1.4.4 to 1.4.5 (lockfile: the @expo/cli and @expo/code-signing-certificates copy only), no new exception. 30 Dec 2026, Ben approved early upgrades of node-forge, minimatch, tar, brace-expansion 5.1.6 and @isaacs/nonrecursive-glob-match 1.1.13 only. Keep the 14-day default. Adapt Expo CLI 54.0.25 to tar 8 archive input. No new audit exceptions.",
+      "note": "Dependency audit on v2/main (28-29 Dec): seven node-forge advisories (GHSA-4f24-j528-49r3 on 27 Dec, six more late on 28 Dec, two of them high) have fixes 1.4.6 and 1.5.0 that are inside the 14-day release-age rule until 10 Jan, so dependency-review (and checks) failed on every PR. Named, path-limited exceptions for the one @expo/cli copy, expiring 11 Jan 2027 when the bump to 1.5.0 is due. The 23 tar exceptions (tar 8 still breaks Expo CLI 54, re-checked 29 Dec) are renewed to 14 Jan 2027, past the pilot start. Test-setup change: needs a review from a different model and Ben's list. 29 Dec 20:00 UTC: two more node-forge advisories (GHSA-4f2g-8g52-xpr2 and GHSA-m29p-c7xq-xwj3, both high) are fixed in 1.4.5, published 14 Dec and so past the 14-day rule: the root override moves from 1.4.4 to 1.4.5 (lockfile: the @expo/cli and @expo/code-signing-certificates copy only), no new exception. 30 Dec 2026, Ben approved early upgrades of node-forge, minimatch, tar, brace-expansion 5.1.6 and @isaacs/nonrecursive-glob-match 1.1.13 only. Keep the 14-day default. Adapt Expo CLI 54.0.25 to tar 8 archive input. No new audit exceptions. 1 Jan 2027 (coordinator): this PR also carries the M4-12 new-year test fix (the fee-collection tests use the fixture clock, not the real one; was #1880/#1881, which were blocked by this PR's check and blocked it in turn), plus js-yaml 4.3.3/3.15.3, glob 14.0.9 and ws 8.23.4/7.5.16/6.2.9 (all past the 14-day rule; no new audit exceptions).",
       "test": "node --test tools/dependency-audit.test.mjs tools/expo-tar.test.mjs && node tools/dependency-audit.mjs",
       "allow": [
         "package.json",
@@ -14,7 +14,10 @@
         "tools/dependency-audit.mjs",
         "tools/dependency-audit.test.mjs",
         "apps/mobile/patches/expo-cli@54.0.25.patch",
-        "tools/expo-tar.test.mjs"
+        "tools/expo-tar.test.mjs",
+        "apps/api/src/fee-collection/test-fixture.ts",
+        "apps/api/src/fee-collection/executor.test.ts",
+        "apps/api/src/fee-collection/fake-gocardless.test.ts"
       ]
     }
   }
