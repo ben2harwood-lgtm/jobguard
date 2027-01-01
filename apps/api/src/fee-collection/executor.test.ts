@@ -49,7 +49,7 @@ describe("M4-12 dark card collection and shared balance reservation", () => {
     const f = fixture(); await f.executor.reserve(ctx, f.intent); f.rail.crashAfterAcceptance = true;
     await expect(f.executor.execute(ctx, id(10))).rejects.toThrow("FAKE_CRASH_AFTER_ACCEPTANCE");
     expect(f.book().attempts[0]?.state).toBe("outcome_unknown");
-    const restarted = new DarkFeeCollectionExecutor(f.store, [f.rail], undefined, f.sessions);
+    const restarted = new DarkFeeCollectionExecutor(f.store, [f.rail], () => new Date("2026-10-29T00:00:00Z"), f.sessions);
     await expect(restarted.execute(ctx, id(10))).rejects.toThrow("RECONCILIATION_REQUIRED");
     await expect(restarted.reserve(ctx, { ...f.intent, commandId: id(11), rail: "direct_debit" })).rejects.toThrow();
     const e = f.event(); await restarted.webhook(ctx, "stripe_card", e.body, e.signature);
@@ -120,7 +120,7 @@ describe("M4-12 dark card collection and shared balance reservation", () => {
     expect(f.book().events[`stripe_card:${id(32)}`]).toBeDefined();
     expect(f.book().audit.filter(a => a.state === "reconciliation_required")).toHaveLength(1);
     await expect(f.executor.reserveRefund(ctx, f.refund)).rejects.toThrow("RECONCILIATION_REQUIRED");
-    const restarted = new DarkFeeCollectionExecutor(f.store, [f.rail], undefined, f.sessions);
+    const restarted = new DarkFeeCollectionExecutor(f.store, [f.rail], () => new Date("2026-10-29T00:00:00Z"), f.sessions);
     await expect(restarted.reserve(ctx, { ...f.intent, commandId: id(11) })).rejects.toThrow("RECONCILIATION_REQUIRED");
   });
   it("uses the executor clock rather than cached agreement time for statement and terms expiry", async () => {
@@ -167,7 +167,7 @@ describe("M4-12 dark card collection and shared balance reservation", () => {
     expect(f.book().audit.filter(a => a.state === "reconciliation_required")).toHaveLength(1);
     expect(f.book().events[`stripe_card:${id(30)}`]).toBeDefined();
     await expect(f.executor.reserve(ctx, { ...f.intent, commandId: id(11) })).rejects.toThrow("RECONCILIATION_REQUIRED");
-    const restarted = new DarkFeeCollectionExecutor(f.store, [f.rail], undefined, f.sessions);
+    const restarted = new DarkFeeCollectionExecutor(f.store, [f.rail], () => new Date("2026-10-29T00:00:00Z"), f.sessions);
     await expect(restarted.execute(ctx, id(10))).rejects.toThrow("RECONCILIATION_REQUIRED");
   });
   it("records in-flight settlement after reversal honestly, without reopening collection", async () => {
@@ -287,7 +287,7 @@ describe("M4-12 dark card collection and shared balance reservation", () => {
       name: "stripe_card", environment: "synthetic_demo",
       verifyWebhook: (body, signature) => f.rail.verifyWebhook(body, signature),
       submit: async (tenant, attempt) => { await f.rail.submit(tenant, attempt); return { state: "definite_failure" }; },
-    }], undefined, f.sessions);
+    }], () => new Date("2026-10-29T00:00:00Z"), f.sessions);
     await executor.execute(ctx, id(10));
     await executor.reserve(ctx, { ...f.intent, commandId: id(11) });
     const late = f.event(); await executor.webhook(ctx, "stripe_card", late.body, late.signature);
@@ -305,7 +305,7 @@ describe("M4-12 dark card collection and shared balance reservation", () => {
       name: "stripe_card", environment: "synthetic_demo",
       verifyWebhook: (body, signature) => f.rail.verifyWebhook(body, signature),
       submit: async (tenant, attempt) => { await f.rail.submit(tenant, attempt); return { state: "definite_failure" }; },
-    }], undefined, f.sessions);
+    }], () => new Date("2026-10-29T00:00:00Z"), f.sessions);
     await executor.execute(ctx, id(20));
     f.credit.creditNoteId = id(22);
     const replacement = { ...f.refund, commandId: id(23), creditNoteId: id(22) };
