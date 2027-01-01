@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "site-day-window-main": {
+      "branches": [
+        "claude/site-day-window-1798826990"
+      ],
+      "note": "1 Jan 2027: QW-2 site-day-summary integration test failed core-db (4) on #1877 when it ran at 18:00:03 UK. It took today's window from the real clock (a site day ends 18:00 UK) and put its photo at now - 60 s, which fell in the previous day. Test only: photos are placed from the window's start, and a window that closes within a minute is skipped. Routine; one review from a different model.",
+      "test": "cd packages/db && npx vitest run test/site-day-summary.integration.test.ts",
+      "allow": [
+        "packages/db/test/site-day-summary.integration.test.ts"
+      ]
+    }
+  }
+}
