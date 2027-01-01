@@ -19,6 +19,14 @@ export class VatRegistrationApplication {
     return this.vat.registration(context, sessionId);
   }
 
+  /** G1 walk fault 9: the answers this job's last issued invoice was given, for the next invoice to start from. */
+  async lastIssuedAnswers(jobId: string) {
+    if (process.env.JOBGUARD_LOCAL_V2 !== "1") throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
+    if (!this.sessionId) throw new PracticeAccessError("UNAUTHENTICATED");
+    const { context } = await this.access.job(jobId);
+    return this.vat.lastIssuedAnswers(context, this.sessionId, jobId);
+  }
+
   async record(command: VatRegistrationCommand) {
     const { context, sessionId } = await this.authorize();
     return this.vat.register(context, sessionId, command);

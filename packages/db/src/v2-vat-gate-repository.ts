@@ -27,6 +27,9 @@ export class VatGateError extends Error {
 }
 
 type Registration = NonNullable<V2VatRegistration> & { recordedAt: Date };
+/** The answers a job's last issued invoice was given, with whether it carried VAT and its number (deposit, stage, final or extras). */
+export type IssuedAnswers = Pick<V2VatChecklist, "customer" | "property" | "energySavingInstall" | "retentionHeld" | "adaptationOrMobilityWork">
+  & { registered: boolean; invoiceNumber: string };
 const columns = `revision, registered, vat_number AS "vatNumber", recorded_at AS "recordedAt"`;
 
 /**
@@ -55,6 +58,40 @@ export class VatGateRepository {
     return withTenant(this.pool, context, async ({ $client: client }) => {
       await this.editor(client, sessionId);
       return current(client);
+    });
+  }
+
+  /**
+   * G1 walk fault 9: the VAT answers this job's last issued invoice was given (a deposit, a stage or the final one), so
+   * the next invoice on the job starts from them instead of asking all over again. Only answers whose issue went
+   * through count (a stage invoice under the same command, or main's receipt for a final one); a refused try's answers
+   * never do. The builder still sees each answer and can change it before issuing. Null when nothing is issued yet.
+   */
+  async lastIssuedAnswers(context: VerifiedTenantContext, sessionId: string, jobId: string): Promise<IssuedAnswers | null> {
+    return withTenant(this.pool, context, async ({ $client: client }) => {
+      await this.editor(client, sessionId);
+      // Codex Z10 P2: a checklist counts only when its own issue went through for this job: the stage invoice it issued, or
+      // the succeeded final (or extras) issue receipt and the invoice it made. The latest is by when the invoice was
+      // issued, not when its checklist was recorded, and both kinds carry their invoice number.
+      const { rows: [row] } = await client.query<{ answers: V2VatChecklist; vatNumber: string | null; number: string }>(`
+        SELECT c.answers, c.vat_number AS "vatNumber", issued.number
+        FROM app.v2_invoice_vat_checklist c
+        JOIN LATERAL (
+          SELECT s.invoice_number AS number, s.created_at AS issued_at FROM app.v2_stage_invoice s
+            WHERE (s.tenant_id, s.job_id, s.command_id) = (c.tenant_id, c.job_id, c.issue_command_id)
+          UNION ALL
+          SELECT i.invoice_number::text, i.created_at FROM app.command_receipt r
+            JOIN app.customer_invoice i ON i.tenant_id = r.tenant_id AND i.id::text = r.result->>'invoiceId'
+            WHERE (r.tenant_id, r.command_id) = (c.tenant_id, c.issue_command_id)
+              AND r.command_type = 'IssueLockBoundInvoice' AND r.status = 'succeeded' AND i.job_id = c.job_id
+        ) issued ON true
+        WHERE (c.tenant_id, c.job_id) = ($1, $2)
+        ORDER BY issued.issued_at DESC, issued.number DESC LIMIT 1`, [context.tenantId, jobId]);
+      if (!row) return null;
+      const { customer, property, energySavingInstall, retentionHeld, adaptationOrMobilityWork } = row.answers;
+      return { customer, property, energySavingInstall, retentionHeld,
+        ...(adaptationOrMobilityWork === undefined ? {} : { adaptationOrMobilityWork }), registered: row.vatNumber !== null,
+        invoiceNumber: row.number };
     });
   }
 

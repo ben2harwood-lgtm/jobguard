@@ -21,7 +21,7 @@ export default async function JobMoneyPage({ params }: { params: Promise<{ id: s
   const pilot = v2FeatureMode(process.env) === "pilot";
   return <DesignedJob jobId={id} tab="money" planned={process.env.JOBGUARD_LOCAL_V2 === "1"}>
     {v2FeatureMode(process.env) !== null && !companyOnly && <>{process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGUARD_ENV === "synthetic_demo" && <JobProfitCard jobId={id}/>}<V2PaymentSchedule jobId={id} pilot={pilot}/></>}
-    {!companyOnly && <><JobInvoices jobId={id}/><ValuePage jobId={id} designed/></>}
+    {!companyOnly && <><JobInvoices jobId={id}/><ValuePage jobId={id} designed pilot={pilot}/></>}
     {v2FeatureMode(process.env) !== "pilot" && <Legacy label="Value receipt" cards><JobMappedValue jobId={id}/></Legacy>}
   </DesignedJob>;
 }

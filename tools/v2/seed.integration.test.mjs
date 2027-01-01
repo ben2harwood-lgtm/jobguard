@@ -32,7 +32,7 @@ import { FactReminderApplication } from "../../apps/api/dist/workspace/index.js"
 // V2-G1
 import { SnagRepository, practiceMaterialPool } from "../../packages/db/dist/index.js";
 // PILOT-INVOICE
-import { PILOT_CREDIT_NOTE_NO_INVOICE, PILOT_INVOICE_REFUSED, PilotInvoiceRepository, PracticeInvoiceRepository, StageInvoiceRepository, DEMO_MEMBERSHIP_ID as CN_ACTOR, freezePilotFinalInvoice } from "../../packages/db/dist/index.js";
+import { PILOT_CREDIT_NOTE_NO_INVOICE, PILOT_INVOICE_REFUSED, PilotInvoiceRepository, PracticeInvoiceRepository, StageInvoiceRepository, VatGateRepository, DEMO_MEMBERSHIP_ID as CN_ACTOR, freezePilotFinalInvoice } from "../../packages/db/dist/index.js";
 import { GuardedPracticeInvoiceRepository } from "../../packages/db/dist/index.js";
 import { pilotInvoiceList } from "../../apps/api/dist/pilot-invoice-list.js";
 import { embeddedSystemId, storageData, verifyDatabaseTarget } from "./local-targets.mjs";
@@ -21396,6 +21396,55 @@ test("CREDIT-NOTE A: 2372 is safe to run twice, keeps the credit routine's owner
   assert.deepEqual([credit.owner, credit.definer], ["jobguard_migration", true]);
   assert.match(before[0].find(row => row.proname === "v2_pilot_invoice_document_guard").prosrc, /'credit'/u);
   assert.match(before[1].find(row => row.conname === "v2_pilot_invoice_document_kind").def, /'credit'/u);
+});
+
+// G1 walk fault 9 (28 Dec): the final invoice asked the six VAT questions again after the deposit had answered them. The
+// next invoice on a job now starts from the answers its last issued invoice was given. A refused try's answers never count,
+// and another firm's builder can't read a job's answers.
+test("WALK-FIXES fault 9: the next invoice starts from the last issued invoice's VAT answers; a refused try doesn't count; another firm reads none", async () => {
+  const { app, draftJob, account, drafts } = await q152Checked();
+  await q133Register(app);
+  assert.equal(await app.vatRegistration.lastIssuedAnswers(draftJob), null, "nothing issued yet");
+  const deposit = (await app.stageInvoices.command(draftJob, q149Issue(drafts[0], { checklist: q133Yes({ adaptationOrMobilityWork: false }) }))).invoice;
+  // Only standard-rated answers can issue, so the deposit and the final differ in the optional adaptation answer.
+  const given = { customer: "private", property: "existing_home", energySavingInstall: false, retentionHeld: false, registered: true };
+  assert.deepEqual(await app.vatRegistration.lastIssuedAnswers(draftJob), { ...given, adaptationOrMobilityWork: false, invoiceNumber: deposit.number });
+  // A later checklist whose issue never went through (no stage invoice, no receipt) is not the job's last issued answers.
+  const { rows: [row] } = await admin.query(`SELECT * FROM app.v2_invoice_vat_checklist WHERE job_id = $1`, [draftJob]);
+  await admin.query(`INSERT INTO app.v2_invoice_vat_checklist (tenant_id, firm_key, job_id, issue_command_id, registration_revision,
+    vat_number, answers, issue_digest, actor_membership_id, recorded_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, clock_timestamp() + interval '1 minute')`,
+  [row.tenant_id, row.firm_key, draftJob, randomUUID(), row.registration_revision, row.vat_number,
+    JSON.stringify({ ...row.answers, energySavingInstall: true }), "e".repeat(64), row.actor_membership_id]);
+  assert.deepEqual(await app.vatRegistration.lastIssuedAnswers(draftJob), { ...given, adaptationOrMobilityWork: false, invoiceNumber: deposit.number }, "the refused try is skipped");
+  // Codex Z10 P2: a checklist whose command id matches some other succeeded receipt in the firm (not a final invoice issue)
+  // is not an issued invoice either.
+  const { rows: [unrelated] } = await admin.query(`SELECT r.command_id FROM app.command_receipt r WHERE r.tenant_id = $1
+    AND r.status = 'succeeded' AND r.command_type <> 'IssueLockBoundInvoice'
+    AND NOT EXISTS (SELECT 1 FROM app.v2_invoice_vat_checklist c WHERE (c.tenant_id, c.issue_command_id) = (r.tenant_id, r.command_id)) LIMIT 1`,
+  [row.tenant_id]);
+  assert.ok(unrelated, "the firm has another succeeded command receipt to test against");
+  await admin.query(`INSERT INTO app.v2_invoice_vat_checklist (tenant_id, firm_key, job_id, issue_command_id, registration_revision,
+    vat_number, answers, issue_digest, actor_membership_id, recorded_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, clock_timestamp() + interval '2 minutes')`,
+  [row.tenant_id, row.firm_key, draftJob, unrelated.command_id, row.registration_revision, row.vat_number,
+    JSON.stringify({ ...row.answers, retentionHeld: true }), "f".repeat(64), row.actor_membership_id]);
+  assert.deepEqual(await app.vatRegistration.lastIssuedAnswers(draftJob), { ...given, adaptationOrMobilityWork: false, invoiceNumber: deposit.number }, "an unrelated receipt is skipped");
+  // The final invoice issued with other answers becomes the last one (main's receipt and the invoice it made), with its number.
+  for (const draft of drafts.slice(1)) await app.stageInvoices.command(draftJob, q149Issue(draft));
+  await q133Issue(app, draftJob, q152Final(account), q133Yes());
+  const { rows: [final] } = await admin.query(`SELECT invoice_number FROM app.customer_invoice WHERE job_id = $1`, [draftJob]);
+  assert.deepEqual(await app.vatRegistration.lastIssuedAnswers(draftJob), { ...given, invoiceNumber: final.invoice_number });
+  // Codex Z10 P2: latest by issue, not by when the checklist was recorded. The deposit's checklist dated after every other
+  // still loses to the final invoice, issued later.
+  await admin.query(`UPDATE app.v2_invoice_vat_checklist SET recorded_at = clock_timestamp() + interval '1 hour'
+    WHERE (tenant_id, issue_command_id) = ($1, $2)`, [row.tenant_id, row.issue_command_id]);
+  assert.deepEqual(await app.vatRegistration.lastIssuedAnswers(draftJob), { ...given, invoiceNumber: final.invoice_number }, "issue order, not checklist order");
+  // Firm B can't reach firm A's job, so it reads no answers.
+  const other = await signIn("second-builder");
+  const theirs = createWorkspaceApplication({ pool: runtime, sessionId: other.sessionId });
+  await assert.rejects(theirs.vatRegistration.lastIssuedAnswers(draftJob));
+  // Review P3: below the job check, the repository itself (2307's firm and job RLS) shows firm B none of firm A's answers.
+  const { context: theirContext } = await authenticatePracticeSession(runtime, other.sessionId);
+  assert.equal(await new VatGateRepository(runtime).lastIssuedAnswers(theirContext, other.sessionId, draftJob), null);
 });
 
 // must stay the last test: it signs the cached builder out
