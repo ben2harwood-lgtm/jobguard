@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createWorkspaceApplication } from "../../../apps/api/dist/workspace/index.js";
 import { M1_QUOTE_POLICY } from "../../../packages/core/dist/index.js";
-import { DEMO_TENANT_ID, authenticatePracticeSession } from "../../../packages/db/dist/index.js";
+import { authenticatePracticeSession } from "../../../packages/db/dist/index.js";
 
 export const sqeRooms = [["Strip out the bathroom", "Bathroom", "£500.00"], ["Tile the bathroom walls", "Bathroom", "£800.00"],
   ["Fit the kitchen worktop", "Kitchen", "£450.00"], ["Replace the kitchen shelves", "Kitchen", "£90.00"],
@@ -10,10 +10,12 @@ export const sqeLayout = (bathroom = "room_total") => ids => [
   { name: "Bathroom", mode: bathroom, scopeItemIds: [ids[0], ids[1]] },
   { name: "Kitchen", mode: "itemised", scopeItemIds: [ids[2]] },
   { name: "Hallway", mode: "itemised", scopeItemIds: [ids[4], ids[5]] }];
-export async function roomsQuote(runtime, sessionId, email, rooms = sqeRooms) {
+// The caller (a test file) passes the fixture tenant it imported: M0-6L lets only the authoritative import bind DEMO_* names.
+export async function roomsQuote(runtime, sessionId, email, rooms = sqeRooms, requestedTenantId) {
+  if (!requestedTenantId) throw new Error("roomsQuote needs the requested tenant id");
   const app = createWorkspaceApplication({ pool: runtime, sessionId });
   const saved = await app.capture.create({
-    contractVersion: "job_capture_v1", requested_tenant_id: DEMO_TENANT_ID, captureId: randomUUID(), fixtureId: "v2-sq-e-rooms",
+    contractVersion: "job_capture_v1", requested_tenant_id: requestedTenantId, captureId: randomUUID(), fixtureId: "v2-sq-e-rooms",
     source: { kind: "text", text: ["JOB: Three fictional rooms",
       ...rooms.map(([description, , rate]) => `ITEM: ${description} | QTY: 1 | UNIT: job | RATE: ${rate}`)].join("\n") },
   });
