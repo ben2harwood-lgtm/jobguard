@@ -70,6 +70,22 @@ it("retires legacy payloads and refuses non-synthetic execution", async () => {
   await expect(executePracticeFinalCheck(recoveryContext((f.task).tenantId), f.task, f.pool, ports, "disabled")).rejects.toThrow("FINAL_CHECK_FORBIDDEN");
 });
 
+// CW-46 close area: legacy payloads also retire in the V2 pilot; main's pilot (no LOCAL_V2) still refuses.
+it("runs in the V2 pilot only on the local V2 stack", async () => {
+  const f = delivery(), ports = vi.fn(), { cycleId: _cycle, ...old } = f.task;
+  const marker = (pilot: unknown) => ({ query: vi.fn(async () => ({ rows: [{ pilot }] })) });
+  vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+  await expect(executePracticeFinalCheck(recoveryContext((old).tenantId), old, f.pool, ports, "pilot_no_charge", marker(true))).rejects.toThrow("FINAL_CHECK_FORBIDDEN");
+  vi.stubEnv("JOBGUARD_LOCAL_V2", "1");
+  try {
+    // Codex outside review BA10 P2: both flags on but no database pilot marker refuses before any database work.
+    for (const pool of [undefined, marker(false)]) await expect(executePracticeFinalCheck(recoveryContext((f.task).tenantId), f.task, f.pool, ports, "pilot_no_charge", pool)).rejects.toThrow("FINAL_CHECK_FORBIDDEN");
+    expect(f.query).not.toHaveBeenCalled();
+    await executePracticeFinalCheck(recoveryContext((old).tenantId), old, f.pool, ports, "pilot_no_charge", marker(true));
+    expect(f.query).not.toHaveBeenCalled();
+  } finally { vi.unstubAllEnvs(); }
+});
+
 it("database unavailability never becomes a fabricated source-failure record", async () => {
   const { availabilitySafeFinalCheckPorts } = await import("./final-check-practice-run.js");
   const { FinalCheckWorker } = await import("./final-check.worker.js");

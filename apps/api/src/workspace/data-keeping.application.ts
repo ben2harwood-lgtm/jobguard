@@ -1,3 +1,4 @@
+import { v2FeatureMode } from "@jobguard/core";
 import { DataKeepingRepository, PracticeAccessError, type DataKeepingCommand } from "@jobguard/db";
 import type { Pool } from "pg";
 import { PracticeAccess } from "../practice-access.js";
@@ -32,7 +33,7 @@ export class DataKeepingApplication {
   }
 
   private authorize(jobId: string) {
-    if (process.env.JOBGUARD_LOCAL_V2 !== "1" || process.env.JOBGUARD_ENV !== "synthetic_demo") {
+    if (v2FeatureMode(process.env) === null) {
       throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
     }
     if (!this.sessionId) throw new PracticeAccessError("UNAUTHENTICATED");

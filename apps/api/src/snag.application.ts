@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import { JobSourceError, SnagError, buildSnagListV1, parseSnag, snagCommandV1, snagEventCommandV1, snagPhotoCommandV1, type SnagList } from "@jobguard/core";
+import { JobSourceError, SnagError, buildSnagListV1, parseSnag, snagCommandV1, snagEventCommandV1, snagPhotoCommandV1, v2FeatureMode, type SnagList } from "@jobguard/core";
 import { SnagRepository, WatchdogError, practiceMaterialPool } from "@jobguard/db";
 import { z } from "zod";
 import { PracticeAccess } from "./practice-access.js";
@@ -13,7 +13,7 @@ export class SnagApplication {
   }
   /** JobGuard Ultimate local practice only (the V2 database is the only one whose snag routines answer). */
   private assertMode() {
-    if (process.env.JOBGUARD_ENV !== "synthetic_demo" || process.env.JOBGUARD_LOCAL_V2 !== "1") throw new JobSourceError("SYNTHETIC_MODE_REQUIRED");
+    if (v2FeatureMode(process.env) === null) throw new JobSourceError("SYNTHETIC_MODE_REQUIRED");
   }
   /** Ownership is checked first; only then is the job's list read, through the practice-bound pool. */
   private async open(jobId: string) {
@@ -40,6 +40,8 @@ export class SnagApplication {
   }
   /** Begin answers the upload to finalize; finalize answers the verified evidence id. */
   async photo(jobId: string, snag: string, raw: unknown) {
+    // CW-46 close area: snag photos are generated practice pictures, so they stay in the rehearsal; refused before any read or write.
+    if (v2FeatureMode(process.env) !== "rehearsal") throw new JobSourceError("SYNTHETIC_MODE_REQUIRED");
     const { auth, repository } = await this.open(jobId), command = parseSnag(snagPhotoCommandV1, raw), id = parseSnag(snagId, snag);
     return { version: "snag-photo-result.v1" as const, environment: "synthetic_demo" as const, jobId, snagId: id,
       ...await repository.photo(auth.context, jobId, id, command), realExternalActions: 0 as const };

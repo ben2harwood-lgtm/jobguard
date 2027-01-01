@@ -1,6 +1,7 @@
 import { FinalCheckError } from "@jobguard/core";
 import type { VerifiedTenantContext, FinalCheckManifest } from "@jobguard/db";
 import { FinalCheckTaskError, parseFinalCheckTask } from "./worker-task-extensions.js";
+import { requireFinalCheckEnvironment, type FinalCheckMarkerPool } from "./final-check-pilot-gate.js";
 export { FinalCheckTaskError } from "./worker-task-extensions.js";
 
 export interface FinalCheckExecutionPorts {
@@ -10,10 +11,11 @@ export interface FinalCheckExecutionPorts {
 }
 
 /** Queue identifiers grant no authority. The worker's checked reader revalidates the frozen lock binding. */
-export async function executeFinalCheckTask(context: VerifiedTenantContext, raw: unknown, ports: FinalCheckExecutionPorts, environment: string): Promise<void> {
+export async function executeFinalCheckTask(context: VerifiedTenantContext, raw: unknown, ports: FinalCheckExecutionPorts, environment: string,
+  markerPool?: FinalCheckMarkerPool): Promise<void> {
   const task = parseFinalCheckTask(raw);
   if (context.tenantId !== task.tenantId) throw new FinalCheckTaskError("FINAL_CHECK_TASK_TENANT_MISMATCH");
-  if (environment !== "synthetic_demo") throw new FinalCheckError("FINAL_CHECK_FORBIDDEN");
+  await requireFinalCheckEnvironment(environment, markerPool);
   const manifest = await ports.read(context, task.jobId, task.manifestId);
   if (manifest.comparisons.tenantId !== context.tenantId || manifest.comparisons.jobId !== task.jobId ||
       manifest.id !== task.manifestId || manifest.lockId !== task.lockId) throw new FinalCheckError("FINAL_CHECK_FORBIDDEN");

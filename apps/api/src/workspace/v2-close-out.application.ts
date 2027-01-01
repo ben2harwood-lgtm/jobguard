@@ -10,15 +10,16 @@ import { FinalCheckApplication } from "../final-check.application.js";
 import { PracticeAccess } from "../practice-access.js";
 import { ProofApplication } from "../proof/proof.application.js";
 
-const localV2 = () => process.env.JOBGUARD_LOCAL_V2 === "1" && process.env.JOBGUARD_ENV === "synthetic_demo";
-// CW-46 run area: the job page's saved-progress read (the final account and its lock) also answers in the V2 pilot, so a
-// pilot job page can say where the job is. Every close-out command stays rehearsal-only until the close area opens them.
-const readOpen = () => v2FeatureMode(process.env) !== null;
+// CW-46 close area: the local V2 stack in rehearsal or the pilot.
+const localV2 = () => v2FeatureMode(process.env) !== null;
+// CW-46 run area opened only this read in the pilot; with the close area every close-out call shares the same gate.
+const readOpen = localV2;
 
 export class V2CloseOutError extends Error {
   constructor(readonly code: "WORK_PLAN_EDITOR_REQUIRED" | "CLOSE_OUT_COMMAND_INVALID" | "VAT_CHECKLIST_REQUIRED" |
     "INVOICE_NUMBER_RUN_REQUIRED" | "VAT_REGISTRATION_CHANGED" | "VAT_BUSINESS_CUSTOMER" | "INVOICE_NUMBER_RUN_EXHAUSTED" |
-    "SUPPLEMENTARY_INVOICE_NO_NEW_LINES" | "FINAL_INVOICE_FIRST" | "V2_FINAL_DEDUCTIONS_PDF_PENDING" | "JOB_VAT_MODE_CHANGED" | "STAGE_INVOICES_EXCEED_FINAL",
+    "SUPPLEMENTARY_INVOICE_NO_NEW_LINES" | "FINAL_INVOICE_FIRST" | "V2_FINAL_DEDUCTIONS_PDF_PENDING" | "JOB_VAT_MODE_CHANGED" | "STAGE_INVOICES_EXCEED_FINAL" |
+    "PILOT_INVOICE_NOT_YET",
     readonly reason?: string) { super(code); }
 }
 
@@ -93,7 +94,8 @@ export class V2CloseOutApplication {
       case "final-check.catch.v1": return this.check.confirmCatch(jobId, raw);
       // Q133: on V2 an invoice is issued only through the VAT gate, never main's bare issue command.
       case "lock-bound-invoice.issue.v1": throw new V2CloseOutError("VAT_CHECKLIST_REQUIRED");
-      case "v2-final-invoice.issue.v1": return this.issueWithVatGate(jobId, raw);
+      case "v2-final-invoice.issue.v1":
+        return this.issueWithVatGate(jobId, raw);
       case "practice-proof-command.v1":
         // Only the "no electrical work" statement: main's generated-proof fixtures stay demo-only.
         if ((raw as { action?: unknown }).action !== "answer_statement") throw new V2CloseOutError("CLOSE_OUT_COMMAND_INVALID");
@@ -117,6 +119,12 @@ export class V2CloseOutApplication {
     const parsed = v2InvoiceIssueV1.safeParse(raw);
     if (!parsed.success) throw new V2CloseOutError("CLOSE_OUT_COMMAND_INVALID");
     const { checklist } = parsed.data;
+    // Refuse rehearsal forms before any write. VAT-registered pilot firms must confirm the
+    // billing address and answer the additional VAT question. The VAT gate checks registration.
+    if (v2FeatureMode(process.env) === "pilot" && checklist.vatNumberShown.trim() &&
+        (!parsed.data.billingAddress || checklist.adaptationOrMobilityWork === undefined)) {
+      throw new V2CloseOutError("PILOT_INVOICE_NOT_YET", "Invoices can't be issued in the pilot yet. Nothing was issued.");
+    }
     // Codex round 3: the whole issue command is checked before anything is written, so a bad recipient or date never
     // leaves a committed checklist behind.
     const strict = lockBoundInvoiceCommandV1.safeParse(parsed.data.issue);

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { after, before, describe, test as nodeTest } from "node:test";
 import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { createIdentityApplication } from "../../apps/api/dist/auth/index.js";
-import { PlanClashApplication, SwapTellApplication, createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
+import { PlanClashApplication, SnagRegisterApplication, SwapTellApplication, createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
 import { M1_QUOTE_POLICY, quoteDocumentV1, renderQuotePdf, sameCustomerProposals, statesPrice } from "../../packages/core/dist/index.js";
 import { CrewBriefRepository, DEMO_TENANT_ID, MaterialsEnquiryRepository, MeasurementRepository, WorkPlanRepository, appendAuditBatch, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
 import { FactReplyRepository, openFactAnswerFor, openFactCommandV1 } from "../../packages/db/dist/index.js";
@@ -15627,6 +15627,31 @@ test("G1 snag list on a live Ultimate job: add, revise, fixed, checked and a pho
   }
 });
 
+// Codex outside review BA10 P2: the V2 snag register's own writes (owner, fixed, checked, agreed) against a real
+// database: another firm is refused at the route and at the application, and none of firm A's rows change.
+test("CW-46 close: the second firm can't read or change firm A's snag register, and nothing of firm A's changes", async () => {
+  const job = await g1Job(), owner = await signIn("builder"), second = await signIn("second-builder");
+  const snagId = await g1.add(owner, job, "Fictional sticking back door");
+  const counts = () => Promise.all([...g1ListTables, ...g1Tables].map(table =>
+    admin.query(`SELECT count(*)::int AS n FROM ${table} WHERE job_id=$1`, [job]).then(r => r.rows[0].n)));
+  const register = async () => { const { asOf: _asOf, ...rest } = await json(await request(g1.path(job), { cookies: owner.cookies })); return rest; };
+  const before = { rows: await counts(), register: await register() };
+  assert.equal((await json(await request(g1.path(job), { cookies: second.cookies }), 404)).code, "NOT_FOUND");
+  const writes = [
+    { version: "v2-snag-owner-command.v1", commandId: randomUUID(), snagId, crewId: randomUUID() },
+    g1.event(snagId, "mark_fixed", { kind: "builder" }),
+    g1.event(snagId, "mark_checked", { kind: "builder" }),
+  ];
+  const other = new SnagRegisterApplication(runtime, second.sessionId);
+  for (const body of writes) {
+    assert.equal((await json(await request(g1.path(job), { cookies: second.cookies, csrf: second.csrfToken, body }), 404)).code, "NOT_FOUND", body.version);
+    await assert.rejects(other.command(job, body), { code: "NOT_FOUND" }, body.version);
+  }
+  await assert.rejects(other.read(job), { code: "NOT_FOUND" });
+  assert.deepEqual(await counts(), before.rows, "no row of firm A's job was added");
+  assert.deepEqual(await register(), before.register, "firm A's register reads the same");
+});
+
 test("G1 snag list refuses a job that is not live yet", async () => {
   const { draftJob } = await draftForPlan();
   const owner = await signIn("builder");
@@ -21791,6 +21816,27 @@ test("SX signed-out builder cannot reuse the old real or practice cookies", asyn
   await assertSignedOutBuilderRefuses({ request: sxRequest, signIn, routes: sxRoutes,
     record: (route, result) => t.diagnostic(`SX ${route.transport ?? "web"} ${route.path} c: ${result.status} ${result.code}`),
   });
+});
+
+// Codex outside review BA10 P2: the Final Check's pilot gate needs the database's own pilot marker, not only the two
+// environment flags. This database is a rehearsal one (no marker), so with both pilot flags on nothing may run.
+test("CW-46 close: with both pilot flags on, a database without the pilot marker never runs the Final Check", async () => {
+  const { requireFinalCheckEnvironment } = await import("../../apps/api/dist/final-check-pilot-gate.js");
+  const { FinalCheckWorker } = await import("../../apps/api/dist/final-check.worker.js");
+  const { rows: [marker] } = await runtime.query("SELECT app.v2_is_pilot() AS pilot");
+  assert.equal(marker.pilot, false, "the seed database is not a pilot database");
+  const saved = { env: process.env.JOBGUARD_ENV, v2: process.env.JOBGUARD_LOCAL_V2 };
+  process.env.JOBGUARD_ENV = "pilot_no_charge"; process.env.JOBGUARD_LOCAL_V2 = "1";
+  try {
+    await assert.rejects(requireFinalCheckEnvironment("pilot_no_charge", runtime), { code: "FINAL_CHECK_FORBIDDEN" });
+    let touched = 0;
+    const ports = { read: async () => { touched++; }, process: async () => { touched++; }, record: async () => { touched++; }, reconcile: async () => { touched++; } };
+    await assert.rejects(new FinalCheckWorker(ports, "pilot_no_charge", runtime).execute(undefined, { version: "final-check.task.v1", jobId: randomUUID(), manifestId: randomUUID() }),
+      { code: "FINAL_CHECK_FORBIDDEN" });
+    assert.equal(touched, 0, "nothing was read, processed, recorded or reconciled");
+  } finally {
+    for (const [key, value] of [["JOBGUARD_ENV", saved.env], ["JOBGUARD_LOCAL_V2", saved.v2]]) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+  }
 });
 
 // SEED-REG: must stay the file's last line. Reaching it means every test above was registered.
