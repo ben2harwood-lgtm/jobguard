@@ -1,0 +1,4 @@
+{"version":2,"lanes":{"v2-plans-pilot":{
+  "note":"PLANS-PILOT: in the pilot /plans says it is free and prices come before sales open, with no figures and no subscription read. Unchanged elsewhere.",
+  "branches":["claude/project-thread-pu6cq8-planspilot"],
+  "allow":["apps/web/app/plans/page.tsx","apps/web/app/plans/page.test.tsx"]}}}

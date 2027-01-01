@@ -89,14 +89,22 @@ export const BAR_BACK_MS = 300;
  * nothing at all.
  */
 export function watchTyping(page: Document, setTyping: (typing: boolean) => void) {
-  let pending: ReturnType<typeof setTimeout> | undefined, pressed = false;
+  let pending: ReturnType<typeof setTimeout> | undefined;
+  // Each finger (or the mouse) that is down now: lifting one doesn't end another's press.
+  const down = new Set<number>();
   const settle = () => {
     clearTimeout(pending);
     if (isTyping(page.activeElement)) setTyping(true);
-    else if (!pressed) pending = setTimeout(() => setTyping(isTyping(page.activeElement)), BAR_BACK_MS);
+    else if (down.size === 0) pending = setTimeout(() => setTyping(isTyping(page.activeElement)), BAR_BACK_MS);
   };
-  const press = () => { pressed = true; clearTimeout(pending); };
-  const release = () => { pressed = false; settle(); };
+  const press = (event: Event) => {
+    const { pointerId, isPrimary } = event as PointerEvent;
+    // A first finger means nothing else is down, so a lift the page never heard can't keep the bar away.
+    if (isPrimary) down.clear();
+    down.add(pointerId);
+    clearTimeout(pending);
+  };
+  const release = (event: Event) => { down.delete((event as PointerEvent).pointerId); settle(); };
   const events = [["focusin", settle], ["focusout", settle], ["pointerdown", press], ["pointerup", release], ["pointercancel", release]] as const;
   // Heard on the way down, so a control that stops its own events can't leave the bar stuck.
   events.forEach(([name, heard]) => page.addEventListener(name, heard, true));

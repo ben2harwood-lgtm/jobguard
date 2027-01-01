@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-snag-one-person": {
+      "branches": ["claude/project-thread-qd5g8m-snag-one-person"],
+      "note": "[routine] G1 walk 28 Dec (Opus): a firm with no crew checks its own snag fix, and the record says \"fixed and checked by the same person\"; a firm with crew keeps the second-person rule for the builder too (screen rule). Screen and wording only; no server change.",
+      "allow": [
+        "apps/web/app/ui/v2-snag-register-label.test.tsx",
+        "apps/web/app/ui/v2-snag-register.test.tsx",
+        "apps/web/app/ui/v2-snag-register-label.ts",
+        "apps/web/app/ui/v2-snag-register.tsx"
+      ]
+    }
+  }
+}
