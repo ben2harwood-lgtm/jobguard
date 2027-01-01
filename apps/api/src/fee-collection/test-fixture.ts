@@ -68,5 +68,5 @@ export function fixture(successFee?: LockedCollectionSources["successFee"]) {
     return { body, signature: rail.sign(body) };
   };
   async function settle() { await executor.reserve(ctx, intent); await executor.execute(ctx, id(10)); const e = event(); await executor.webhook(ctx, "stripe_card", e.body, e.signature); }
-  return { membership, sessions, expireSession: () => { principal = undefined; }, setNow: (value: string) => { now = new Date(value); }, source, credit, intent, refund, store, rail, executor, event, settle, book: () => structuredClone(book) };
+  return { membership, sessions, expireSession: () => { principal = undefined; }, clock: () => now, setNow: (value: string) => { now = new Date(value); }, source, credit, intent, refund, store, rail, executor, event, settle, book: () => structuredClone(book) };
 }
