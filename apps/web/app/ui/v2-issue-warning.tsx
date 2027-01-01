@@ -91,7 +91,7 @@ export function V2IssueWarning({ jobId, view, facts }: { jobId: string; view: Lo
     </>}
     {warning.changedUnknown && <p><strong>The final account has changed since you locked it.</strong> This invoice bills the account as you locked it.</p>}
     {facts === undefined && <p role="status">Checking extras and Final Check…</p>}
-    {facts === null && <p>Extras and Final Check could not be checked. Review them in Work before issuing.</p>}
+    {facts === null && <p>Extras and Final Check could not be checked. Open Work and check them before issuing.</p>}
     {facts && facts.pending.length > 0 && <><p><strong>Waiting for approval.</strong> These proposed prices are separate from the agreed total.</p>
       <ul>{facts.pending.map((item, index) => <li key={index}>{sentence(item.description)}: {pounds(item.pence)} before VAT</li>)}</ul></>}
     {facts && facts.drafts.length > 0 && <p>Still to price or review: {facts.drafts.join(", ")}.</p>}
