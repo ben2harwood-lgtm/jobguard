@@ -154,6 +154,10 @@ export const accountsFileName = ({ kind, format, from, to }: AccountsExportQuery
 
 const payer = (alias: string) => `coalesce(nullif(${alias}.parties_snapshot->'payingParty'->>'name', ''),
   nullif(${alias}.parties_snapshot->'customer'->>'name', ''))`;
+// PILOT-INVOICE: a deposit or stage invoice names the customer on its copy frozen at issue (2366, pilot only). Without one
+// (rehearsal) the row keeps the plain "Customer" it had before.
+const stagePayer = (alias: string) => `(SELECT nullif(d.document->'billTo'->>'name', '') FROM app.v2_pilot_invoice_document d
+  WHERE (d.tenant_id, d.job_id, d.invoice_id) = (${alias}.tenant_id, ${alias}.job_id, ${alias}.id))`;
 // Each read joins the job, whose v2_practice_firm rule keeps every other firm's jobs (and so their money) out.
 const reads: Record<AccountsExportKind, string> = {
   // A credit note is its own row on the day it was issued (London), with the negative net and VAT it stores.
@@ -170,7 +174,7 @@ const reads: Record<AccountsExportKind, string> = {
         WHERE (x.tenant_id, x.final_invoice_id) = (i.tenant_id, i.id)) d ON true
       WHERE i.issued_on BETWEEN $1::date AND $2::date
       UNION ALL
-      SELECT 'invoice', s.invoice_number, to_char(s.issued_on, 'YYYY-MM-DD'), s.issued_on, NULL, j.title,
+      SELECT 'invoice', s.invoice_number, to_char(s.issued_on, 'YYYY-MM-DD'), s.issued_on, ${stagePayer("s")}, j.title,
         s.net_pence::text, s.tax_pence::text, s.invoice_number
       FROM app.v2_stage_invoice s JOIN app.job j ON (j.tenant_id, j.id) = (s.tenant_id, s.job_id)
       WHERE s.issued_on BETWEEN $1::date AND $2::date
@@ -203,7 +207,7 @@ const reads: Record<AccountsExportKind, string> = {
       UNION ALL
       -- Q149: receipts and reversals against stage and deposit invoices.
       SELECT 'payment', to_char(p.paid_on, 'YYYY-MM-DD'), p.paid_on, p.created_at, p.id, p.amount_pence::text, p.method,
-        p.reference, s.invoice_number, NULL
+        p.reference, s.invoice_number, ${stagePayer("s")}
       FROM app.v2_stage_invoice_payment p
       JOIN app.v2_stage_invoice s ON (s.tenant_id, s.job_id, s.id) = (p.tenant_id, p.job_id, p.stage_invoice_id)
       JOIN app.job j ON (j.tenant_id, j.id) = (p.tenant_id, p.job_id)
@@ -211,7 +215,7 @@ const reads: Record<AccountsExportKind, string> = {
       UNION ALL
       SELECT 'payment_reversal', to_char((r.created_at AT TIME ZONE 'Europe/London')::date, 'YYYY-MM-DD'),
         (r.created_at AT TIME ZONE 'Europe/London')::date, r.created_at, r.payment_id, p.amount_pence::text, p.method,
-        p.reference, s.invoice_number, NULL
+        p.reference, s.invoice_number, ${stagePayer("s")}
       FROM app.v2_stage_invoice_payment_reversal r
       JOIN app.v2_stage_invoice_payment p ON (p.tenant_id, p.id) = (r.tenant_id, r.payment_id)
       JOIN app.v2_stage_invoice s ON (s.tenant_id, s.job_id, s.id) = (p.tenant_id, p.job_id, p.stage_invoice_id)
