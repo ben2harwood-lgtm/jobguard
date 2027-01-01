@@ -28,7 +28,7 @@ const ENTRIES: Record<MenuStage, Entry[]> = {
     // CW-22: the guided practice job, reopened from here as well as from Today's offer.
     { label: "Try it with a practice job (2 minutes)", help: "A sample job from note to final account. Nothing is sent.", href: "/practice-job", practiceOnly: true },
     { label: "Getting started checklist", help: "What to set up first.", href: "/start" },
-    { label: "Your firm details", help: "Name, address and VAT on your paperwork.", href: "/firm-details" },
+    { label: "Your firm details", help: "Your name and address on your paperwork.", href: "/firm-details" },
   ],
   plan: [
     { label: "Walk the job", help: "Room by room on site, with photos.", job: { tab: "walk" } },
@@ -42,6 +42,7 @@ const ENTRIES: Record<MenuStage, Entry[]> = {
   run: [
     { label: "Tomorrow's check", help: "What could stop tomorrow's work, checked the afternoon before.", job: { tab: "work", anchor: "afternoon-check" } },
     { label: "Swap a day and tell people", help: "Move work when something changes, and let the crew know.", job: { tab: "work", anchor: "work-plan" } },
+    { label: "Hired kit", help: "Skips, towers and tools on hire, and when to send them back.", job: { tab: "work", anchor: "hire-items" } },
     { label: "6pm crew lists", help: "Each person's list for tomorrow, sent when you say.", job: { tab: "work", anchor: "crew-lists" } },
     { label: "Questions that chase themselves", help: "Ask the customer by link and see the reply on the job.", job: { tab: "work", anchor: "fact-replies-heading" } },
     { label: "Friday update for the customer", help: "This week and next, ready for you to check and send.", job: { tab: "friday-update" } },
