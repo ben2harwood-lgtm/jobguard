@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from "react";
 import type { PaymentScheduleView } from "@jobguard/api/workspace";
 import { StageDraftCard } from "./v2-stage-draft";
 import { UndoBar, useUndo } from "./undo";
+import { V2InvoiceIssue } from "./v2-invoice-issue";
 
 type StageDraft = { label: string; kind: "percentage" | "fixed"; value: string;
   trigger: "acceptance" | "date" | "task"; date: string; task: string };
@@ -104,7 +105,9 @@ export function TaskConfirmation({ task, changed, busy, onConfirm, onChecked }: 
   </>;
 }
 
-export function V2PaymentSchedule({ jobId }: { jobId: string }) {
+/** The payment plan's line in the pilot: real drafts the builder can issue; nothing goes to the customer from here. */
+export const PILOT_PAYMENT_PLAN = "Your plan for billing this job. When a stage is due it gets a draft to check, and you can issue it as an invoice. Amounts here don't include VAT. An invoice adds VAT only if you're VAT-registered.";
+export function V2PaymentSchedule({ jobId, pilot = false }: { jobId: string; pilot?: boolean }) {
   const [view, setView] = useState<PaymentScheduleView | null>(null);
   const [stages, setStages] = useState(() => [blank(0), blank(1), blank(2)]);
   const [error, setError] = useState("");
@@ -141,6 +144,8 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
   };
   const shownRevisions = useRef<Record<string, string>>({});
   const [changedTasks, setChangedTasks] = useState<string[]>([]);
+  // Pilot: drafts the stage panel below reports as issued (from the job's saved stage invoices).
+  const [issuedDrafts, setIssuedDrafts] = useState<Record<string, boolean | null>>({});
   const showTasks = (data: PaymentScheduleView) => {
     const shown = reconcileShownRevisions(shownRevisions.current, data.tasks);
     shownRevisions.current = shown.seen;
@@ -261,8 +266,9 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
   };
   return <section aria-labelledby="payment-schedule-heading" className="card">
     <h2 id="payment-schedule-heading">Payment schedule</h2>
-    <p>Practice sandbox — synthetic data; nothing is sent or charged.</p>
-    <p>Plan only. No invoice is issued or sent. A due stage can have a draft to check. Every amount here is ex-VAT; VAT is added only on an invoice.</p>
+    {/* G1 walk fault 1b: in the pilot these are the builder's own jobs, and a due draft can be issued as an invoice here. */}
+    {pilot ? <p>{PILOT_PAYMENT_PLAN}</p> : <><p>Practice sandbox — synthetic data; nothing is sent or charged.</p>
+    <p>Plan only. No invoice is issued or sent. A due stage can have a draft to check. Every amount here is ex-VAT; VAT is added only on an invoice.</p></>}
     {error && <p role={error === ACCEPT_FIRST_MESSAGE ? "status" : "alert"}>{error}</p>}
     {!view && !error && <p>Loading payment schedule…</p>}
     {view && <p>Accepted quote total: £{view.acceptedTotal} ex-VAT</p>}
@@ -286,8 +292,20 @@ export function V2PaymentSchedule({ jobId }: { jobId: string }) {
             }}/>;
         })()}
         {stage.drafts.map(draft => <StageDraftCard key={draft.draftNo} stageLabel={stage.label} draft={draft} busy={busy}
+          issued={issuedDrafts[`${view.quoteRevisionId}/${index}/${draft.draftNo}`] === true}
+          checking={!(`${view.quoteRevisionId}/${index}/${draft.draftNo}` in issuedDrafts)}
+          unchecked={issuedDrafts[`${view.quoteRevisionId}/${index}/${draft.draftNo}`] === null}
           onWithdraw={() => void draftCommand({ version: "v2-stage-draft-withdraw-command.v1", quoteRevisionId: view.quoteRevisionId, stageIndex: index, draftNo: draft.draftNo,
             reason: "Withdrawn by the builder" }, `withdraw/${view.quoteRevisionId}/${index}/${draft.draftNo}`)}/>)}
+        {/* PILOT-STAGE-ISSUE: in the pilot each live draft can be issued as an invoice here; elsewhere this shows nothing. */}
+        {stage.drafts.filter(draft => !draft.withdrawnAt).map(draft => <V2InvoiceIssue key={`issue-${draft.draftNo}`} jobId={jobId}
+          stage={{ quoteRevisionId: view.quoteRevisionId, stageIndex: index, draftNo: draft.draftNo, label: stage.label,
+            deposit: index === 0 && stage.trigger.kind === "acceptance" }}
+          onStageIssued={issued => setIssuedDrafts(current => {
+            const key = `${view.quoteRevisionId}/${index}/${draft.draftNo}`;
+            // Once issued, always issued (an invoice can't be un-issued): a later read that says otherwise is stale.
+            return current[key] === issued || current[key] === true ? current : { ...current, [key]: issued };
+          })}/>)}
         {stage.status === "due" && stage.drafts.every(draft => draft.withdrawnAt) && <button type="button" disabled={busy}
           onClick={() => void draftCommand({ version: "v2-stage-draft-command.v1", quoteRevisionId: view.quoteRevisionId, stageIndex: index },
             `draft/${view.quoteRevisionId}/${index}/${stage.drafts.length + 1}`)}>Make draft invoice</button>}

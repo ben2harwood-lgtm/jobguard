@@ -239,3 +239,117 @@ describe("C13 outside review V9: an accepted issue never leaves the builder at a
     expect(posts).toHaveLength(1);
   });
 });
+
+describe("C13 outside review V9, for a deposit or stage draft: an accepted issue never leaves a dead form", () => {
+  it("when the stage invoices read after the issue doesn't show it yet, the form goes and Check again finds the number", async () => {
+    const stage = { quoteRevisionId: "18000000-0000-4000-8000-000000000009", stageIndex: 0, draftNo: 1, label: "Deposit", deposit: true };
+    const rows: unknown[] = [], posts: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+      if (init?.method === "POST") { posts.push(JSON.parse(String(init.body))); return { ok: true, status: 200, json: async () => ({}) }; }
+      if (input.includes("vat-registration")) return { ok: true, status: 200, json: async () => ({ registration: { revision: 1, registered: false, vatNumber: null }, pilot: true }) };
+      if (input.includes("invoice-number-run")) return { ok: true, status: 200, json: async () => ({ run }) };
+      if (input.endsWith("/stage-invoices")) return { ok: true, status: 200, json: async () => ({ stageInvoices: rows }) };
+      throw new Error(`unexpected ${input}`);
+    }));
+    const draw = () => {
+      hooks.render();
+      let tree: React.ReactNode = V2InvoiceIssue({ jobId, locked: null, blocked: false, stage });
+      while (React.isValidElement(tree) && typeof tree.type === "function") tree = (tree.type as (props: unknown) => React.ReactNode)(tree.props);
+      hooks.effects(); return tree;
+    };
+    draw(); await tick();
+    for (const [index, value] of ["private", "existing_home", "no", "no"].entries()) choose(selects(draw())[index]!, value);
+    const form = children(draw()).find(node => node.type === "form")!;
+    (form.props.onSubmit as (event: unknown) => void)({ preventDefault() {} }); await tick(); await tick();
+    expect(posts).toHaveLength(1);
+    let tree = draw();
+    expect(children(tree).some(node => node.type === "form")).toBe(false);
+    expect(children(tree).some(node => node.props.children === V2_ISSUED_NUMBER_PENDING)).toBe(true);
+    rows.push({ id: "18000000-0000-4000-8000-00000000000a", number: "INV-7", ...stage });
+    const check = children(tree).find(node => node.type === "button" && node.props.children === "Check again")!;
+    (check.props.onClick as () => void)(); await tick(); await tick();
+    tree = draw();
+    expect(children(tree).find(node => node.props["data-testid"] === "v2-invoice-issued")).toBeDefined();
+    expect(posts).toHaveLength(1);
+  });
+});
+
+describe("Codex BA21: the stage card is told an accepted issue at once, and always gets an answer", () => {
+  const stage = { quoteRevisionId: "18000000-0000-4000-8000-000000000009", stageIndex: 1, draftNo: 2, label: "Stage 1", deposit: false };
+  const mount = (answer: (input: string, init?: RequestInit) => unknown) => {
+    const told: (boolean | null)[] = [], posts: unknown[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+      if (init?.method === "POST") posts.push(JSON.parse(String(init.body)));
+      return answer(input, init);
+    }));
+    const draw = () => {
+      hooks.render();
+      let tree: React.ReactNode = V2InvoiceIssue({ jobId, locked: null, blocked: false, stage, onStageIssued: (issued: boolean | null) => { told.push(issued); } });
+      while (React.isValidElement(tree) && typeof tree.type === "function") tree = (tree.type as (props: unknown) => React.ReactNode)(tree.props);
+      hooks.effects(); return tree;
+    };
+    return { told, posts, draw };
+  };
+  const ok = (body: unknown) => ({ ok: true, status: 200, json: async () => body });
+  const pilotRegistration = ok({ registration: { revision: 1, registered: false, vatNumber: null }, pilot: true });
+
+  it("an accepted issue is reported issued before the stage invoices read catches up, and a stale read never takes it back", async () => {
+    const { told, posts, draw } = mount((input, init) => {
+      if (init?.method === "POST") return ok({});
+      if (input.includes("vat-registration")) return pilotRegistration;
+      if (input.includes("invoice-number-run")) return ok({ run });
+      if (input.endsWith("/stage-invoices")) return ok({ stageInvoices: [] });
+      throw new Error(`unexpected ${input}`);
+    });
+    draw(); await tick();
+    expect(told).toEqual([false]);
+    for (const [index, value] of ["private", "existing_home", "no", "no"].entries()) choose(selects(draw())[index]!, value);
+    const form = children(draw()).find(node => node.type === "form")!;
+    (form.props.onSubmit as (event: unknown) => void)({ preventDefault() {} }); await tick(); await tick();
+    expect(posts).toHaveLength(1);
+    draw();
+    // Told issued on acceptance; the read that still shows no invoice says issued too, never "not issued".
+    expect(told.slice(1).length).toBeGreaterThan(0);
+    expect(told.slice(1).every(Boolean)).toBe(true);
+  });
+
+  const failed = { ok: false, status: 503, json: async () => ({}) };
+  for (const [name, registrationCase, runCaseGiven] of [
+    ["a sign-in that isn't the builder's (403)", "forbidden", "ok"],
+    ["a registration read that fails (503)", "failed", "ok"],
+    ["a number-run read that fails in the pilot", "pilot", "failed"],
+    ["a stage invoices read that fails", "pilot", "ok"],
+  ] as const) {
+    it(`${name} tells the card it couldn't check (never "not issued"), and Try again reads it`, async () => {
+      let registration: unknown = registrationCase === "pilot" ? pilotRegistration : registrationCase === "failed" ? failed
+        : { ok: false, status: 403, json: async () => ({}) };
+      let runCase: string = runCaseGiven;
+      let stageRows: unknown = failed;
+      const { told, draw } = mount(input => {
+        if (input.includes("vat-registration")) return registration;
+        if (input.includes("invoice-number-run")) return runCase === "ok" ? ok({ run }) : failed;
+        if (input.endsWith("/stage-invoices")) return stageRows;
+        throw new Error(`unexpected ${input}`);
+      });
+      draw(); await tick(); await tick();
+      expect(told).toEqual([null]);
+      if (registrationCase === "forbidden") return;
+      // Codex BK4: a retry that reads the invoices settles it.
+      registration = pilotRegistration; runCase = "ok"; stageRows = { ok: true, status: 200, json: async () => ({ stageInvoices: [] }) };
+      const retry = children(draw()).find(node => node.type === "button" && node.props.children === "Try again")!;
+      (retry.props.onClick as () => void)(); await tick(); await tick();
+      expect(told).toEqual([null, false]);
+    });
+  }
+
+  it("outside the pilot a stage panel shows nothing and answers the card even when the number run can't be read", async () => {
+    const { told, draw } = mount(input => {
+      if (input.includes("vat-registration")) return ok({ registration: { revision: 1, registered: true, vatNumber: "GB123456789" }, pilot: false });
+      if (input.includes("invoice-number-run")) return { ok: false, status: 503, json: async () => ({}) };
+      throw new Error(`unexpected ${input}`);
+    });
+    draw(); await tick(); await tick();
+    expect(told).toEqual([false]);
+    expect(children(draw()).some(node => node.type === "form")).toBe(false);
+  });
+});
