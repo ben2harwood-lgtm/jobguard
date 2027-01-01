@@ -35,6 +35,14 @@ function deliveryNotice(status:string){
  if(status==="outcome_unknown")return "Delivery outcome unknown — check and reconcile before continuing.";
  return "Delivery has not completed — check the saved delivery before continuing.";
 }
+/**
+ * QJ-04: start the quote editor's four reads together. An unused read's failure is handled here, so it never surfaces
+ * as an unhandled rejection; the editor awaits the reads in order under its latest-load guard.
+ */
+export function startQuoteReads(jobId: string, get: (path: string, init: RequestInit) => Promise<Response> = fetch) {
+  const read = (path: string) => { const pending = get(`/api/jobs/${jobId}/${path}`, { cache: "no-store" }); pending.then(undefined, () => {}); return pending; };
+  return { quoteRead: read("quotes"), activationRead: read("quotes/activation"), deliveryRead: read("quotes/delivery"), acceptanceRead: read("quotes/acceptance") };
+}
 function pounds(pence:number){const absolute=Math.abs(pence),whole=String(Math.floor(absolute/100)).replace(/\B(?=(\d{3})+(?!\d))/gu,","),minor=String(absolute%100).padStart(2,"0");return`${pence<0?"-":""}£${whole}.${minor}`;}
 /** A typed recipient that can't be an email address: the draft save doesn't keep it and the preview refuses it, so say so beside the box. */
 // Outside review A9.8: the domain must be dot-separated labels of letters, digits and inner hyphens (no "..", no leading "-").
@@ -83,18 +91,22 @@ const[savedSections,setSavedSections]=useState("null");/* CW-11c outside review:
       const seq = ++quoteLoadSeq.current; const latestLoad = () => currentJob() && seq === quoteLoadSeq.current;
       const readEpoch = acceptanceEpoch.current;
       try {
-        const response = await fetch(`/api/jobs/${jobId}/quotes`, { cache: "no-store" });
+        // QJ-04: the four reads start together and are applied in the same order as before, so the editor is ready
+        // after the slowest read rather than after all four in turn. Delivery and acceptance are used only when a
+        // revision is saved; an unused read's failure is ignored, as before.
+        const { quoteRead, activationRead, deliveryRead, acceptanceRead } = startQuoteReads(jobId);
+        const response = await quoteRead;
         if (!response.ok) throw new Error("Quote read failed");
         const parsed = quoteWorkspaceResponseV1.parse(await response.json());if(!latestLoad())return;
-        const activationResponse=await fetch(`/api/jobs/${jobId}/quotes/activation`,{cache:"no-store"});if(!latestLoad())return;if(activationResponse.ok){const activationView=practiceActivationResponseV1.parse(await activationResponse.json());if(!latestLoad())return;setActivation(activationView.activation);setActivationTerms(activationView.terms);setLegacyPricing(activationView.savedV1Sample||activationView.activation?.policyVersion==="reference_fee_policy_v1");if(activationView.activation)setActivationScenario(activationView.activation.scenario);}
+        const activationResponse=await activationRead;if(!latestLoad())return;if(activationResponse.ok){const activationView=practiceActivationResponseV1.parse(await activationResponse.json());if(!latestLoad())return;setActivation(activationView.activation);setActivationTerms(activationView.terms);setLegacyPricing(activationView.savedV1Sample||activationView.activation?.policyVersion==="reference_fee_policy_v1");if(activationView.activation)setActivationScenario(activationView.activation.scenario);}
         const current = parsed.revisions.at(-1);setJobTreatment(parsed.taxTreatment);setRoomLayout(parsed.roomLayout);applySaved(current?.sections,Boolean(current));
         setHistory(parsed.revisions.map((item) => ({ revision: item.revision, netPence: item.netPence })));
         setRevision(parsed.draft?.revision ?? 0);if(parsed.draft)setDraftId(parsed.draft.id);
         if (current) {
           // V2-C6: a line added since the saved revision is confirmed scope without a quote line; show it to price.
           setLines(stampTreatment(v2AddLine?withAddedScope(current.lines,parsed.scope):current.lines,parsed.taxTreatment));setLinesLoaded(true);/* Outside review X3 (V11 P1-2): the job's VAT mode stamped on the saved lines is not an unsaved change, so after a changed VAT answer Preview still reopens the copy the customer holds; a new preview is refused by the server until the quote is saved again. */const savedShown=stampTreatment(current.lines,parsed.taxTreatment);savedForm.current=JSON.stringify({lines:savedShown,recipient,blocking});savedDraft.current=JSON.stringify({lines:savedShown,blocking});
-          const deliveryResponse=await fetch(`/api/jobs/${jobId}/quotes/delivery`,{cache:"no-store"});
-          if(!latestLoad())return;if(!deliveryResponse.ok)throw new Error("Delivery read failed");if(deliveryResponse.ok){const deliveryView=await deliveryResponse.json();if(!latestLoad())return;if(deliveryView){setDelivery(deliveryView.status);setSavedDocument(deliveryView);}}const acceptanceResponse=await fetch(`/api/jobs/${jobId}/quotes/acceptance`,{cache:"no-store"});if(acceptanceResponse.ok){const view=await acceptanceResponse.json();if(!latestLoad()||readEpoch!==acceptanceEpoch.current)return;setAcceptanceView(view);setAcceptance(view.activeAcceptance);setAcceptanceEvents(view.events.map((event:any)=>event.kind==="acceptance_cancelled"?`Acceptance cancelled for document v${event.documentVersion}`:event.kind==="declined"?`Declined document v${event.documentVersion}`:event.kind==="superseded"?`Superseded document v${event.documentVersion}`:`Accepted document v${event.documentVersion} by ${event.actor==="Customer (authenticated)"?"authenticated customer":"builder attestation"}`));}
+          const deliveryResponse=await deliveryRead;
+          if(!latestLoad())return;if(!deliveryResponse.ok)throw new Error("Delivery read failed");if(deliveryResponse.ok){const deliveryView=await deliveryResponse.json();if(!latestLoad())return;if(deliveryView){setDelivery(deliveryView.status);setSavedDocument(deliveryView);}}const acceptanceResponse=await acceptanceRead;if(acceptanceResponse.ok){const view=await acceptanceResponse.json();if(!latestLoad()||readEpoch!==acceptanceEpoch.current)return;setAcceptanceView(view);setAcceptance(view.activeAcceptance);setAcceptanceEvents(view.events.map((event:any)=>event.kind==="acceptance_cancelled"?`Acceptance cancelled for document v${event.documentVersion}`:event.kind==="declined"?`Declined document v${event.documentVersion}`:event.kind==="superseded"?`Superseded document v${event.documentVersion}`:`Accepted document v${event.documentVersion} by ${event.actor==="Customer (authenticated)"?"authenticated customer":"builder attestation"}`));}
         } else {
           setLines((all) => {
             const refreshed = all.map((line) => ({
