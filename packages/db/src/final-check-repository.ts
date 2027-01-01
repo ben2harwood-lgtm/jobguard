@@ -37,6 +37,15 @@ export class FinalCheckRepository{
  async record(context:VerifiedTenantContext,jobId:string,manifestId:string,sourceId:string,attemptId:string,raw:FinalCheckSourceResult){const p=finalCheckSourceResultV1.safeParse(raw);if(!p.success)throw new FinalCheckError("INVALID_FINAL_CHECK_INPUT");return this.call(context,"SELECT app.record_final_check_source_result($1,$2,$3,$4,$5,$6::jsonb) result",[uuid.parse(jobId),uuid.parse(manifestId),uuid.parse(sourceId),uuid.parse(attemptId),JSON.stringify(p.data)]);}
  async reconcile(context:VerifiedTenantContext,jobId:string,manifestId:string,classifications:readonly FinalCheckClassification[]){return this.call(context,"SELECT app.complete_final_check($1,$2,$3,$4::jsonb) result",[uuid.parse(jobId),uuid.parse(manifestId),JSON.stringify(classifications)]);}
  async read(context:VerifiedTenantContext,jobId:string,digest:string):Promise<FinalCheckView>{return viewV1.parse(await this.call(context,"SELECT app.read_final_check_reveal($1,$2,$3) result",[uuid.parse(jobId),hash.parse(digest)]));}
+ /** PILOT-PROOF (2363, jobguard_v2_local only): how many of this run's frozen sources are a proof file the builder added,
+  * which the Final Check can't read. Saved with the run, so the answer never changes. null where 2363 isn't applied. */
+ async notRead(context:VerifiedTenantContext,jobId:string,runId:string):Promise<number|null>{
+  try{return await withTenant(this.pool,context,async db=>{
+   const has=(await db.$client.query<{has:boolean}>("SELECT to_regprocedure('app.v2_final_check_not_read(uuid,uuid,uuid)') IS NOT NULL has")).rows[0]?.has===true;
+   if(!has)return null;
+   const n=(await db.$client.query<{n:number|null}>("SELECT app.v2_final_check_not_read($1,$2,$3) n",[context.tenantId,uuid.parse(jobId),uuid.parse(runId)])).rows[0]?.n;
+   return typeof n==="number"?n:null;});}catch(e){return typed(e);}
+ }
  async disposition(context:VerifiedTenantContext,jobId:string,digest:string,raw:FinalCheckDisposition){const p=finalCheckDispositionV1.safeParse(raw);if(!p.success)throw new FinalCheckError("INVALID_FINAL_CHECK_INPUT");return this.call(context,"SELECT app.record_final_check_disposition($1,$2,$3,$4::jsonb) result",[uuid.parse(jobId),hash.parse(digest),JSON.stringify(p.data)]);}
  async confirmCatch(context:VerifiedTenantContext,jobId:string,digest:string,raw:unknown){const p=finalCheckCatchV1.safeParse(raw);if(!p.success)throw new FinalCheckError("INVALID_FINAL_CHECK_INPUT");return this.call(context,"SELECT app.confirm_final_check_catch($1,$2,$3,$4::jsonb) result",[uuid.parse(jobId),hash.parse(digest),JSON.stringify(p.data)]);}
  /** Practice-only run request (Q6): leaves identifiers for the worker; no shadow work here. */

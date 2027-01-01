@@ -21,9 +21,11 @@ describe("JobParties pilot wording", () => {
 });
 
 describe("ProofStage pilot wording", () => {
-  it("pilot: no generated practice image and no fictional instruction; says attaching is not switched on yet", () => {
+  // PILOT-PROOF (#1750) switches the builder's own photo on in the pilot, so the "not switched on yet" line is gone.
+  it("pilot: no generated practice image and no fictional instruction", () => {
     const html = renderToStaticMarkup(<ProofStage jobId="00000000-0000-4000-8000-000000000001" designed pilot/>);
-    expect(html).toContain("Attaching photos and certificates isn&#x27;t switched on in the pilot yet.");
+    expect(html).toContain("Proof of the work");
+    expect(html).not.toMatch(/switched on in the pilot/iu);
     expect(html).not.toMatch(/generated practice image|fictional|Practice proof|Practice example/iu);
   });
   it("rehearsal: unchanged", () => {

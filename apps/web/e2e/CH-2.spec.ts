@@ -29,11 +29,15 @@ test("watchdog panels require the persisted live state and retain authoritative 
   await page.getByLabel("SKU", { exact: true }).fill(`CH2-${info.project.name}-${jobId.slice(0, 8)}`);
   await page.getByRole("button", { name: "Save agreed price and material", exact: true }).click();
   await expect(page.getByTestId("required-material-net")).toHaveText("£200.00");
-  for (const name of primaryActions) {
+  for (const name of primaryActions.filter(name => name !== "Attach generated practice image")) {
     const action = page.getByRole("button", { name, exact: true });
     await expect(action).toBeDisabled();
     await expect(action.locator('xpath=ancestor::div[@data-testid="watchdog-panel"]')).toContainText(beforeLive);
   }
+  // Opening-day rehearsal, 24 Dec: before the job starts there is no proof record, so the proof panel
+  // says so calmly and offers nothing to attach (it gains its buttons once live, checked below).
+  await expect(page.getByText("You’ll add proof of the work once the job has started.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Attach generated practice image", exact: true })).toHaveCount(0);
   await assertSandbox(page);
   const readinessId = crypto.randomUUID(), readiness = { version: "readiness-plan.v1", commandId: readinessId, scenarioNow: "2026-03-27T09:00:00.000Z" };
   const refused = await page.request.post(`/api/jobs/${jobId}/readiness/plan`, { data: readiness });

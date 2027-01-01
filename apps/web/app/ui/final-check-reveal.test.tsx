@@ -2,6 +2,9 @@ import * as React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { FinalCheckReveal } from "./final-check-reveal";
 import { JOB_SAVED_EVENT } from "./job-page-fetch";
+import { FINAL_CHECK_EMPTY_TEXT } from "@jobguard/core";
+import { PILOT_PROOF_NOT_READ, PILOT_PROOF_NOT_SURE } from "./pilot-proof-not-read";
+import { FINAL_CHECK_NOT_SURE_TEXT } from "./final-check-reveal-view";
 const hooks = vi.hoisted(() => {
   let cursor = 0;
   const slots: { value?: unknown; current?: unknown; deps?: readonly unknown[]; cleanup?: (() => void) | undefined }[] = [];
@@ -485,6 +488,24 @@ it("mounts the practice evidence import only outside the pilot",async()=>{
  const pilot=()=>{hooks.render();const tree=FinalCheckReveal({jobId,practice:false});hooks.effects();return tree;};
  pilot();await tick();
  expect(nodes(pilot()).some(isImport)).toBe(false);
+});
+
+it("PILOT-PROOF shows the not-read note from the saved run, with no second read that can fail quietly",async()=>{
+ const fetch=server();fetch.mockImplementation(async(input:string)=>response(input.endsWith("/disputes")?[]:input.endsWith("/proof")?{}:{state:"completed",lockId,items:[],notRead:1},!input.endsWith("/proof"),input.endsWith("/proof")?503:200));
+ render();await tick();await tick();const tree=render();
+ expect(text(tree)).toContain(PILOT_PROOF_NOT_READ);expect(text(tree)).not.toContain(FINAL_CHECK_EMPTY_TEXT);
+ expect(fetch.mock.calls.some(call=>String(call[0]).endsWith("/proof"))).toBe(false);
+});
+
+// Codex outside review BA11 P2: with findings shown, a run that couldn't confirm it read every file still says so.
+it("says the check couldn't confirm every file was read, with findings or without", async () => {
+ for (const items of [[{ ...finding, estimatedValuePence: 18000 }], []]) {
+  hooks.reset();
+  server().mockImplementation(async(input:string)=>response(input.endsWith("/disputes")?[]:{state:"completed",lockId,runId:"18000000-0000-4000-8000-000000000004",items,notReadUnknown:true}));
+  render();await tick();await tick();const shown=text(render());
+  if (items.length) { expect(shown).toContain(PILOT_PROOF_NOT_SURE); expect(shown).toContain("1 thing"); }
+  else { expect(shown).toContain(FINAL_CHECK_NOT_SURE_TEXT); expect(shown).not.toContain(PILOT_PROOF_NOT_SURE); }
+ }
 });
 
 // Work page reads (23 Dec): announcing the first saved state made every panel beside it read again on open.
