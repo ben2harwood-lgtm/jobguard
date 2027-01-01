@@ -11,7 +11,8 @@ const longDate = (date: string) => new Intl.DateTimeFormat("en-GB", { day: "nume
 export function keepingSentence(status: Pick<DataKeepingStatus, "contractForm" | "endedOn" | "keepUntil">) {
   const years = status.contractForm === "deed" ? "12 years (the contract was signed as a deed)" : "6 years";
   if (!status.endedOn || !status.keepUntil) return `This job's records and saved spoken words are kept for ${years} after the job ends.`;
-  return `The job ended on ${longDate(status.endedOn)}. Its records and saved spoken words are kept until ${longDate(status.keepUntil)}, ${years} after it ended.`;
+  // The end date is the latest work record once the job is finished on site or closed, so it is named as that.
+  return `This job's work is finished, with its last work record dated ${longDate(status.endedOn)}. Its records and saved spoken words are kept until ${longDate(status.keepUntil)}, ${years} after that date.`;
 }
 
 // V2-DF-12: how long this job is kept, the builder's deed answer, the job's export, and erasing the saved

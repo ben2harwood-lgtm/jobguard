@@ -119,7 +119,7 @@ describe("the bar and the button being pressed", () => {
       page.activeElement = new Field("BODY"); page.dispatchEvent(new Event("focusout"));
       page.activeElement = new Field(tag); page.dispatchEvent(new Event("focusin"));
     };
-    return { page, stop, focus, press: (name: string) => page.dispatchEvent(new Event(name)), last: () => shown.at(-1) };
+    return { page, stop, focus, press: (name: string, pointerId = 1) => page.dispatchEvent(Object.assign(new Event(name), { pointerId, isPrimary: pointerId === 1 || pointerId === 9 })), last: () => shown.at(-1) };
   };
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
   it("stays away from the press that leaves a field, however long it is held, then comes back", () => {
@@ -131,6 +131,35 @@ describe("the bar and the button being pressed", () => {
     expect(last()).toBe(false);
     press("pointerup");
     expect(last()).toBe(false);
+    vi.advanceTimersByTime(BAR_BACK_MS);
+    expect(last()).toBe(true);
+  });
+  it("a second finger lifting doesn't bring it back over a button the first is still holding", () => {
+    const { focus, press, last } = setup();
+    focus("INPUT");
+    press("pointerdown", 1); focus("BUTTON"); press("pointerdown", 2); press("pointerup", 2);
+    vi.advanceTimersByTime(5_000);
+    expect(last()).toBe(false);
+    press("pointerup", 1);
+    vi.advanceTimersByTime(BAR_BACK_MS);
+    expect(last()).toBe(true);
+  });
+  it("a lift the page never heard doesn't keep it away for good", () => {
+    const { focus, press, last } = setup();
+    focus("INPUT");
+    press("pointerdown", 1); focus("BUTTON");
+    press("pointerdown", 9); press("pointerup", 9);
+    vi.advanceTimersByTime(BAR_BACK_MS);
+    expect(last()).toBe(true);
+  });
+  it("a new press while it waits to come back holds it off again", () => {
+    const { focus, press, last } = setup();
+    focus("INPUT"); focus("BUTTON");
+    vi.advanceTimersByTime(BAR_BACK_MS - 100);
+    press("pointerdown");
+    vi.advanceTimersByTime(5_000);
+    expect(last()).toBe(false);
+    press("pointerup");
     vi.advanceTimersByTime(BAR_BACK_MS);
     expect(last()).toBe(true);
   });

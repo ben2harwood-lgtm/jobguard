@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { SnagRegister } from "@jobguard/api/workspace";
 import { Card, Empty, Note, Tag } from "../(designed)/designed-ui";
-import { agreedLine, checkedTag, checkerOption, checkerRefused, fixedTag, samePerson, snagCheckerAlert, snagEmpty, snagFinalAccountNote,
+import { agreedLine, checkedTag, checkerLabel, checkerOption, checkerRefused, fixedTag, samePerson, selfCheckNote, snagCheckerAlert, snagEmpty, snagFinalAccountNote,
   snagOwnerLine, snagPeople, snagProblemText, type RegisterPerson } from "./v2-snag-register-label";
 
 type Snag = SnagRegister["snags"][number];
@@ -20,7 +20,8 @@ function SnagCard({ snag, crew, busy, send, photo }: { snag: Snag; crew: Crew[];
   send: (body: Record<string, unknown>) => Promise<boolean>; photo: (snagId: string) => Promise<void> }) {
   const [fixedBy, setFixedBy] = useState(""), [checkedBy, setCheckedBy] = useState(""), [note, setNote] = useState("");
   const { fixer, checker } = snagPeople(snag);
-  const chosenChecker = toPerson(checkedBy, crew), isFixer = checkerRefused(fixer, chosenChecker);
+  // G1 walk: a firm with no crew is one person, who may check their own fix (the record says so).
+  const alone = crew.length === 0, chosenChecker = toPerson(checkedBy, crew), isFixer = checkerRefused(fixer, chosenChecker, { alone });
   const event = (action: string, person: RegisterPerson) => send({ version: "v2-snag-event-command.v1", commandId: crypto.randomUUID(),
     snagId: snag.id, action, person: wire(person) });
   const people = [{ value: builder, name: "The builder" }, ...crew.map(row => ({ value: row.crewId, name: row.name }))];
@@ -29,7 +30,7 @@ function SnagCard({ snag, crew, busy, send, photo }: { snag: Snag; crew: Crew[];
     <div className="card-body form">
       <p>{snag.photos.length ? `Photos: ${snag.photos.length}` : "No photo yet"}{" "}
         <button type="button" className="btn" disabled={busy || snag.photos.length >= 6} onClick={() => void photo(snag.id)}>Add a practice photo</button></p>
-      <p><Tag tone={fixer ? "green" : "amber"}>{fixedTag(fixer)}</Tag> <Tag tone={checker ? "green" : "amber"}>{checkedTag(checker)}</Tag></p>
+      <p><Tag tone={fixer ? "green" : "amber"}>{fixedTag(fixer)}</Tag> <Tag tone={checker ? "green" : "amber"}>{checkedTag(checker, fixer)}</Tag></p>
       {snag.agreed && snag.state !== "checked" && <p data-testid="snag-agreed">{agreedLine(snag.agreed.note)}</p>}
       <label>Owner<select value={snag.owner?.crewId ?? ""} disabled={busy} onChange={event => void send({ version: "v2-snag-owner-command.v1",
         commandId: crypto.randomUUID(), snagId: snag.id, crewId: event.target.value || null })}>
@@ -45,9 +46,10 @@ function SnagCard({ snag, crew, busy, send, photo }: { snag: Snag; crew: Crew[];
         }}>Mark fixed</button>
       </>}
       {snag.state === "fixed" && <>
-        <label>Checked by a second person<select value={checkedBy} onChange={event => setCheckedBy(event.target.value)}>
+        {alone && fixer?.kind === "builder" && <p>{selfCheckNote}</p>}
+        <label>{checkerLabel({ alone })}<select value={checkedBy} onChange={event => setCheckedBy(event.target.value)}>
           <option value="">Choose who checked</option>
-          {people.map(row => <option key={row.value} value={row.value}>{checkerOption(row.name, samePerson(fixer, toPerson(row.value, crew)))}</option>)}
+          {people.map(row => <option key={row.value} value={row.value}>{checkerOption(row.name, samePerson(fixer, toPerson(row.value, crew)), { alone })}</option>)}
         </select></label>
         {isFixer && <p role="alert">{snagCheckerAlert}</p>}
         <button type="button" className="btn primary" disabled={busy || !chosenChecker || isFixer} onClick={() => {

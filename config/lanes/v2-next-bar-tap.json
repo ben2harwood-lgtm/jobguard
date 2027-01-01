@@ -4,7 +4,9 @@
     "v2-next-bar-tap": {
       "branches": [
         "claude/next-bar-tap-local",
-        "claude/project-thread-fwjnnb-next-bar-tap"
+        "claude/project-thread-fwjnnb-next-bar-tap",
+        "claude/next-bar-fingers-local",
+        "claude/project-thread-fwjnnb-next-bar-fingers"
       ],
       "note": "Routine: the Next step bar no longer comes back on top of a form's button while it is being pressed.",
       "allow": [
