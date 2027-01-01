@@ -161,6 +161,19 @@ describe("CREDIT-NOTE B: the credit note form on an issued deposit or stage invo
     expect(button(tree, "Issue this credit note")).toBeUndefined();
   });
 
+  it("hides the old refund while rechecking a payment reversed in another tab", async () => {
+    view = { stageInvoices: [stage({ creditedNetPence: "10000", creditedTaxPence: "2000", balancePence: "0", creditPence: "12000",
+      credits: [credit] })], finalInvoice: null };
+    render(); await tick();
+    expect(html(render())).toContain("The customer has paid £120.00 more");
+    view = { stageInvoices: [stage({ creditedNetPence: "10000", creditedTaxPence: "2000", balancePence: "95280", creditPence: "0",
+      credits: [credit] })], finalInvoice: null };
+    globalThis.window.dispatchEvent(new Event("focus"));
+    expect(html(render())).not.toContain("more than this invoice now comes to");
+    await tick();
+    expect(html(render())).not.toContain("more than this invoice now comes to");
+  });
+
   it("Codex BC1/BA3 P1: a receipt undone elsewhere reads the invoice again; the refund line is hidden until it has", async () => {
     view = { stageInvoices: [stage({ creditedNetPence: "10000", creditedTaxPence: "2000", balancePence: "0", creditPence: "12000",
       credits: [credit] })], finalInvoice: null };

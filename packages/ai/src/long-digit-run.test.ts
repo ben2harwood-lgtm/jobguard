@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mentionedAmounts, parseCaptureFixture } from "./capture-fixture-parser.js";
+import { CaptureFixtureError, mentionedAmounts, parseCaptureFixture } from "./capture-fixture-parser.js";
 import { readSpokenJob } from "./context-reader.js";
 
 // H1 SQ-04: a long run of digits and commas at the 50,000-character cap took ~6 s in each reader, because two money
@@ -14,10 +14,22 @@ describe("H1 SQ-04 long digit runs", () => {
       let best = Infinity;
       for (let attempt = 0; attempt < 3 && best >= 2_500; attempt++) {
         const started = performance.now();
-        try { read(); } catch { /* a refusal is fine; the time is what is checked */ }
+        try { read(); } catch (error) { if (!(error instanceof CaptureFixtureError)) throw error; /* a refusal is fine; the time is what is checked */ }
         best = Math.min(best, performance.now() - started);
       }
       expect(best).toBeLessThan(2_500);
+    }
+  });
+
+  it.each([",,", "..", ".,", ",.", ",...,,"])("refuses digit runs containing %s in both readers", separator => {
+    const unit = "1" + separator;
+    const long = unit.repeat(Math.floor(49_999 / unit.length)).padEnd(50_000, "1");
+    for (const text of [`Fit door 12${separator}34 pounds`, long]) {
+      for (const read of [parseCaptureFixture, readSpokenJob]) {
+        const started = performance.now();
+        expect(() => read("sq04", text)).toThrowError(new CaptureFixtureError("INVALID_FIXTURE_SOURCE"));
+        expect(performance.now() - started).toBeLessThan(2_500);
+      }
     }
   });
 

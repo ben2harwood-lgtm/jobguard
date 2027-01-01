@@ -51,3 +51,15 @@ storage, logging, subprocessors, retention and DPA. Data flow:
 - **Retention:** Brevo's transactional logs follow its default retention. JobGuard keeps only the keyed digest of the code (0111) and no message copy.
 - **Kill switch:** remove `JOBGUARD_PILOT_BREVO_KEY` or revert this entry to `proposed`. Sign-in then fails closed, with no fallback.
 - **Scope limits:** pilot (`pilot_no_charge`) only. No customer, crew, marketing or payment email. Production needs a new entry.
+
+## Pilot customer email: Brevo (approved entry `d04_pilot_customer_email_brevo_v1`)
+
+- **Route entry status:** `approved` for this single route only (CW-47). The record's own Status, the broad `provider_residency_policy_v1` and the sign-in entry above are unchanged.
+- **Approver / evidence:** Ben Harwood (founder), FRM SYSTEMS LTD. 18 Dec 2026 19:42 UTC, decision card cmsg_017sAKPbdvcrmzH55hP5zkSL7S1GWS1wAUT3Q9A8TGGTeE ("Yes: quotes, extras, Friday update": quote links, extra links and the Friday update may go to real customers, only on the builder's own tap; crew lists, payments and inbound mail stay off). 18 Dec 2026 19:48 UK, decision card cmsg_017sAKPbdvcrmzH55hP5zkSL278SKVXbvpKTVi5knSMA7f ("Yes, on the free plan": Brevo sends them).
+- **Route:** Brevo (Sendinblue SAS, France) transactional API `https://api.brevo.com/v3/smtp/email`, free plan, called by the API on the OVH UK pilot server, from `no-reply@completeworkshq.co.uk` as "<firm> via Complete Works", Reply-To the builder's own firm email.
+- **Data sent:** the customer's name and email address, the firm's name and email, the quote reference and a single https link to that quote. No prices, quote lines, addresses, ids or digests are in the email. Only the `quote_link` category exists in this PR (`apps/api/src/pilot-customer-email.ts`); extras and the Friday update are added by their own PRs under this entry.
+- **Sending rules:** one email per builder tap (`app.v2_pilot_issue_customer_link`, migration 2348, refuses a second live link for the same quote version); nothing automatic, repeated, scheduled or bulk; a lost provider answer is recorded as not confirmed and never retried. The link lasts 30 days at most and ends sooner when the builder withdraws it or sends a newer version.
+- **Volume:** the free plan's 300 emails a day covers all pilot mail (sign-in and customer). Anything that would need more goes back to Ben before any spending.
+- **Residency, retention:** as the sign-in entry above. JobGuard keeps the outbox record (recipient, content hash, status) and the link's keyed digest, never the link itself.
+- **Kill switch:** remove `JOBGUARD_PILOT_BREVO_KEY` or revert this entry to `proposed`. Sending then fails closed, with no fallback; the Send screen says sending is unavailable.
+- **Scope limits:** pilot (`pilot_no_charge`, V2 pilot database) only. No crew, marketing, reminder, payment or inbound email. Production needs a new entry.

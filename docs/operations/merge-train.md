@@ -29,7 +29,7 @@ entry that doesn't claim them, then checks 1, 2 and the head live on GitHub.
    the V2 migration order check on the combined tree. Until #1431 is on v2/main that check isn't there, so a
    train that adds a V2 migration is refused: land those pieces on their own. Last, it runs the quick checks CI
    starts with (all of `tools/lint.mjs`, including lanes and migration numbers, and the two commercial-integrity
-   source checks) and refuses the train if any fails, so nothing is pushed that CI would refuse on them. This needs
+   source checks), checks that the pilot's route list (`deploy/pilot/next-routes.caddy`) is up to date, and refuses the train if any fails, so nothing is pushed that CI would refuse on them. This needs
    `pnpm install` in the worktree. It does not run the database, seed or browser tests.
 4. **Push and open** `train/<name>` as a **draft** PR into v2/main titled `Train <name>: #a #b #c ...`, with the
    `full-ci` label. The lane lint's train rule checks every commit is a clean merge of a registered piece's exact tip.

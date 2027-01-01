@@ -8,7 +8,7 @@ import { PLAN_SAVED_EVENT } from "./work-plan";
 import { BriefLanguage } from "./brief-language";
 
 type Brief = CrewBrief & { current?: boolean };
-type View = { trades: string[]; briefs: Brief[]; code?: "QUOTE_REVISION_NOT_FOUND" | "WORK_PLAN_NOT_MADE" | "QUOTE_NOT_ACCEPTED" | "JOB_CLOSED" };
+type View = { trades: string[]; briefs: Brief[]; code?: "QUOTE_REVISION_NOT_FOUND" | "WORK_PLAN_NOT_MADE" | "QUOTE_NOT_ACCEPTED" | "JOB_CLOSED" | "PILOT_OFF" };
 async function read<T>(path: string, command?: CrewBriefCommand): Promise<T> {
   const response = await fetch(path, { cache: "no-store", ...(command ? {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(command),
@@ -146,6 +146,7 @@ export function Briefs({ jobId }: { jobId: string }) {
       {problem ? <div className="card-body" role="alert"><Note tone="warning"><strong>Briefs could not open.</strong> The job is unchanged. Reload the page to try again.</Note>
         <button type="button" className="btn" onClick={() => setReload(value => value + 1)}>Try again</button></div>
         : !view ? <p className="card-body" role="status">Loading briefs…</p>
+        : view.code === "PILOT_OFF" ? <Empty title="Not switched on yet" text="Crew briefs come to the pilot with the crew pages."/>
         : !trades.length ? <Empty title="No briefs yet" text={view.code === "QUOTE_REVISION_NOT_FOUND"
           ? "Accept a quote to plan the work first" : view.code === "WORK_PLAN_NOT_MADE"
           ? "Make the plan first." : view.code === "QUOTE_NOT_ACCEPTED"
