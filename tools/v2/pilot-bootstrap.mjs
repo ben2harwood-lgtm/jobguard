@@ -29,12 +29,13 @@ export const practiceShell = Object.freeze({
   "app.membership": "d1500000-0000-4000-8000-000000000003",
 });
 
-async function requireEmptyDeployment(client) {
-  const { rows: [target] } = await client.query("SELECT current_database() AS name");
-  if (target.name !== database) throw new Error("Pilot bootstrap requires jobguard_v2_local");
-  if (await deploymentMode(client)) throw new Error("V2 deployment is already marked; bootstrap refused");
-  // Cover both the ordinary identity path and the shared practice tenant. Any existing firm/user/job other than
-  // the practice shell itself is refused, rather than guessing whether it is real.
+/**
+ * The first relation holding a firm, user, session or job other than the empty practice shell, or null when the
+ * deployment is empty. The one definition of "empty" for the pilot bootstrap and the restore drill's scratch target.
+ * Covers both the ordinary identity path and the shared practice tenant; anything other than the shell itself counts,
+ * rather than guessing whether it is real.
+ */
+export async function existingDeploymentData(client) {
   for (const relation of ["control_plane.tenant", "identity.identity_user", "app.account", "app.membership", "app.job",
     "app.firm_profile", "control_plane.identity_practice_company", "control_plane.identity_practice_credential",
     "control_plane.practice_session"]) {
@@ -44,8 +45,17 @@ async function requireEmptyDeployment(client) {
     const other = shell
       ? await client.query(`SELECT 1 FROM ${relation} WHERE id <> $1 LIMIT 1`, [shell])
       : await client.query(`SELECT 1 FROM ${relation} LIMIT 1`);
-    if (other.rowCount) throw new Error(`Pilot bootstrap refuses existing seed or identity data in ${relation}`);
+    if (other.rowCount) return relation;
   }
+  return null;
+}
+
+async function requireEmptyDeployment(client) {
+  const { rows: [target] } = await client.query("SELECT current_database() AS name");
+  if (target.name !== database) throw new Error("Pilot bootstrap requires jobguard_v2_local");
+  if (await deploymentMode(client)) throw new Error("V2 deployment is already marked; bootstrap refused");
+  const relation = await existingDeploymentData(client);
+  if (relation) throw new Error(`Pilot bootstrap refuses existing seed or identity data in ${relation}`);
 }
 
 /**
