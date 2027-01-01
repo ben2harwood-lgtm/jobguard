@@ -1,9 +1,9 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { JobSummary } from "../lib/contracts";
 import type { JobFacts } from "./designed-ui";
-import { NextStepBar, nextStep, onStepScreen, type NextStepInput } from "./next-step";
+import { BAR_BACK_MS, NextStepBar, nextStep, onStepScreen, watchTyping, type NextStepInput } from "./next-step";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 afterEach(() => vi.unstubAllGlobals());
@@ -106,4 +106,82 @@ it("changes only the fragment when the step's section is on this screen, and ope
   expect(onStepScreen(`/jobs/${jobId}/finish`, jobId, "work")).toBe(false);
   expect(onStepScreen(`/jobs/${jobId}/work`, jobId, "money")).toBe(false);
   expect(onStepScreen(`/jobs/other/work`, jobId, "work")).toBe(false);
+});
+
+describe("the bar and the button being pressed", () => {
+  class Field { isContentEditable = false; constructor(readonly tagName: string) {} }
+  class Page extends EventTarget { activeElement: unknown = new Field("BODY"); }
+  const setup = () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("HTMLElement", Field);
+    const page = new Page(), shown: boolean[] = [], stop = watchTyping(page as unknown as Document, typing => shown.push(!typing));
+    const focus = (tag: string) => {
+      page.activeElement = new Field("BODY"); page.dispatchEvent(new Event("focusout"));
+      page.activeElement = new Field(tag); page.dispatchEvent(new Event("focusin"));
+    };
+    return { page, stop, focus, press: (name: string, pointerId = 1) => page.dispatchEvent(Object.assign(new Event(name), { pointerId, isPrimary: pointerId === 1 || pointerId === 9 })), last: () => shown.at(-1) };
+  };
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  it("stays away from the press that leaves a field, however long it is held, then comes back", () => {
+    const { focus, press, last } = setup();
+    focus("INPUT");
+    expect(last()).toBe(false);
+    press("pointerdown"); focus("BUTTON");
+    vi.advanceTimersByTime(5_000);
+    expect(last()).toBe(false);
+    press("pointerup");
+    expect(last()).toBe(false);
+    vi.advanceTimersByTime(BAR_BACK_MS);
+    expect(last()).toBe(true);
+  });
+  it("a second finger lifting doesn't bring it back over a button the first is still holding", () => {
+    const { focus, press, last } = setup();
+    focus("INPUT");
+    press("pointerdown", 1); focus("BUTTON"); press("pointerdown", 2); press("pointerup", 2);
+    vi.advanceTimersByTime(5_000);
+    expect(last()).toBe(false);
+    press("pointerup", 1);
+    vi.advanceTimersByTime(BAR_BACK_MS);
+    expect(last()).toBe(true);
+  });
+  it("a lift the page never heard doesn't keep it away for good", () => {
+    const { focus, press, last } = setup();
+    focus("INPUT");
+    press("pointerdown", 1); focus("BUTTON");
+    press("pointerdown", 9); press("pointerup", 9);
+    vi.advanceTimersByTime(BAR_BACK_MS);
+    expect(last()).toBe(true);
+  });
+  it("a new press while it waits to come back holds it off again", () => {
+    const { focus, press, last } = setup();
+    focus("INPUT"); focus("BUTTON");
+    vi.advanceTimersByTime(BAR_BACK_MS - 100);
+    press("pointerdown");
+    vi.advanceTimersByTime(5_000);
+    expect(last()).toBe(false);
+    press("pointerup");
+    vi.advanceTimersByTime(BAR_BACK_MS);
+    expect(last()).toBe(true);
+  });
+  it("on a phone, where focus moves after the finger lifts, the tap still lands before the bar is back", () => {
+    const { focus, press, last } = setup();
+    focus("TEXTAREA");
+    press("pointerdown"); press("pointerup"); focus("BUTTON");
+    expect(last()).toBe(false);
+    vi.advanceTimersByTime(BAR_BACK_MS);
+    expect(last()).toBe(true);
+  });
+  it("moving from one field to the next never shows it, and a cancelled press or an unmount leaves nothing running", () => {
+    const { focus, press, last, stop } = setup();
+    focus("INPUT"); focus("SELECT");
+    vi.advanceTimersByTime(BAR_BACK_MS);
+    expect(last()).toBe(false);
+    press("pointerdown"); focus("BUTTON"); press("pointercancel");
+    vi.advanceTimersByTime(BAR_BACK_MS);
+    expect(last()).toBe(true);
+    focus("INPUT"); focus("BUTTON"); stop();
+    vi.advanceTimersByTime(BAR_BACK_MS);
+    expect(last()).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });

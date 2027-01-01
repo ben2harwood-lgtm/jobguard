@@ -86,12 +86,3 @@ export function photoStatus(entry: Pick<EntryView, "photo">, upload: PhotoUpload
   if (upload) return upload;
   return entry.photo?.state === "rejected" ? "failed" : "waiting";
 }
-
-/** G1 walk 28 Dec: the phone's own time for an entry, as a UK date and time ("28 December 2026, 10:04"), never the raw value. */
-export function walkEntryTime(iso: string) {
-  const at = new Date(iso);
-  if (Number.isNaN(at.getTime())) return "";
-  const date = at.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/London" });
-  const time = at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/London" });
-  return `${date}, ${time}`;
-}
