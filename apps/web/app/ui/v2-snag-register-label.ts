@@ -42,14 +42,21 @@ export function snagPeople(snag: { events: readonly Event[]; people: Record<numb
 }
 
 export const fixedTag = (fixer: RegisterPerson | null) => `Fixed: ${fixer ? personName(fixer) : "No"}`;
-export const checkedTag = (checker: RegisterPerson | null) => `Checked: ${checker ? `${personName(checker)} · second person` : "No"}`;
+/** G1 walk (28 Dec): when the person who fixed it also checked it (a firm with no one else), the record says so plainly. */
+export const checkedTag = (checker: RegisterPerson | null, fixer: RegisterPerson | null = null) =>
+  `Checked: ${!checker ? "No" : samePerson(fixer, checker) ? `${personName(checker)} · fixed and checked by the same person` : `${personName(checker)} · second person`}`;
 
 export const samePerson = (a: RegisterPerson | null, b: RegisterPerson | null) => !!a && !!b && a.kind === b.kind && a.kind !== "unknown"
   && (a.kind !== "crew" || (b.kind === "crew" && a.crewId === b.crewId));
-// SN-01: as the database does, only a crew member is refused as the checker of their own fix. A builder row
-// names no person, so the builder (a lone builder included) may check a fix the builder recorded.
-export const checkerRefused = (fixer: RegisterPerson | null, checker: RegisterPerson | null) =>
-  samePerson(fixer, checker) && checker?.kind === "crew";
+// SN-01 + G1 walk ruling (28 Dec): nobody checks their own fix while the firm has someone else (any crew on its
+// list). Only a firm with no crew (alone) may have the builder check the builder's own fix. The database refuses
+// a crew member's own check; the builder rule is the screen's (a builder row names no person).
+type Firm = { alone?: boolean };
+export const checkerRefused = (fixer: RegisterPerson | null, checker: RegisterPerson | null, { alone = false }: Firm = {}) =>
+  samePerson(fixer, checker) && (checker?.kind === "crew" || !alone);
 
-export const checkerOption = (name: string, isFixer: boolean) => `${name} · ${isFixer ? "fixed this snag" : "second person"}`;
+export const checkerLabel = ({ alone = false }: Firm = {}) => alone ? "Who checked it" : "Checked by a second person";
+export const checkerOption = (name: string, isFixer: boolean, { alone = false }: Firm = {}) =>
+  `${name} · ${!isFixer ? "second person" : alone ? "checking your own fix" : "fixed this snag"}`;
+export const selfCheckNote = "With no one else on your crew list, you can check your own fix. It will show as fixed and checked by the same person.";
 export const agreedLine = (note: string) => `Agreed to leave open at handover: ${note}`;
