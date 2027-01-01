@@ -535,6 +535,9 @@ it("G1 walk: in the pilot (practice false) the run button has no \"(practice)\" 
  server();status="pending";pilot();await tick();const tree=pilot();
  expect(button(tree,"Run the final check")).toBeDefined();
  expect(text(tree)).not.toMatch(/\(practice\)|historical-evidence-import/u);
+ // Codex outside review BA5 P2: the tool's absence is checked on the rendered tree, not only in its words.
+ expect(nodes(tree).some(n=>typeof n.type==="function"&&n.type.name==="HistoricalEvidence")).toBe(false);
  hooks.reset();server();status="pending";render();await tick();
+ expect(nodes(render()).some(n=>typeof n.type==="function"&&n.type.name==="HistoricalEvidence")).toBe(true);
  expect(button(render(),"Run the final check (practice)")).toBeDefined();
 });

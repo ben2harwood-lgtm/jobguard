@@ -1,5 +1,6 @@
 "use client";
 
+import { londonDateTime } from "../../../../lib/london-date-time";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { WalkEntryCommand, WalkPhotoFilingCommand, WalkSessionCommand } from "@jobguard/api/workspace";
@@ -310,7 +311,7 @@ export function Walk({ jobId, pilot = false }: { jobId: string; pilot?: boolean 
                   onClick={() => setMovingPhoto(movingPhoto === entry.captureOrder ? null : entry.captureOrder)}>Move to another room</button>
                 {movingPhoto === entry.captureOrder && picker(entry)}
               </>}
-              <p><time dateTime={entry.deviceCapturedAt}>{entry.deviceCapturedAt}</time> · phone time</p>
+              <p><time dateTime={entry.deviceCapturedAt}>{londonDateTime(entry.deviceCapturedAt)}</time> · phone time</p>
               <Tag tone="green">Saved</Tag>
             </li>)}
           </ol>
