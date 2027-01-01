@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "possible-extras-back-main": {
+      "branches": [
+        "claude/possible-extras-back-1798827942"
+      ],
+      "note": "1 Jan 2027: ENT-8a office possible-extras e2e failed twice on CI (#1880, #1877). Cause proven: after 'Check what was recorded' the detail shows, but the hook keeps its lock while the optional choices read runs, so '‹ Possible extras' (close + load) was silently ignored on a slow runner. Reproduced locally by holding /api/northside/extras 3 s. Fix: going back drops a read still running (generation bump); a command in flight still holds the screen. Routine web fix; one review from a different model.",
+      "test": "cd apps/web && npx vitest run app/ui/possible-extras.test.tsx app/office",
+      "allow": [
+        "apps/web/app/ui/possible-extras.tsx"
+      ]
+    }
+  }
+}

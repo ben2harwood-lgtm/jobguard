@@ -80,7 +80,7 @@ export function usePossibleExtras(jobId: string) {
   const [busy, setBusy] = useState(false), [uncertain, setUncertain] = useState(false), [ambiguous, setAmbiguous] = useState(false);
   const [status, setStatus] = useState("Loading possible extras…"), [error, setError] = useState("");
   const [outcome, setOutcome] = useState<"recorded" | "refused" | "unknown" | null>(null);
-  const lock = useRef(false), generation = useRef(0), heldHashes = useRef(new Set<string>());
+  const lock = useRef(false), reading = useRef(false), generation = useRef(0), heldHashes = useRef(new Set<string>());
   const base = `/api/contractor/jobs/${encodeURIComponent(jobId)}/possible-extras`;
   async function read(path: string) {
     const response = await fetch(path, { cache: "no-store" }), body = await response.json();
@@ -89,7 +89,7 @@ export function usePossibleExtras(jobId: string) {
   }
   async function load(after?: string, promptId?: string) {
     if (lock.current) return;
-    lock.current = true; setBusy(true); setError(""); setOutcome(null); setDetail(null); setChoices([]); setLines([]);
+    lock.current = true; reading.current = true; setBusy(true); setError(""); setOutcome(null); setDetail(null); setChoices([]); setLines([]);
     const current = generation.current;
     try {
       if (promptId) {
@@ -119,7 +119,7 @@ export function usePossibleExtras(jobId: string) {
     } catch (e) {
       if (current !== generation.current) return;
       setLane(null); setError(e instanceof Error && /^[A-Z_]+$/u.test(e.message) ? e.message : "PROMPT_UNAVAILABLE"); setStatus("Possible extras could not be loaded.");
-    } finally { if (current === generation.current) { lock.current = false; setBusy(false); } }
+    } finally { if (current === generation.current) { lock.current = false; reading.current = false; setBusy(false); } }
   }
   useEffect(() => {
     const selected = new URLSearchParams(window.location.search).get("promptId");
@@ -149,7 +149,13 @@ export function usePossibleExtras(jobId: string) {
     return data.items;
   }
   /** Leaves the open possible extra without touching anything recorded. */
-  const close = () => { if (!lock.current) { setDetail(null); setError(""); setOutcome(null); } };
+  // A read still running (such as the optional choices after "Check what was recorded") is dropped, so going back always
+  // works; a command in flight still holds the screen. ENT-8a failed on slow CI runners when the back press was ignored.
+  const close = () => {
+    if (lock.current && !reading.current) return;
+    if (reading.current) { generation.current++; lock.current = false; reading.current = false; setBusy(false); }
+    setDetail(null); setError(""); setOutcome(null);
+  };
   return { lane, detail, choices, lines, busy, uncertain, ambiguous, status, error, outcome, load, resolve, searchWork, close };
 }
 
