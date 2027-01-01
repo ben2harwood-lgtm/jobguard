@@ -1,5 +1,5 @@
-import { v2FeatureMode } from "@jobguard/core";
-import { PracticeAccessError, StageInvoiceError, StageInvoiceRepository } from "@jobguard/db";
+import { renderPilotInvoicePdf, v2FeatureMode } from "@jobguard/core";
+import { PilotInvoiceRepository, PracticeAccessError, StageInvoiceError, StageInvoiceRepository, stageInvoiceIssueV1 } from "@jobguard/db";
 import type { Pool } from "pg";
 import { PracticeAccess } from "../practice-access.js";
 
@@ -10,10 +10,21 @@ export { StageInvoiceError, stageInvoiceIssueV1, stageReceiptRecordV1, stageRece
 export class StageInvoiceApplication {
   private readonly access: PracticeAccess;
   private readonly repo: StageInvoiceRepository;
+  private readonly pilot: PilotInvoiceRepository;
 
   constructor(pool: Pool, private readonly sessionId?: string) {
     this.access = new PracticeAccess(pool, sessionId);
     this.repo = new StageInvoiceRepository(pool);
+    this.pilot = new PilotInvoiceRepository(pool, sessionId);
+  }
+
+  /** PILOT-INVOICE: the plain PDF of a stage or deposit invoice, pilot only (rehearsal and practice have no stage PDF). */
+  async pdf(jobId: string, invoiceId: string) {
+    if (v2FeatureMode(process.env) !== "pilot") throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
+    const { context } = await this.authorize(jobId);
+    const document = await this.pilot.document(context, jobId, invoiceId);
+    if (document.kind === "final") throw new PracticeAccessError("NOT_FOUND");
+    return renderPilotInvoicePdf(document);
   }
 
   async read(jobId: string) {
@@ -24,16 +35,14 @@ export class StageInvoiceApplication {
   async command(jobId: string, raw: unknown) {
     const { context, sessionId } = await this.authorize(jobId);
     switch ((raw as { version?: unknown } | null)?.version) {
-      case "v2-stage-invoice.issue.v1":
-        // Opened by PILOT-INVOICE (#1717) with the real invoice paper.
-        if (v2FeatureMode(process.env) === "pilot") throw new StageInvoiceError("PILOT_INVOICE_NOT_YET");
-        return this.repo.issue(context, jobId, sessionId, raw);
       case "v2-stage-receipt.record.v1": return this.repo.recordReceipt(context, jobId, sessionId, raw);
       case "v2-stage-receipt.reverse.v1": return this.repo.reverseReceipt(context, jobId, sessionId, raw);
       case "v2-stage-invoice.credit.v1": return this.repo.credit();
+      case "v2-stage-invoice.issue.v1":
       default:
-        // Opened by PILOT-INVOICE (#1717) with the real invoice paper.
-        if (v2FeatureMode(process.env) === "pilot") throw new StageInvoiceError("PILOT_INVOICE_NOT_YET");
+        // Only a complete issue command can reach the pilot's transactional invoice freeze.
+        if (v2FeatureMode(process.env) === "pilot" && !stageInvoiceIssueV1.safeParse(raw).success)
+          throw new StageInvoiceError("PILOT_INVOICE_NOT_YET");
         return this.repo.issue(context, jobId, sessionId, raw);
     }
   }
