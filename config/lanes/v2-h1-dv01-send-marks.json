@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-h1-dv01-send-marks": {
+      "branches": [
+        "claude/h1-dv01-send-marks-1797380000"
+      ],
+      "note": "H1 pre-pilot DV-01 (no migration): Prepare reads the diary marks again under the diary-share lock, so an untick committed while Prepare was reading (a second tab) never reaches the customer's Friday update.",
+      "allow": [
+        "packages/db/src/v2-friday-update-repository.ts",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

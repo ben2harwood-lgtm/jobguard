@@ -81,6 +81,8 @@ The settings each process parses at start-up: API and web need `IDENTITY_DATABAS
 
 ## 7. Restore (drill before go-live, then monthly; real recovery)
 
+The monthly drill is `docs/operations/pilot-restore-drill.md`: a second person follows it, and `tools/v2/pilot-restore-drill.mjs` restores, checks and reports. The steps below are the same path by hand, and the real recovery.
+
 One sequence for the drill and a real recovery. Steps 1 to 9 restore into a separate scratch project, `jobguard-restore`, and never touch the live `jobguard-pilot` volumes. Only step 10, after every check has passed on the scratch copy, replaces live data: `deploy/pilot/restore-cutover.sh` keeps checked copies of the old volumes first and puts them back itself if any later part fails. The scratch stack never runs `front` or `tunnel`, so nothing in it is reachable or sends. The drill has a second person (Tommy) who checks steps 7 and 8.
 
 Run on the server from `/srv/jobguard`, with the night's stamp (from the backup log or `rclone lsf`). These lines set what every step below uses (`pipefail`, so a failed command inside a pipe stops the step):
