@@ -42,7 +42,7 @@ export function builderOrigin(request: Request) {
 const OPEN_FACT_BAD_REQUEST = new Set(["OPEN_FACT_INVALID_COMMAND", "OPEN_FACT_INVALID_QUERY", "OPEN_FACT_KIND_MISMATCH",
   "OPEN_FACT_REFERENCE_INVALID"]);
 const statusOf = (code: string) => code === "OPEN_FACT_EDITOR_REQUIRED" ? 403 : OPEN_FACT_BAD_REQUEST.has(code) ? 400
-  : code === "REPLY_COMMAND_CONFLICT" || code.endsWith("_VERSION_CONFLICT") || code === "REPLY_OUT_OF_DATE" || code === "REPLY_CLOSED"
+  : code === "REPLY_SENDING_OFF" || code === "REPLY_COMMAND_CONFLICT" || code.endsWith("_VERSION_CONFLICT") || code === "REPLY_OUT_OF_DATE" || code === "REPLY_CLOSED"
   || code === "REPLY_FACT_CLOSED" || code === "REPLY_ALREADY_ANSWERED" || code.startsWith("OPEN_FACT_") ? 409 : 400;
 
 export function factReplyFailure(error: unknown) {
@@ -65,5 +65,5 @@ export function factReminderFailure(error: unknown) {
   if (!code.startsWith("REMINDER_")) {
     return NextResponse.json({ code: "DATABASE_UNAVAILABLE" }, { status: 503, headers: factReplyHeaders });
   }
-  return NextResponse.json({ code }, { status: code === "REMINDER_COMMAND_CONFLICT" ? 409 : 400, headers: factReplyHeaders });
+  return NextResponse.json({ code }, { status: code === "REMINDER_COMMAND_CONFLICT" || code === "REMINDER_SENDING_OFF" ? 409 : 400, headers: factReplyHeaders });
 }

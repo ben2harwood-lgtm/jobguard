@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-aftercare-tests": {
+      "branches": [
+        "claude/project-thread-qd5g8m-aftercare-tests"
+      ],
+      "note": "[routine] Codex outside review BA5 (29 Dec, Opus): test-only follow-up to #1822. The pilot Final Check test checks the practice tool's absence on the rendered tree, and the Finish walk is shown to pass its pilot setting to the Final Check step.",
+      "allow": [
+        "apps/web/app/(designed)/jobs/[id]/finish/finish-walk-practice.test.tsx",
+        "apps/web/app/ui/final-check-reveal.test.tsx"
+      ]
+    }
+  }
+}

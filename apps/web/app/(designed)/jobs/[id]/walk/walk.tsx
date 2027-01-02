@@ -1,5 +1,6 @@
 "use client";
 
+import { londonDateTime } from "../../../../lib/london-date-time";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { WalkEntryCommand, WalkPhotoFilingCommand, WalkSessionCommand } from "@jobguard/api/workspace";
@@ -41,7 +42,7 @@ function PhotoRoomPicker({ entry, rooms, blocked, file }: {
   </div>;
 }
 
-export function Walk({ jobId }: { jobId: string }) {
+export function Walk({ jobId, pilot = false }: { jobId: string; pilot?: boolean }) {
   const router = useRouter();
   const endpoint = `/api/v2-backend/jobs/${encodeURIComponent(jobId)}/walk`;
   const [sessions, setSessions] = useState<SessionView[] | null>(null);
@@ -228,7 +229,8 @@ export function Walk({ jobId }: { jobId: string }) {
 
   return <section aria-label="Walk the job" className="form">
     <h2>Walk the job</h2>
-    <Note>Practice sandbox — synthetic data; nothing is sent or charged. Use only the supplied fictional job.</Note>
+    {/* CW-46: a pilot builder walks their own real job. */}
+    <Note>{pilot ? "Pilot — nothing is charged. Nothing here is sent to anyone." : "Practice sandbox — synthetic data; nothing is sent or charged. Use only the supplied fictional job."}</Note>
     <p>Online first. Saved entries are on the server. Dictate with your phone keyboard or type, and take photos as you go.</p>
     {problem && <p role="alert">{problem}</p>}
     {sessions === null ? <p role="status">{problem ? "Walk unavailable." : "Opening the walk…"}</p> : <>
@@ -309,7 +311,7 @@ export function Walk({ jobId }: { jobId: string }) {
                   onClick={() => setMovingPhoto(movingPhoto === entry.captureOrder ? null : entry.captureOrder)}>Move to another room</button>
                 {movingPhoto === entry.captureOrder && picker(entry)}
               </>}
-              <p><time dateTime={entry.deviceCapturedAt}>{entry.deviceCapturedAt}</time> · phone time</p>
+              <p><time dateTime={entry.deviceCapturedAt}>{londonDateTime(entry.deviceCapturedAt)}</time> · phone time</p>
               <Tag tone="green">Saved</Tag>
             </li>)}
           </ol>

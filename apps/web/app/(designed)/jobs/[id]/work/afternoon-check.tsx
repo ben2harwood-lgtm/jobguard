@@ -33,7 +33,7 @@ export function isCheckView(value: unknown, jobId: string): value is CheckView {
 }
 
 // V2-E6: what the swap told, as the swap-tell route returns it (ids and counts only).
-type Told = { workday: string; outcome: { briefs: unknown[]; briefsLeft: number; access: { asked: boolean } } };
+type Told = { workday: string; outcome: { briefs: unknown[]; briefsLeft: number; access: { asked: boolean; notAsked?: unknown } } };
 export function isTold(value: unknown): value is Told {
   const body = value as Told | null;
   return typeof body?.workday === "string" && Array.isArray(body.outcome?.briefs) && typeof body.outcome.briefsLeft === "number"
@@ -51,6 +51,8 @@ export function toldText({ workday, outcome }: Told) {
     briefs.length ? `${plural(briefs.length, "crew brief")} updated.` : briefsLeft ? "" : "No crew brief needed updating.",
     briefsLeft ? `${plural(briefsLeft, "trade")} still need${briefsLeft === 1 ? "s" : ""} a brief made.` : "",
     access.asked ? `The customer was asked how to get in on ${day(workday)} (practice catcher only).`
+      // CW-46 run area: the pilot applies the swap but tells nobody, so the builder is told plainly to do it.
+      : access.notAsked === "sending_off" ? `Sending is switched off in the pilot for now, so nobody has been told. Tell your crew and the customer yourself. Access for ${day(workday)} is listed as an open question.`
       : `The customer has no practice email, so access for ${day(workday)} is listed as an open question for you to chase.`,
   ].filter(Boolean).join(" ");
 }
@@ -65,6 +67,26 @@ const BADGE = { ready: ["green", "Ready"], blocked: ["amber", "Blocked"], waitin
 const day = (value: string) => shortDate(value) || value;
 
 /** The check never changes the plan by itself: only a tap on Swap does, through the plan's own edit. */
+/**
+ * QJ-04: what the card does when the page says something changed. `own` is true while the card announces its own swap,
+ * so it reads the check once afterwards rather than once per event it sends.
+ */
+export function changedListener(jobId: string, own: { current: boolean }, refresh: () => void) {
+  return (event: Event) => {
+    const detail: unknown = (event as CustomEvent).detail;
+    const id = typeof detail === "string" ? detail : (detail as { jobId?: unknown } | null)?.jobId;
+    if (id === jobId && !own.current) refresh();
+  };
+}
+
+/** QJ-04: tell the plan card, the crew briefs and the replies card about a swap, without this card hearing itself. */
+export function announceSwap(jobId: string, own: { current: boolean }, target: EventTarget = window) {
+  own.current = true;
+  try {
+    for (const name of [PLAN_SAVED_EVENT, JOB_SAVED_EVENT]) target.dispatchEvent(new CustomEvent(name, { detail: { jobId } }));
+  } finally { own.current = false; }
+}
+
 export function AfternoonCheck({ jobId }: { jobId: string }) {
   const [view, setView] = useState<CheckView | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -73,6 +95,8 @@ export function AfternoonCheck({ jobId }: { jobId: string }) {
   const [told, setTold] = useState<{ text: string; link: string | null } | null>(null);
   const reads = useRef(0);
   const pending = useRef<{ key: string; commandId: string } | null>(null);
+  // QJ-04: true while this card announces its own swap, so it reads the check once afterwards rather than once per event.
+  const announcing = useRef(false);
   const path = `/api/v2-backend/jobs/${encodeURIComponent(jobId)}/afternoon-check`;
   const tellPath = `/api/v2-backend/jobs/${encodeURIComponent(jobId)}/swap-tell`;
 
@@ -94,11 +118,7 @@ export function AfternoonCheck({ jobId }: { jobId: string }) {
   useEffect(() => onTabReturn(refresh), [refresh]);
   // A plan edit, quote save or lifecycle change elsewhere on the page changes what tomorrow looks like.
   useEffect(() => {
-    const changed = (event: Event) => {
-      const detail: unknown = (event as CustomEvent).detail;
-      const id = typeof detail === "string" ? detail : (detail as { jobId?: unknown } | null)?.jobId;
-      if (id === jobId) refresh();
-    };
+    const changed = changedListener(jobId, announcing, refresh);
     const names = [PLAN_SAVED_EVENT, JOB_SAVED_EVENT, "job-lifecycle-changed"];
     names.forEach(name => window.addEventListener(name, changed));
     return () => names.forEach(name => window.removeEventListener(name, changed));
@@ -122,7 +142,7 @@ export function AfternoonCheck({ jobId }: { jobId: string }) {
         const body: unknown = await response.json().catch(() => null);
         setTold({ text: isTold(body) ? toldText(body) : "Swapped.", link: toldLink(body) });
         // The plan card and the crew briefs reread the plan, the replies card rereads its questions; this card rereads the check.
-        for (const name of [PLAN_SAVED_EVENT, JOB_SAVED_EVENT]) window.dispatchEvent(new CustomEvent(name, { detail: { jobId } }));
+        announceSwap(jobId, announcing);
       } else {
         // A refusal is final for this command; a server failure keeps it so the retry is the same command.
         if (response.status < 500) pending.current = null;

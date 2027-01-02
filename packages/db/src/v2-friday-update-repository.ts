@@ -7,8 +7,12 @@ import { WorkPlanRepository } from "./v2-work-plan-repository.js";
 import { JobSourceRepository } from "./job-source-repository.js";
 import { DiaryShareRepository } from "./v2-diary-share-repository.js";
 import { diaryLinesForWeek, fridayCommandV1, fridayContentFromPlan, fridayContentV1, fridayMessage, fridayWeekDates,
-  type FridayCommand, type FridaySnapshot } from "./v2-friday-update.js";
+  type DiaryShareState, type FridayCommand, type FridaySiteWork, type FridaySnapshot } from "./v2-friday-update.js";
 
+/** What Prepare reads before its transaction: the plan's tasks, the week's site work (CW-05), and the week's diary
+ *  notes when any note is marked. */
+type PlanInputs = { tasks: Parameters<typeof fridayContentFromPlan>[1]; site: FridaySiteWork;
+  entries: readonly { id: string; text: string; evidence: { serverReceivedAt: string } }[] | null };
 export class FridayUpdateError extends Error {
   constructor(readonly code: "NOT_FOUND" | "FRIDAY_CONFLICT" | "FRIDAY_STALE" | "FRIDAY_MARKS_CHANGED" | "FRIDAY_CONTACT_REQUIRED" | "FRIDAY_PREPARE_REQUIRED" | "SYNTHETIC_MODE_REQUIRED") { super(code); }
 }
@@ -62,7 +66,10 @@ export class FridayUpdateRepository {
         WHERE (s.tenant_id,s.job_id)=($1,$2) AND NOT s.shared AND s.recorded_at > (SELECT max(u.recorded_at) FROM app.v2_friday_update u
           WHERE (u.tenant_id,u.job_id,u.week)=($1,$2,$3::date) AND u.action='prepare') LIMIT 1`,
         [context.tenantId, jobId, command.week])).rowCount) throw new FridayUpdateError("FRIDAY_MARKS_CHANGED");
-      const content = fridayContentV1.parse(command.action === "prepare" ? prepared : command.action === "edit" ? command.content : prior!.content);
+      // H1 DV-01: the marks are read again under the diary-share lock, so an untick committed while Prepare was reading
+      // (a second tab) drops its note here, and a later untick waits and records after this row, for Send's check above.
+      const content = fridayContentV1.parse(command.action === "prepare" ? await this.preparedContent(client, context.tenantId, jobId, command.week, prepared!)
+        : command.action === "edit" ? command.content : prior!.content);
       const sequence = (prior?.sequence ?? 0) + 1;
       const contentVersion = (prior?.contentVersion ?? 0) + Number(command.action !== "send");
       // The sent row is the durable local inbox message; no provider or evidence paths exist here.
@@ -106,7 +113,15 @@ export class FridayUpdateRepository {
       new DiaryShareRepository(this.pool).read(context, jobId)]);
     return { entries: diary.entries, shares, ...diaryLinesForWeek(week, diary.entries, shares) };
   }
-  private async planContent(context: VerifiedTenantContext, jobId: string, week: string, digest?: string) {
+  private async preparedContent(client: TenantTransaction["$client"], tenantId: string, jobId: string, week: string,
+    { tasks, site, entries }: PlanInputs) {
+    if (!entries) return fridayContentFromPlan(week, tasks, [], site);
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`diary_share:${jobId}`]);
+    const shares = (await client.query<DiaryShareState>(`SELECT DISTINCT ON (diary_entry_id) diary_entry_id AS "diaryEntryId", shared
+      FROM app.v2_diary_share WHERE (tenant_id,job_id)=($1,$2) ORDER BY diary_entry_id, sequence DESC`, [tenantId, jobId])).rows;
+    return fridayContentFromPlan(week, tasks, diaryLinesForWeek(week, entries, shares).lines, site);
+  }
+  private async planContent(context: VerifiedTenantContext, jobId: string, week: string, digest?: string): Promise<PlanInputs> {
     // K3 review P2 (#1242): the job's effective plan (the accepted revision's once accepted), not the newest stored
     // one. A later unissued draft refreshes its own plan, which is not the work being done and which read() refuses
     // as a version conflict, so preparing would fail.
@@ -128,6 +143,6 @@ export class FridayUpdateRepository {
     // (a draft job, whose diary is not readable yet) reads no diary at all.
     const marked = digest && (await new DiaryShareRepository(this.pool).read(context, jobId)).some(share => share.shared);
     const diary = marked ? await this.diaryLines(context, jobId, week, digest) : null;
-    return fridayContentFromPlan(week, plan?.tasks ?? [], diary?.lines ?? [], site);
+    return { tasks: plan?.tasks ?? [], site, entries: diary?.entries ?? null };
   }
 }
