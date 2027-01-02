@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-android-shell": {
+      "branches": ["claude/project-thread-kptfq0"],
+      "allow": ["apps/android-shell/**", "apps/web/public/.well-known/assetlinks.json", "tools/android-shell-links.test.mjs"],
+      "note": "Android store app: a Trusted Web Activity that opens the live site. No server, database or sign-in code. The web change is one static file naming the app's package and signing fingerprint.",
+      "test": "apps/android-shell unit tests (Gradle, Robolectric); tools/android-shell-links.test.mjs"
+    }
+  }
+}
