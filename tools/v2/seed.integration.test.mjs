@@ -10881,6 +10881,8 @@ await import("./identity-marker.integration.test.mjs");
 await import("./cw46-plan-rams-mode.integration.test.mjs");
 // CW-46 reset (2351) uses its own empty PostgreSQL cluster, with P1b's real pilot first owner.
 await import("./cw46-reset.integration.test.mjs");
+// The app store reviewer's sign-in uses its own empty PostgreSQL cluster, with P1b's real pilot first owner.
+await import("./store-review-sign-in.integration.test.mjs");
 
 // must stay the last test: it signs the cached builder out
 // V2-E5A (Q02 part 1): same-firm double-booking check. Read-only: matches on the crew record only.

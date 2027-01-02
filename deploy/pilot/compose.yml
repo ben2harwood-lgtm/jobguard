@@ -81,6 +81,11 @@ services:
       # The key lives only in the server's .env; the sender name is the brand (packages/core/src/brand.ts).
       JOBGUARD_PILOT_BREVO_KEY: ${JOBGUARD_PILOT_BREVO_KEY:?}
       JOBGUARD_PILOT_SENDER: ${JOBGUARD_PILOT_SENDER:?}
+      # App store reviewer sign-in (docs/operations/store-review-sign-in.md). Off while any of the four is empty.
+      JOBGUARD_STORE_REVIEW_EMAIL: ${JOBGUARD_STORE_REVIEW_EMAIL:-}
+      JOBGUARD_STORE_REVIEW_CODE: ${JOBGUARD_STORE_REVIEW_CODE:-}
+      JOBGUARD_STORE_REVIEW_TENANT_ID: ${JOBGUARD_STORE_REVIEW_TENANT_ID:-}
+      JOBGUARD_STORE_REVIEW_UNTIL: ${JOBGUARD_STORE_REVIEW_UNTIL:-}
       # Every request arrives through the Cloudflare Tunnel, so each builder gets their own sign-in code allowance.
       JOBGUARD_CLIENT_IP_HEADER: cf-connecting-ip
   worker:
@@ -115,6 +120,11 @@ services:
       # The key lives only in the server's .env; the sender name is the brand (packages/core/src/brand.ts).
       JOBGUARD_PILOT_BREVO_KEY: ${JOBGUARD_PILOT_BREVO_KEY:?}
       JOBGUARD_PILOT_SENDER: ${JOBGUARD_PILOT_SENDER:?}
+      # App store reviewer sign-in (docs/operations/store-review-sign-in.md). Off while any of the four is empty.
+      JOBGUARD_STORE_REVIEW_EMAIL: ${JOBGUARD_STORE_REVIEW_EMAIL:-}
+      JOBGUARD_STORE_REVIEW_CODE: ${JOBGUARD_STORE_REVIEW_CODE:-}
+      JOBGUARD_STORE_REVIEW_TENANT_ID: ${JOBGUARD_STORE_REVIEW_TENANT_ID:-}
+      JOBGUARD_STORE_REVIEW_UNTIL: ${JOBGUARD_STORE_REVIEW_UNTIL:-}
       # Every request arrives through the Cloudflare Tunnel, so each builder gets their own sign-in code allowance.
       JOBGUARD_CLIENT_IP_HEADER: cf-connecting-ip
   front:

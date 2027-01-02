@@ -6,6 +6,7 @@ export * from "./auth-provider.js";
 export * from "./principal-bridge.js";
 export * from "./identity-email.js";
 export * from "./persisted-auth-provider.js";
+export * from "./store-review-sign-in.js";
 export * from "./synthetic-session.js";
 export * from "./linked-practice-pair.js";
 
