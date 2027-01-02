@@ -7,10 +7,10 @@ details that keep working. Complete Works signs people in with an emailed code, 
 
 | Setting | What it is |
 |---|---|
-| `JOBGUARD_STORE_REVIEW_EMAIL` | The reviewer's address. It must own one made-up firm and nothing else |
-| `JOBGUARD_STORE_REVIEW_CODE` | Eight digits, at least five of them different |
-| `JOBGUARD_STORE_REVIEW_TENANT_ID` | The made-up firm's key, printed by `invite-first-owner` |
-| `JOBGUARD_STORE_REVIEW_UNTIL` | When it ends, such as `2027-02-15T00:00:00Z`. More than 60 days ahead counts as off |
+| `JOBGUARD_STORE_REVIEW_EMAIL` | The reviewer's address. It must own one made-up firm and belong to nothing else |
+| `JOBGUARD_STORE_REVIEW_CODE` | Eight digits, at least five of them different, not a run such as 12345678 |
+| `JOBGUARD_STORE_REVIEW_TENANT_ID` | The made-up firm's key, printed by `invite-first-owner`. The firm's name must start with `Store review` |
+| `JOBGUARD_STORE_REVIEW_UNTIL` | When it ends, such as `2027-02-15T00:00:00Z`. More than 60 days ahead is refused: it stays off until the setting is corrected |
 
 A missing or wrong setting turns it off. It never changes anyone else's sign-in.
 
@@ -19,15 +19,23 @@ A missing or wrong setting turns it off. It never changes anyone else's sign-in.
 - It changes which code is stored for that one address, and nothing is emailed to it.
 - The ordinary limits stay: one request a minute, ten in ten minutes, five tries a code, ten minutes, used once.
   The reviewer presses **Request code** each time, then types the same code.
-- A session opens only if the address is the sole owner of that one firm. Otherwise it is refused.
+- A session opens only if the address is an owner of that one firm and belongs to no other. This is checked again on
+  every request, and a session that no longer fits is ended.
+- A firm whose name doesn't start with `Store review` is refused even if every setting matches, so the settings can't
+  open a real builder's firm by mistake.
 - The set code never counts as proof that someone reads the mailbox (the emergency route refuses it).
-- When the time ends, the address gets ordinary emailed codes again. Sessions already open last up to 24 hours.
+- When the time ends, the address gets ordinary emailed codes again. Changing or emptying any setting, or
+  reaching the end time, also stops codes already asked for and ends the sessions the set code opened.
 
-The firm is an ordinary pilot firm, so a reviewer can press Send. Put no real person in it.
+**Send is real.** The firm is an ordinary pilot firm: if a reviewer types an address and presses Send, a real email goes
+to it. Put no real person in the firm, and give its made-up customers addresses ending in `.invalid`.
+
+**Guessing.** At the ordinary limits a stranger who knows the address has roughly a 1 in 250 chance of guessing the code
+over a full 60 days. They would see only the made-up firm. Keep the window short, and use a new code for each review.
 
 ## Turn it on (needs Ben's own go: it is a server change)
 
-1. Invite the made-up firm with `tools/v2/pilot-operator.mjs invite-first-owner`, using an address Ben can read.
+1. Invite the made-up firm with `tools/v2/pilot-operator.mjs invite-first-owner`, named `Store review: ...`, using an address Ben can read.
 2. Redeem the invitation once with the emailed code, and fill the firm with made-up jobs.
 3. Generate the code: `node -e "console.log(require('crypto').randomInt(1e8).toString().padStart(8,'0'))"`. Keep it in
    the server's `.env` and the store's review form only.

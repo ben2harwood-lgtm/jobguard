@@ -5,7 +5,7 @@ import { AuthError, roles, type ActiveMembership, type AuthPrincipal, type AuthP
 import { challengeRequestV1, verifyCodeV1 } from "./auth-schemas.js";
 import { FixtureIdentityEmail } from "./identity-email.js";
 import type { IdentityEmailSender } from "./pilot-identity-email.js";
-import type { StoreReviewSignIn } from "./store-review-sign-in.js";
+import { STORE_REVIEW_TOKEN_PREFIX, type StoreReviewSignIn } from "./store-review-sign-in.js";
 
 export class PersistedAuthProvider implements AuthProvider {
   // Nest and Next both compose this provider. Binding belongs here so every consumer,
@@ -25,11 +25,18 @@ export class PersistedAuthProvider implements AuthProvider {
   }
   assertRecipient(email:string):void { this.emailAdapter.assertRecipient(email,this.environment); }
   digest(value: string): string { return createHmac("sha256", this.secret).update(value).digest("hex"); }
+  // Keyed by the exact settings, and stored in the challenge's digest and the session's token: a set code or the
+  // session it opened stops working as soon as any setting changes, the window ends, or the feature is switched off.
+  private reviewMark(review: StoreReviewSignIn): string { return `${STORE_REVIEW_TOKEN_PREFIX}${this.digest(`store-review:${review.settings}`).slice(0,24)}`; }
+  private openReview(email: string, purpose: string): StoreReviewSignIn | undefined {
+    return purpose === "signin" && this.storeReview?.isReviewer(email) && this.storeReview.isOpen(this.now()) ? this.storeReview : undefined;
+  }
+  private codeDigest(id: string, code: string, review?: StoreReviewSignIn): string { return this.digest(review ? `${id}:${this.reviewMark(review)}:${code}` : `${id}:${code}`); }
   async requestCode(raw: ChallengeRequest): Promise<{ accepted: true; fixtureCode?: string }> {
     const input = challengeRequestV1.parse(raw), email = input.email.trim().toLowerCase().normalize("NFC");
     this.assertRecipient(email);
     // An app store reviewer can't read a mailbox: their one address gets its set code, and nothing is emailed.
-    const review = input.purpose === "signin" && this.storeReview?.isReviewer(email) && this.storeReview.isOpen(this.now()) ? this.storeReview : undefined;
+    const review = this.openReview(email, input.purpose);
     const id = randomUUID(), code = review?.code ?? this.makeCode();
     const stored = await this.repository.transaction(async client => {
       // Serialize the backstop across processes before the existing IP/email locks.
@@ -56,7 +63,7 @@ export class PersistedAuthProvider implements AuthProvider {
       if (this.environment === "pilot_no_charge" && !(await client.query<{ ok: boolean }>("SELECT identity.v2_pilot_code_allowed($1,$2,$3) AS ok",
         [email, input.purpose, input.invitationId ?? null])).rows[0]!.ok) return false;
       await client.query(`INSERT INTO identity.challenge(id,email,purpose,invitation_id,digest,requested_at,expires_at)
-        VALUES($1,$2,$3,$4,$5,$6,$7)`, [id,email,input.purpose,input.invitationId ?? null,this.digest(`${id}:${code}`),new Date(time),new Date(time+600_000)]);
+        VALUES($1,$2,$3,$4,$5,$6,$7)`, [id,email,input.purpose,input.invitationId ?? null,this.codeDigest(id,code,review),new Date(time),new Date(time+600_000)]);
       await client.query("INSERT INTO identity.security_event(id,event_type,subject_id) VALUES($1,'challenge.requested',$2)", [randomUUID(), id]);
       return true;
     });
@@ -84,7 +91,8 @@ export class PersistedAuthProvider implements AuthProvider {
       const c = await this.repository.latest(client, email, purpose);
       if (!c || c.consumed_at || c.expires_at.getTime() <= this.now() || c.attempts >= 5) return undefined;
       await client.query("UPDATE identity.challenge SET attempts=attempts+1 WHERE id=$1", [c.id]);
-      const valid = timingSafeEqual(Buffer.from(c.digest, "hex"), Buffer.from(this.digest(`${c.id}:${code}`), "hex"));
+      const review = this.openReview(email, purpose);
+      const valid = timingSafeEqual(Buffer.from(c.digest, "hex"), Buffer.from(this.codeDigest(c.id, code, review), "hex"));
       if (!valid || (c.invitation_id ?? undefined) !== invitationId) return undefined;
       if (purpose === "invitation") {
         const gate = (await client.query<{ allowed: boolean; connection_id: string | null }>("SELECT * FROM identity.sso_invitation_accept_allowed($1)", [invitationId])).rows[0];
@@ -107,12 +115,12 @@ export class PersistedAuthProvider implements AuthProvider {
         const previous = (await client.query<{user_id:string}>("SELECT user_id FROM identity.session WHERE token_digest=$1", [this.digest(`session:${previousSessionToken}`)])).rows[0];
         if (previous && previous.user_id !== userId) await this.revokeSessionInTransaction(client, previousSessionToken);
       }
-      const sessionToken = randomBytes(32).toString("base64url"), csrfToken = randomBytes(24).toString("base64url"), sessionId=randomUUID();
-      await client.query("INSERT INTO identity.session(id,user_id,token_digest,csrf_token,expires_at,environment) VALUES($1,$2,$3,$4,$5,$6)", [sessionId,userId,this.digest(`session:${sessionToken}`),csrfToken,new Date(this.now()+86_400_000),this.environment]);
+      const sessionToken = `${review ? `${this.reviewMark(review)}-` : ""}${randomBytes(32).toString("base64url")}`, expires = Math.min(this.now()+86_400_000, review?.until ?? Infinity);
+      const csrfToken = randomBytes(24).toString("base64url"), sessionId=randomUUID();
+      await client.query("INSERT INTO identity.session(id,user_id,token_digest,csrf_token,expires_at,environment) VALUES($1,$2,$3,$4,$5,$6)", [sessionId,userId,this.digest(`session:${sessionToken}`),csrfToken,new Date(expires),this.environment]);
       // The reviewer's address opens its one made-up firm or nothing. Checked on the new session, before it is returned.
       if (this.storeReview?.isReviewer(email)) {
-        const held = (await client.query<{ tenant_id: string; role: string }>("SELECT tenant_id,role FROM identity.sso_session_memberships($1,$2)", [userId,sessionId])).rows;
-        if (!this.storeReview.admits(held)) {
+        if (!await this.reviewAdmits(client, this.storeReview, userId, sessionId)) {
           await this.revokeSessionInTransaction(client, sessionToken);
           return undefined;
         }
@@ -137,12 +145,24 @@ export class PersistedAuthProvider implements AuthProvider {
       await client.query("INSERT INTO identity.security_event(id,event_type,subject_id) VALUES($1,'session.revoked',$2)", [randomUUID(),row.id]);
     }
   }
+  private async reviewAdmits(client: Pick<PoolClient, "query">, review: StoreReviewSignIn, userId: string, sessionId: string): Promise<boolean> {
+    return review.admits((await client.query<{ tenant_id: string; role: string; name: string }>("SELECT tenant_id,role,name FROM identity.sso_session_memberships($1,$2)", [userId,sessionId])).rows);
+  }
   async revokeSession(sessionToken: string): Promise<void> {
     await this.repository.transaction(client => this.revokeSessionInTransaction(client, sessionToken));
   }
   async authenticate(sessionToken: string): Promise<AuthPrincipal | undefined> {
     const row = (await this.repository.pool.query<{id:string;user_id:string;csrf_token:string}>("SELECT id,user_id,csrf_token FROM identity.session WHERE token_digest=$1 AND revoked_at IS NULL AND expires_at>$2 AND environment=$3", [this.digest(`session:${sessionToken}`),new Date(this.now()),this.environment])).rows[0];
     if (!row || (await this.enterpriseIdentity.sessionScope(row.id))?.revoked) return undefined;
+    // A session a set code opened is checked again on every request: same settings, still open, still that one firm only.
+    if (sessionToken.startsWith(STORE_REVIEW_TOKEN_PREFIX)) {
+      const review = this.storeReview;
+      if (!review?.isOpen(this.now()) || !sessionToken.startsWith(`${this.reviewMark(review)}-`)
+        || !await this.reviewAdmits(this.repository.pool, review, row.user_id, row.id)) {
+        await this.revokeSession(sessionToken);
+        return undefined;
+      }
+    }
     return Object.defineProperty({sessionId:row.id,identityUserId:row.user_id,csrfToken:row.csrf_token}, "sessionCredential", {value:this.digest(`session:${sessionToken}`)});
   }
   async memberships(principal: AuthPrincipal): Promise<(ActiveMembership & { name: string })[]> {

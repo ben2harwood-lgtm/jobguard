@@ -1,6 +1,7 @@
 // The app store reviewer's sign-in, on an isolated real PostgreSQL cluster with the same harness as P1b: real pilot
 // first owners, signed in through the API's own provider, with a capturing email sender instead of the real one.
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -46,9 +47,9 @@ test("store review sign-in real PostgreSQL: one address, one made-up firm, a set
     };
     const providerWith = review => new PersistedAuthProvider(new IdentityRepository(identityPool), "store-review-isolated-code-key-0123456789",
       email, "pilot_no_charge", () => clock, undefined, review);
-    const reviewFor = (tenantId, until = end) => {
-      const review = StoreReviewSignIn.from("pilot_no_charge", { JOBGUARD_STORE_REVIEW_EMAIL: REVIEWER, JOBGUARD_STORE_REVIEW_CODE: CODE,
-        JOBGUARD_STORE_REVIEW_TENANT_ID: tenantId, JOBGUARD_STORE_REVIEW_UNTIL: new Date(until).toISOString() });
+    const reviewFor = (tenantId, until = end, address = REVIEWER, setCode = CODE) => {
+      const review = StoreReviewSignIn.from("pilot_no_charge", { JOBGUARD_STORE_REVIEW_EMAIL: address, JOBGUARD_STORE_REVIEW_CODE: setCode,
+        JOBGUARD_STORE_REVIEW_TENANT_ID: tenantId, JOBGUARD_STORE_REVIEW_UNTIL: new Date(until).toISOString() }, clock);
       assert.ok(review);
       return review;
     };
@@ -68,7 +69,7 @@ test("store review sign-in real PostgreSQL: one address, one made-up firm, a set
       await plain.verifyCode(address, "invitation", await request(plain, address, "invitation", invitationId), invitationId);
       return firmKey;
     };
-    const madeUp = await join1("Made Up Builders", REVIEWER);
+    const madeUp = await join1("Store review: Made Up Builders", REVIEWER);
     const real = await join1("Real Builders", BUILDER);
     const provider = providerWith(reviewFor(madeUp));
 
@@ -121,6 +122,55 @@ test("store review sign-in real PostgreSQL: one address, one made-up firm, a set
     await t.test("the set code is not proof of a mailbox", async () => {
       await request(provider, REVIEWER);
       assert.equal(await provider.proveEmergencyMailbox(REVIEWER, CODE), undefined);
+    });
+
+    const open = async with_ => { await request(with_, REVIEWER); return with_.verifyCode(REVIEWER, "signin", CODE); };
+    const revoked = async session => (await admin.query("SELECT revoked_at IS NOT NULL AS gone FROM identity.session WHERE token_digest=$1",
+      [plain.digest(`session:${session.sessionToken}`)])).rows[0].gone;
+
+    await t.test("a real builder's own firm is refused even when every setting matches it", async () => {
+      const aimed = providerWith(reviewFor(real, end, BUILDER));
+      await request(aimed, BUILDER);
+      await refused(aimed.verifyCode(BUILDER, "signin", CODE));
+    });
+
+    await t.test("switching it off or changing any setting ends its open session and the code already asked for", async () => {
+      for (const changed of [plain, providerWith(reviewFor(madeUp, end, REVIEWER, "59317402")), providerWith(reviewFor(madeUp, end - DAY))]) {
+        const session = await open(provider);
+        await request(provider, REVIEWER);
+        assert.equal(await changed.authenticate(session.sessionToken), undefined);
+        assert.equal(await revoked(session), true);
+        assert.equal(await provider.authenticate(session.sessionToken), undefined, "it stays ended if the setting comes back");
+        await refused(changed.verifyCode(REVIEWER, "signin", CODE));
+        assert.equal(await changed.proveEmergencyMailbox(REVIEWER, CODE), undefined);
+      }
+    });
+
+    await t.test("an open session ends at once if the reviewer joins a second firm or stops being owner", async () => {
+      const user = (await admin.query("SELECT user_id FROM identity.user_email WHERE email=$1", [REVIEWER])).rows[0].user_id;
+      const second = randomUUID(), before = await open(provider);
+      assert.ok(await provider.authenticate(before.sessionToken));
+      await admin.query("INSERT INTO app.membership(tenant_id,account_id,id,identity_user_id,role) SELECT tenant_id,account_id,$2,$3,'owner' FROM app.membership WHERE tenant_id=$1 LIMIT 1", [real, second, user]);
+      await admin.query("INSERT INTO identity.membership_locator(user_id,tenant_id,membership_id) VALUES($1,$2,$3)", [user, real, second]);
+      assert.equal(await provider.authenticate(before.sessionToken), undefined);
+      assert.equal(await revoked(before), true);
+      await admin.query("UPDATE app.membership SET revoked_at=clock_timestamp() WHERE id=$1", [second]);
+      const after = await open(provider);
+      await admin.query("UPDATE app.membership SET role='admin' WHERE tenant_id=$1", [madeUp]);
+      assert.equal(await provider.authenticate(after.sessionToken), undefined);
+      await admin.query("UPDATE app.membership SET role='owner' WHERE tenant_id=$1", [madeUp]);
+    });
+
+    await t.test("at the end time its open session and the code already asked for both stop", async () => {
+      clock = end - 200_000;
+      const session = await open(provider);
+      const { expires_at: expires } = (await admin.query("SELECT expires_at FROM identity.session WHERE token_digest=$1", [plain.digest(`session:${session.sessionToken}`)])).rows[0];
+      assert.equal(expires.getTime(), end, "the session is never longer than the window");
+      clock = end - 62_000;
+      await request(provider, REVIEWER);
+      clock = end;
+      assert.equal(await provider.authenticate(session.sessionToken), undefined);
+      await refused(provider.verifyCode(REVIEWER, "signin", CODE));
     });
 
     await t.test("after the end time the set code stops and the address gets an emailed code again", async () => {
