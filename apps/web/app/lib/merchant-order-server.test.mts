@@ -6,6 +6,7 @@ import { z } from "zod";
 import { v2FeatureMode } from "@jobguard/core";
 import { isRouteValidationError, routeErrorCode } from "./route-error-code.js";
 import { isTrustedBrowserOrigin } from "../api/contractor/origin.js";
+import * as core from "@jobguard/core";
 async function fixture(env: Record<string, string | undefined> = { JOBGUARD_ALLOWED_ORIGINS: "https://practice.invalid" }) {
   const execute = vi.fn().mockResolvedValue({ realExternalActions: 0 });
   const app = vi.fn(function () { return { execute }; });

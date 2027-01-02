@@ -6,6 +6,8 @@
 // This file carries the hand-off between the two pages (this tab only) and the short customer step's saves.
 import { jobPartiesFormV1, partiesFieldErrors } from "@jobguard/core";
 import { jobPageFetch as fetch } from "./job-page-fetch";
+import { pilotModeNow } from "./pilot-mode";
+import { PILOT_EMAIL_RULE } from "./pilot-words";
 
 export const STRAIGHT_LABEL = "Looks right, show me the quote";
 /** The check screen's buttons that save the review (the focused review's save guard runs before each). */
@@ -52,11 +54,13 @@ export async function readDetailsNeeded(jobId: string): Promise<DetailsNeeded> {
 }
 
 const EMAIL_RULE = "Use a made-up email ending .invalid. Nothing is sent from practice.";
-/** The same email rule as the Customer and site form (job-parties.tsx): practice emails end in .invalid. */
-export function emailProblem(email: string): string | null {
+/** The same email rule as the Customer and site form (job-parties.tsx): practice emails end in .invalid. PILOT-WORDS: in
+ * the pilot it is the customer's real address (the send refuses a .invalid one), used only when the builder taps Send. */
+export function emailProblem(email: string, pilot: boolean = pilotModeNow()): string | null {
   const value = email.trim();
   if (!value) return "Add the customer's email.";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(value)) return "Check the customer's email.";
+  if (pilot) return value.toLowerCase().endsWith(".invalid") ? PILOT_EMAIL_RULE : null;
   return value.endsWith(".invalid") ? null : EMAIL_RULE;
 }
 

@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const f = vi.hoisted(() => ({ authenticate: vi.fn(), pair: vi.fn(), blank: vi.fn(), demo: vi.fn(), withTenant: vi.fn(), query: vi.fn() }));
+const f = vi.hoisted(() => ({ authenticate: vi.fn(), pair: vi.fn(), blank: vi.fn(), demo: vi.fn(), withTenant: vi.fn(), query: vi.fn(), profile: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: "b690f3c7-0d23-4c83-bca2-5f60ce9a0f19" }) }) }));
 vi.mock("./linked-practice-entry", () => ({ enforcePracticePair: f.pair }));
-vi.mock("@jobguard/db", async original => ({ ...await original<typeof import("@jobguard/db")>(), authenticatePracticeSession: f.authenticate, isBlankPracticeCompanyForContext: f.blank, readSyntheticDemo: f.demo, withTenant: f.withTenant }));
+vi.mock("@jobguard/db", async original => ({ ...await original<typeof import("@jobguard/db")>(), authenticatePracticeSession: f.authenticate, isBlankPracticeCompanyForContext: f.blank, readSyntheticDemo: f.demo, withTenant: f.withTenant, readFirmProfile: f.profile }));
 import { PracticeAccessError, RequestBindingRefusedError } from "@jobguard/db";
 import { practiceFailure, syntheticWorkspace } from "./synthetic-server";
 import { GET as sessionRoute } from "../api/session/route";
@@ -27,6 +27,17 @@ it.each([true, false])("linked session reports its credential tenant even after 
  expect((await syntheticWorkspace()).jobs[0]?.tenantId).toBe("linked-firm");
  expect(f.query).toHaveBeenCalledWith(expect.any(String), ["linked-firm", "namespace-digest"]);
  expect(f.demo).not.toHaveBeenCalled();
+});
+
+it.each([[{ tradingName: "Bramble Pilot Builders" }, "Bramble Pilot Builders"], [null, "Your firm"]])("CW-46: a pilot firm is named from Firm details, with no made-up builder (%o)", async (profile, name) => {
+ vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge"); vi.stubEnv("JOBGUARD_LOCAL_V2", "1");
+ f.profile.mockResolvedValue(profile);
+ const response = await sessionRoute();
+ expect(response.status).toBe(200);
+ const body = await response.json();
+ expect(body).toMatchObject({ principal: { displayName: "" }, tenants: [{ id: "linked-firm", name }], linkedCompany: true });
+ expect(JSON.stringify(body)).not.toMatch(/practice|Alex Builder/iu);
+ expect(f.profile).toHaveBeenCalled();
 });
 
 it("keeps demo metadata for an unlinked nonblank session", async () => {

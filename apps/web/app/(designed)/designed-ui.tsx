@@ -17,6 +17,8 @@ import { deriveJobPaymentState, jobPaymentFacts, type JobPaymentState } from "..
 import { jobStatusLabels } from "../ui/workspace-lifecycle";
 import { useV2CloseOut } from "../ui/close-out-route";
 import { finalCheckReadV1, foundOnToday } from "../ui/final-check-reveal-view";
+import { PracticeOnly, pilotModeNow } from "../ui/pilot-mode";
+import { PILOT_FOOTER, PILOT_SIGNED_OUT_LINE, PILOT_SIGNED_OUT_TITLE } from "../ui/pilot-words";
 
 const RAIL_ICONS: Record<string, string> = {
   home: "M3 10 12 3l9 7v11h-6v-7H9v7H3Z", jobs: "M4 6h16v15H4ZM8 6V3h8v3M4 11h16", bell: "M5 17h14l-2-3V9c0-7-10-7-10 0v5ZM10 21h4",
@@ -401,7 +403,7 @@ export function Shell({ workspace, title, subtitle, active, onSearch, today = fa
   useEffect(() => setNow(new Date()), []);
   const name = workspace?.session.principal.displayName ?? "";
   const firstName = name.split(/\s+/u)[0] ?? "";
-  const company = workspace?.session.tenants.find(tenant => tenant.id === workspace.tenantId)?.name ?? "Your practice workspace";
+  const company = workspace?.session.tenants.find(tenant => tenant.id === workspace.tenantId)?.name ?? (pilotModeNow() ? "Your firm" : "Your practice workspace");
   const go = (tab: string) => router.push(ROUTES[tab] ?? "/today");
   const greeting = now ? `Good ${now.getHours() < 12 ? "morning" : now.getHours() < 18 ? "afternoon" : "evening"}${firstName ? `, ${firstName}` : ""}.` : "";
   const date = now ? now.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" }).replace(",", "") : "";
@@ -412,7 +414,7 @@ export function Shell({ workspace, title, subtitle, active, onSearch, today = fa
       <a className="rr-brand" href="/today" onClick={event => { event.preventDefault(); go("today"); }}><Logo/><div><strong>Complete Works</strong><p>Run the job.<br/>Protect the profit.<br/>Get paid.</p></div><span className="rr-beta">BETA</span></a>
       <nav className="rr-navigation" aria-label="Main navigation">{TABS.map(([id, label, icon]) => <button key={id} type="button" className={active === id ? "active" : ""} aria-current={active === id ? "page" : undefined} onClick={() => go(id)}><RailIcon name={icon}/><span>{label}</span>{id === "check" && <b>{workspace?.pending ?? 0}</b>}</button>)}</nav>
       <div className="rr-secondary-navigation"><button type="button" onClick={() => setPanel("search")}><RailIcon name="search"/><span>Search</span></button><button type="button" onClick={() => setPanel("messages")}><RailIcon name="message"/><span>Messages</span></button><button type="button" onClick={() => setPanel("settings")}><RailIcon name="settings"/><span>Settings</span></button></div>
-      <button type="button" className="rr-account" onClick={() => setPanel("settings")}><span>{initials(name)}</span><div>{firstName || "Practice"}<small>Builder</small></div><RailIcon name="chevron"/></button>
+      <button type="button" className="rr-account" onClick={() => setPanel("settings")}><span>{initials(name)}</span><div>{firstName || (pilotModeNow() ? "Your account" : "Practice")}<small>Builder</small></div><RailIcon name="chevron"/></button>
       <div className="rr-rail-foot"><div className="rr-rail-photo"></div><p>BUILT<br/>FOR BUILDERS.<br/>BACKED BY<br/>EVIDENCE.</p></div>
     </aside>
     <main className="rr-main" id="main">
@@ -421,7 +423,8 @@ export function Shell({ workspace, title, subtitle, active, onSearch, today = fa
         <div className="rr-date"><span>{date}</span><span>{greeting}</span></div>
       </header>
       <div id="reference-content" className={today ? "" : "rr-inner-content"}>{children}{workspace && <GuideBar scope={guideScope(workspace)}/>}</div>
-      <footer className="rr-footer"><span>Practice workspace · fictional records · no real messages, invoices or payments sent</span></footer>
+      {/* PILOT-WORDS: in the pilot these are the builder's own real records, sent only on their tap, with nothing charged. */}
+      <footer className="rr-footer"><PracticeOnly pilot={<span data-testid="pilot-footer">{PILOT_FOOTER}</span>}><span>Practice workspace · fictional records · no real messages, invoices or payments sent</span></PracticeOnly></footer>
     </main>
     <nav className="rr-mobile-nav" inert={staticChrome} aria-label="Mobile navigation">{TABS.map(([id, label, icon]) => <button key={id} type="button" className={active === id ? "active" : ""} aria-current={active === id ? "page" : undefined} onClick={() => go(id)}><RailIcon name={icon}/><span>{label}</span></button>)}</nav>
     {panel === "search" && <SearchEntry workspace={workspace} close={() => setPanel(null)}/>}
@@ -499,17 +502,17 @@ function MessagesPanel({ pageSession, tenantId, focus, close }: { pageSession: s
     return () => { live = false; controller.abort(); };
   }, [pageSession, tenantId, reads]);
   useEffect(() => { if (focus && Array.isArray(items)) document.querySelector(`[data-sent-document="${CSS.escape(focus)}"]`)?.scrollIntoView({ block: "nearest" }); }, [focus, items]);
-  return <Panel title="Your messages" text="No real customer or supplier messages are connected to this practice workspace. Practice sends are listed under Sent." close={close}>
+  return <Panel title="Your messages" text={pilotModeNow() ? "Quotes you send to your customers are listed under Sent." : "No real customer or supplier messages are connected to this practice workspace. Practice sends are listed under Sent."} close={close}>
     <div className="rr-sent-tabs" role="tablist" aria-label="Messages views">{(["sent", "messages"] as const).map(id => <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => { if (id === "sent") setReads(n => n + 1); setView(id); }}>{id === "sent" ? "Sent" : "Messages"}</button>)}</div>
     {view === "messages" ? <div className="rr-empty-inbox"><RailIcon name="message"/><h3>No messages connected.</h3><p>Each job’s customer messages and diary are in its Records tab.</p></div>
       : items === null ? <p role="status">Loading…</p>
       : items === "failed" ? <p role="alert">The Sent list could not be loaded. Nothing was changed. Reload the page to try again.</p>
-      : items === "changed" ? <p role="alert">Your practice session changed. Reload this page to see Sent.</p>
+      : items === "changed" ? <p role="alert">{pilotModeNow() ? "You signed in again in another tab. Reload this page to see Sent." : "Your practice session changed. Reload this page to see Sent."}</p>
       : items === "signed-out" ? <p role="alert">You are signed out. Sign in again to see what you’ve sent.</p>
-      : items.length === 0 ? <div className="rr-empty-inbox"><RailIcon name="message"/><h3>Nothing sent yet.</h3><p>When you send a practice quote it appears here.</p></div>
+      : items.length === 0 ? <div className="rr-empty-inbox"><RailIcon name="message"/><h3>Nothing sent yet.</h3><p>{pilotModeNow() ? "When you send a quote it appears here." : "When you send a practice quote it appears here."}</p></div>
       : <ul className="rr-sent-list" aria-label="Sent">{items.map(item => <li key={item.sendId} data-sent-document={item.documentId} data-focused={focus === item.documentId ? "true" : undefined}>
         <strong>Quote {item.reference}, version {item.documentVersion}</strong>
-        <span className="rr-sent-practice">Practice, not really sent</span>
+        <span className="rr-sent-practice">{pilotModeNow() ? "Sent to your customer" : "Practice, not really sent"}</span>
         <small>To {item.recipients.join(", ")} · {new Date(item.sentAt).toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })} · {SENT_STATUS[item.status]}</small>
         <small>Job: <a href={`/jobs/${item.jobId}/overview`}>{item.jobTitle}</a></small>
         <a className="rr-sent-open" href={`/api/jobs/${item.jobId}/quotes/artifacts/${item.documentId}`} data-content-hash={item.contentHash}>Open the exact quote</a>
@@ -523,22 +526,26 @@ function SearchPanel({ tenantId, pageSession, close }: { tenantId: string; pageS
   const { jobs, failed, changed } = useJobs(tenantId, pageSession);
   const [term, setTerm] = useState("");
   const found = useMemo(() => (jobs ?? []).filter(job => `${job.title} ${job.siteLabel} ${job.customerLabel}`.toLowerCase().includes(term.toLowerCase())), [jobs, term]);
-  return <Panel title="Find it in Complete Works" text="Search the practice jobs in this workspace." close={close}>
+  return <Panel title="Find it in Complete Works" text={pilotModeNow() ? "Search your jobs." : "Search the practice jobs in this workspace."} close={close}>
     <label className="rr-search-field">Search jobs<input type="search" placeholder="Try kitchen…" autoFocus value={term} onChange={event => setTerm(event.target.value)}/></label>
-    <div className="rr-search-results">{failed ? <p role="alert">{changed ? "Your practice session changed. Reload this page to search its jobs." : "Your jobs could not be loaded. Nothing was changed."} <button type="button" className="btn small" onClick={() => window.location.reload()}>Reload</button></p> : jobs === null ? <p>Loading…</p> : found.length ? found.map(job => <button key={job.id} type="button" onClick={() => { close(); router.push(`/jobs/${job.id}/overview`); }}><strong>{job.title}</strong><small>{known(job.siteLabel) || jobStatusLabels[job.status]}</small><RailIcon name="arrow"/></button>) : <p>No matching practice jobs.</p>}</div>
+    <div className="rr-search-results">{failed ? <p role="alert">{changed ? (pilotModeNow() ? "You signed in again in another tab. Reload this page to search your jobs." : "Your practice session changed. Reload this page to search its jobs.") : "Your jobs could not be loaded. Nothing was changed."} <button type="button" className="btn small" onClick={() => window.location.reload()}>Reload</button></p> : jobs === null ? <p>Loading…</p> : found.length ? found.map(job => <button key={job.id} type="button" onClick={() => { close(); router.push(`/jobs/${job.id}/overview`); }}><strong>{job.title}</strong><small>{known(job.siteLabel) || jobStatusLabels[job.status]}</small><RailIcon name="arrow"/></button>) : <p>{pilotModeNow() ? "No matching jobs." : "No matching practice jobs."}</p>}</div>
   </Panel>;
 }
 
 function SettingsPanel({ workspace, close }: { workspace: Workspace; close: () => void }) {
   function choose(id: string) { try { localStorage.setItem(TENANT_KEY, id); } catch { /* storage unavailable */ } window.location.reload(); }
-  return <Panel title={`${workspace.session.principal.displayName}’s practice workspace`} text="Signed in to a synthetic demo only. Nothing here can send a message, take a payment or create a Complete Works fee." close={close}>
-    <div className="rr-profile-options">{workspace.session.tenants.map(tenant => <button key={tenant.id} type="button" aria-pressed={tenant.id === workspace.tenantId} onClick={() => choose(tenant.id)}>{tenant.id === workspace.tenantId ? "✓ " : ""}{tenant.name}</button>)}<a href="/more">Practice tools and contractor views →</a></div>
+  return <Panel title={pilotModeNow() ? "Your firm" : `${workspace.session.principal.displayName}’s practice workspace`} text={pilotModeNow() ? "Your own real records. Nothing is charged." : "Signed in to a synthetic demo only. Nothing here can send a message, take a payment or create a Complete Works fee."} close={close}>
+    <div className="rr-profile-options">{workspace.session.tenants.map(tenant => <button key={tenant.id} type="button" aria-pressed={tenant.id === workspace.tenantId} onClick={() => choose(tenant.id)}>{tenant.id === workspace.tenantId ? "✓ " : ""}{tenant.name}</button>)}<a href="/more">{pilotModeNow() ? "More tools →" : "Practice tools and contractor views →"}</a></div>
   </Panel>;
 }
 
 export function StateScreen({ load, retry, title, active = "jobs" }: { load: Load; retry: () => void; title: string; active?: string }) {
   const [busy, setBusy] = useState(false);
   const [startFailed, setStartFailed] = useState(false);
+  // PILOT-WORDS (G1 walk step 34, lines from the hosting thread's 256f37d9a): in the pilot there are no practice firms to
+  // offer. A signed-out builder page goes straight to sign-in, which also covers a builder whose jobs session lapsed.
+  const signedOutPilot = load.state === "signed-out" && pilotModeNow();
+  useEffect(() => { if (signedOutPilot) window.location.replace("/sign-in"); }, [signedOutPilot]);
 
   async function startPractice(ownFirm: boolean) {
     setBusy(true);
@@ -579,6 +586,9 @@ export function StateScreen({ load, retry, title, active = "jobs" }: { load: Loa
   }
 
   const body = load.state === "loading" ? <Card title="Getting your jobs ready"><div className="card-body"><p aria-live="polite">Loading…</p></div></Card>
+    : signedOutPilot ? <Card title={PILOT_SIGNED_OUT_TITLE}>
+      <div className="card-body"><p role="status">{PILOT_SIGNED_OUT_LINE}</p><p style={{ marginTop: 18 }}><a className="btn primary" href="/sign-in">Sign in</a></p></div>
+    </Card>
     : load.state === "signed-out" ? <Card title="Open the practice workspace">
       <div className="card-body">
         <div className="head-buttons">
@@ -590,7 +600,7 @@ export function StateScreen({ load, retry, title, active = "jobs" }: { load: Loa
         <p style={{ marginTop: 18 }}>Made-up jobs only. Nothing is sent or charged.</p>
       </div>
     </Card>
-    : load.state === "changed" ? <Card title="Your practice session changed"><div className="card-body"><p role="alert">Another tab signed in to a different practice session. Nothing was saved here. Reload to continue in that session.</p><div style={{ marginTop: 18 }}><button type="button" className="btn primary" onClick={retry}>Reload</button></div></div></Card>
+    : load.state === "changed" ? <Card title={pilotModeNow() ? "You signed in again in another tab" : "Your practice session changed"}><div className="card-body"><p role="alert">{pilotModeNow() ? "Another tab signed in again, maybe as a different person. Nothing was saved here. Reload to carry on as that sign-in." : "Another tab signed in to a different practice session. Nothing was saved here. Reload to continue in that session."}</p><div style={{ marginTop: 18 }}><button type="button" className="btn primary" onClick={retry}>Reload</button></div></div></Card>
     : <Card title="Your jobs did not load"><div className="card-body"><p role="alert">Nothing changed. Please try again.</p><div style={{ marginTop: 18 }}><button type="button" className="btn primary" onClick={retry}>Try again</button></div></div></Card>;
   return <Shell workspace={null} title={title} subtitle="One place to manage the job, spot problems early and know what comes next." active={active}><div className="rr-state">{body}</div></Shell>;
 }

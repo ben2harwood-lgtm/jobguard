@@ -16,6 +16,7 @@ import { guideScope } from "./guide-state";
 import { FeatureMenu } from "./more/feature-menu-screen";
 import { MoneyAtRiskList, useMoneyAtRisk } from "./money-at-risk";
 import { Card, Empty, Head, Legacy, Note, PHOTOS, RailIcon, Screen, Shell, Tag, agreedLine, useJobFacts, useAttention, quoteLine, documentLine, known, money, statusTag, useJobs, type JobValue, type Workspace } from "./designed-ui";
+import { pilotModeNow } from "../ui/pilot-mode";
 
 const INNER_SUBTITLE = "One place to manage the job, spot problems early and know what comes next.";
 
@@ -109,7 +110,7 @@ function Check({ workspace }: { workspace: Workspace }) {
   const [counts, setCounts] = useState(workspace.decisions?.counts ?? null);
   const attention = useAttention(workspace, jobs, facts, counts?.pending, failed);
   return <Shell workspace={{ ...workspace, pending: attention.items.length }} title="The things that need you." subtitle={INNER_SUBTITLE} active="check">
-    <Head kicker="THE COMPLETE WORKS WATCHDOG" title="Only what needs attention." text="Every item says what we noticed, why it matters and what to do. No AI makes approvals, sends claims or spends money in this practice." action={<Tag tone={attention.items.length || !attention.complete ? "amber" : "green"}>{attention.items.length} jobs need attention</Tag>}/>
+    <Head kicker="THE COMPLETE WORKS WATCHDOG" title="Only what needs attention." text={"Every item says what we noticed, why it matters and what to do. No AI makes approvals, sends claims or spends money" + (pilotModeNow() ? "." : " in this practice.")} action={<Tag tone={attention.items.length || !attention.complete ? "amber" : "green"}>{attention.items.length} jobs need attention</Tag>}/>
     <div data-testid="designed-check">{attention.failed && <p role="status">Some job checks could not be loaded. Refresh the page to try again.</p>}{attention.loading && <p role="status">Loading job checks…</p>}{attention.items.map(item => <Card key={item.id} title={item.title}><div className="card-body">{item.links.map((link, i) => <p key={i}><a href={link.href}>{link.label}</a></p>)}<a className="btn small" href={item.href}>Open Work / Final Check →</a></div></Card>)}<Legacy label="Decision inbox" cards><DecisionInbox tenantId={workspace.tenantId} pageSession={workspace.session.pageSession} close={() => router.push("/today")} onCounts={setCounts}/></Legacy></div>
   </Shell>;
 }

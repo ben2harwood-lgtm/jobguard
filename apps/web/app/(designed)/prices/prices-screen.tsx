@@ -7,6 +7,7 @@ import { PRICE_BOOK_MAX_PENCE } from "@jobguard/core";
 import { attemptFor, blankDraft, commandFor, draftOf, explain, fitRule, kindLabel, loadProblemText, priceText, problems, problemText, reconcile, saveProblemText,
   percentText, toPence, trades, unconfirmed, type Attempt, type Draft, type Rate } from "./prices-form";
 import { ImportPrices, importProblemText, type importCommand } from "./prices-import";
+import { pilotModeNow } from "../../ui/pilot-mode";
 import { FirmDefaultsPanel, type DefaultsLookup } from "./firm-defaults";
 
 const tap = { minWidth: 44, minHeight: 44 } as const;
@@ -409,7 +410,7 @@ export function DesignedPrices() {
     {session && <div hidden={!!checking} style={checking ? { display: "none" } : undefined} aria-hidden={checking ? true : undefined} data-testid="prices-page">
       <Screen title="Your prices" active="more">{workspace => <Shell workspace={workspace} title="Your prices" subtitle="Your rates, and a preview of how they will fill in quote lines you did not price aloud." active="more">
         <div className="form" style={{ overflowWrap: "anywhere" }}>
-          <Head kicker="More › Your prices" title="Your prices" text="Practice workspace: made-up firm, nothing is sent or charged."/>
+          <Head kicker="More › Your prices" title="Your prices" text={pilotModeNow() ? "Your own prices. Changing them sends nothing to anyone." : "Practice workspace: made-up firm, nothing is sent or charged."}/>
           <div className="form" data-testid="prices-content">
             <Prices bind={session} onBookChanged={changed} onStale={goneStale} refresh={refresh} newMarkup={newMarkup}/><CheckLine book={book} session={session} onStale={goneStale}/>
             <FirmDefaultsPanel bind={session} onDefaults={defaultsLoaded} onStale={goneStale}/>

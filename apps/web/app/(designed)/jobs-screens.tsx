@@ -18,6 +18,7 @@ import { JobProgressBar } from "./job-progress";
 import { NextStepBar } from "./next-step";
 import { WorkStages, type WorkStageContent } from "./jobs/[id]/work/work-stages";
 import { Card, Empty, Head, Icon, Legacy, Note, PHOTOS, Screen, Shell, Tag, agreedLine, useJobFacts, useAttention, onJobRefresh, type AttentionLink, catchLabel, type JobFacts, quoteLine, documentLine, known, money, readJson, shortDate, statusTag, useJobs, type JobValue, type Workspace } from "./designed-ui";
+import { pilotModeNow } from "../ui/pilot-mode";
 
 const LIST_SUBTITLE = "One place to manage the job, spot problems early and know what comes next.";
 
@@ -141,7 +142,7 @@ function JobFrame({ workspace, jobId, tab, plan, stages, planned, fridayUpdate, 
   const attention = useAttention(workspace, loadedDetail?.summary ? [loadedDetail.summary] : null, facts);
   const detail = loadedDetail ? { ...loadedDetail, value: facts?.[jobId]?.value ?? null, facts: facts?.[jobId], checks: attention.items[0]?.reasons.length ?? (attention.complete ? 0 : null), attentionReasons: attention.items[0]?.reasons ?? [], attentionComplete: attention.complete, attentionFailed: attention.failed, attentionLinks: attention.items[0]?.links ?? [] } : null;
   if (failed || !detail) return <Shell workspace={workspace} title="Your job" subtitle="Overview, work, money and records — together." active="jobs">
-    {failed ? <Card title={failed === "forbidden" ? "You cannot open this job" : "Your job could not load"}><div className="card-body"><p role="alert">{failed === "forbidden" ? "Use a job available to this practice session." : "Nothing changed. Refresh the page to try again."}</p><div style={{ marginTop: 18 }}><button type="button" className="btn primary" onClick={() => router.push("/jobs")}>Back to jobs</button></div></div></Card>
+    {failed ? <Card title={failed === "forbidden" ? "You cannot open this job" : "Your job could not load"}><div className="card-body"><p role="alert">{failed === "forbidden" ? (pilotModeNow() ? "You can't open this job. It may belong to another firm or have been removed, or your sign-in may have ended." : "Use a job available to this practice session.") : "Nothing changed. Refresh the page to try again."}</p><div style={{ marginTop: 18 }}><button type="button" className="btn primary" onClick={() => router.push("/jobs")}>Back to jobs</button></div></div></Card>
       : <Card title="Loading your job…"><div className="card-body"><p aria-live="polite">This takes a moment.</p></div></Card>}
   </Shell>;
   const { job, summary } = detail;
@@ -252,7 +253,7 @@ export function Overview({ detail, site }: { detail: Detail; site: string }) {
       </div></Card>
     </div>
     <div className="two-col">
-      <div><Card title="What Complete Works is watching" sub="The checks come from this job’s practice records." action={<button type="button" className="btn ghost small" onClick={() => open("work")}>See all →</button>}>
+      <div><Card title="What Complete Works is watching" sub={pilotModeNow() ? "The checks come from this job’s own records." : "The checks come from this job’s practice records."} action={<button type="button" className="btn ghost small" onClick={() => open("work")}>See all →</button>}>
         {checks ? <article className="risk-row compact"><div className="risk-icon"><Icon name="alert"/></div><div className="risk-copy"><div className="risk-kicker"><span>{site || job.title}</span><Tag tone="amber">Needs attention</Tag></div><h3>{checks} {checks === 1 ? "thing" : "things"} to check on this job</h3><p>Review them before they cost you time or money.</p><div className="risk-source">Why we flagged it: Things to check on this job</div></div><div className="risk-action"><button type="button" className="btn small primary" onClick={() => open("work")}>Review →</button></div></article>
           : <Empty title={!detail.attentionComplete && !detail.attentionFailed ? "Loading job checks…" : checks === null || !detail.attentionComplete ? "Job checks unavailable" : detail.attentionReasons?.length ? "Review the items above" : "No urgent checks"} text={!detail.attentionComplete && !detail.attentionFailed ? "Checking the saved job records." : checks === null || !detail.attentionComplete ? "We could not load the checks for this job. Open Work to see them." : detail.attentionReasons?.length ? "Open Work to review the saved checks." : "Nothing in this job currently needs an owner decision."}/>}
       </Card></div>
@@ -261,7 +262,7 @@ export function Overview({ detail, site }: { detail: Detail; site: string }) {
         <p>{detail.facts?.payment?.paymentStatus ?? "Payment status unavailable"} · recorded by you, not bank-confirmed</p>
         <MoneyBlocks value={value}/>
         <div className="divider"></div>
-        <Note>These figures come from this job’s practice records. A manually entered payment is not a bank-confirmed receipt.</Note>
+        <Note>{pilotModeNow() ? "These figures come from this job’s own records." : "These figures come from this job’s practice records."} A manually entered payment is not a bank-confirmed receipt.</Note>
         <div style={{ marginTop: 14 }}><button type="button" className="btn small primary" onClick={() => open("money")}>See the money trail →</button></div>
       </div></Card></div>
     </div>
@@ -292,7 +293,7 @@ function WorkTab({ plan, folded, children }: { plan?: ReactNode; folded?: ReactN
 export function MoneyTab({ value, facts, children }: { value: JobValue | null; status: JobSummary["status"]; facts?: JobFacts | undefined; children?: ReactNode }) {
   return <>
     <Head kicker="MONEY / ONE CONNECTED JOB" title="Follow every pound." text="Keep the quote, extras, invoices and payments separate — so nothing gets counted twice."/>
-    <Card title="Where the money stands" action={<Tag tone="blue">From practice records</Tag>}><div className="card-body">
+    <Card title="Where the money stands" action={<Tag tone="blue">{pilotModeNow() ? "From your records" : "From practice records"}</Tag>}><div className="card-body">
       <div className="detail-block"><small>Agreed with the customer</small><strong>{agreedLine(facts)}</strong></div>
       <p>{facts?.payment?.paymentStatus ?? "Payment status unavailable"} · recorded by you, not bank-confirmed</p>
       <MoneyBlocks value={value}/>

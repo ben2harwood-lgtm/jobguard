@@ -2,6 +2,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { IdentitySignIn } from "./sign-in";
+import { PilotModeProvider } from "../ui/pilot-mode";
 
 const state = vi.hoisted(() => ({ values: [] as unknown[], effects: [] as Array<() => unknown>, writes: [] as unknown[], live: false, cursor: 0 }));
 vi.mock("react", async original => ({
@@ -82,6 +83,17 @@ it("offers the existing firm screen only to a verified single owner", () => {
   // The existing screen keeps fields disabled until its own authorized profile read completes.
   expect(html).toContain("<fieldset disabled");
   expect(html.indexOf("Trading name")).toBeLessThan(html.indexOf("Open my jobs"));
+});
+
+it("BA1-1: in the pilot a signed-in owner names their real business, never made-up details", () => {
+  const html = renderToStaticMarkup(<PilotModeProvider pilot>{(() => { state.values = ["", "signin", "", "", "", false, false, "", owner, false, false, null]; return <IdentitySignIn />; })()}</PilotModeProvider>);
+  renderToStaticMarkup(<PilotModeProvider pilot={false}><span/></PilotModeProvider>);
+  expect(html).toContain("Your business details");
+  expect(html).toContain("Enter your business details as your customers should see them.");
+  expect(html).toContain("Trading name");
+  expect(html).toMatch(/<button[^>]*>Open my jobs<\/button>/);
+  // (The fixture account is itself named "Fictional builders", so only the screen's own words are checked.)
+  expect(html).not.toMatch(/made-up|practice business|practice version|nothing is sent/iu);
 });
 
 it.each([
@@ -258,4 +270,16 @@ it.each([true, false])("H1 CE-02: signing out clears this device's certificate d
   await new Promise(resolve => setTimeout(resolve, 0));
   expect(fetch).toHaveBeenCalledWith("/api/auth/signout", { method: "POST", headers: { "x-csrf-token": "fictional-csrf" } });
   expect([...map.keys()]).toEqual(["jobguard:quote-draft"]);
+});
+
+it("CW-46 pilot wording: a real firm signs in with its own address, by invitation, with no practice words", () => {
+  renderToStaticMarkup(<PilotModeProvider pilot>{null}</PilotModeProvider>);
+  state.values = ["", "signin", "", "", "", false, false, "", null, false, false, null];
+  const html = renderToStaticMarkup(<IdentitySignIn />);
+  renderToStaticMarkup(<PilotModeProvider pilot={false}>{null}</PilotModeProvider>);
+  expect(html).toContain("Use the email address your invitation was sent to.");
+  expect(html).toContain(">Email address</label>");
+  expect(html).not.toMatch(/fictional|practice|made-up|Start a new business/iu);
+  expect(html).toContain("Sign in to my business");
+  expect(html).toContain("I&#x27;ve been invited");
 });

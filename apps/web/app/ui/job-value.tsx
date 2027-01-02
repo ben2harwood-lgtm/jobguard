@@ -4,6 +4,7 @@ import { JOB_SAVED_EVENT } from "./job-page-fetch";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { jobValueResponseV1, type JobValueResponse } from "@jobguard/api/value-contracts";
+import { pilotModeNow } from "./pilot-mode";
 const pounds=(pence:number)=>`£${(pence/100).toLocaleString("en-GB",{minimumFractionDigits:2,maximumFractionDigits:2})}`;
 function sourceHref(href: string, jobId?: string) {
  if (!jobId) return href;
@@ -19,7 +20,7 @@ function Card({ testId, title, outcome, jobId }: {
  return <article className="value-card">
   <h2>{title}</h2>
   <strong data-testid={testId}>{outcome.pence === null ? "No recorded outcome yet" : pounds(outcome.pence)}</strong>
-  <p>{outcome.basis === "net" ? "Net — VAT excluded" : "Gross — VAT included"} · Synthetic practice facts</p>
+  <p>{outcome.basis === "net" ? "Net — VAT excluded" : "Gross — VAT included"} · {pilotModeNow() ? "From your records" : "Synthetic practice facts"}</p>
   {outcome.sources.map(source => <SourceLink key={source.id} href={sourceHref(source.href, jobId)}>{source.label} · source {source.id}</SourceLink>)}
  </article>;
 }
@@ -76,7 +77,7 @@ export function ValuePage({jobId,designed=false}:{jobId:string;designed?:boolean
  const priced = value.foundAfterLock.filter(extra => extra.pence !== null);
  const Report = designed ? "section" : "main";
  return <Report id={designed ? "paid-report" : undefined} className={designed ? "card card-body designed-money-card value-page" : "workspace-page value-page"}>
-  {!designed && <><p className="sandbox-banner">Practice sandbox — synthetic data; nothing is sent or charged</p><Link href={`/jobs/${jobId}`}>← Back to job</Link></>}
+  {!designed && <>{!pilotModeNow() && <p className="sandbox-banner">Practice sandbox — synthetic data; nothing is sent or charged</p>}<Link href={`/jobs/${jobId}`}>← Back to job</Link></>}
   <header>
    <p className="eyebrow">Inspectable facts, not estimated savings</p>
    <h1>How Complete Works helps protect your money</h1>
