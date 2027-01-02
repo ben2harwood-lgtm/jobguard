@@ -64,7 +64,8 @@ describe("stamped tenant context boundary", () => {
   it("exports only two stamped constructors and no arbitrary-object registrar", () => {
     expect(Object.keys(tenantContext).sort()).toEqual([
       // LP-6d: bindIssuedCredential binds a credential the same transaction just issued; it is not a constructor.
-      "InvalidTenantContextError", "bindAfterLocks", "bindIssuedCredential", "isRequestTransaction", "verifiedTenantContextForQueuedJob",
+      // PILOT-SCHEDULE-CARD: isPilotLinkedPracticeContext only answers yes/no for a stamped practice context; it makes none.
+      "InvalidTenantContextError", "bindAfterLocks", "bindIssuedCredential", "isPilotLinkedPracticeContext", "isRequestTransaction", "verifiedTenantContextForQueuedJob",
       "verifiedTenantContextFromMembership", "withTenant",
     ]);
   });

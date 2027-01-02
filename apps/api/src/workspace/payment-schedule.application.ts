@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
+import { v2FeatureMode } from "@jobguard/core";
 import { PaymentScheduleRepository, PracticeAccessError } from "@jobguard/db";
 import { PracticeAccess } from "../practice-access.js";
-import { v2FeatureMode } from "@jobguard/core";
 
 export class PaymentScheduleApplication {
   private readonly access: PracticeAccess;
@@ -11,10 +11,9 @@ export class PaymentScheduleApplication {
     this.schedules = new PaymentScheduleRepository(pool);
   }
   private async authorize(jobId: string) {
-    // CW-46: rehearsal and the V2 pilot; the repository checks the pilot database marker.
-    if (v2FeatureMode(process.env) === null) {
-      throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
-    }
+    // PILOT-SCHEDULE-CARD: rehearsal or the pilot. In the pilot the practice session's own gate (requireV2Features)
+    // admits only a pilot-marked database and a linked session, before anything else is read.
+    if (v2FeatureMode(process.env) === null) throw new PracticeAccessError("SYNTHETIC_MODE_REQUIRED");
     return this.access.job(jobId);
   }
   async read(jobId: string) {
