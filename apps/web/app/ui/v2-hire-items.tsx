@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from "react";
 import type { HireItem, HireTask } from "@jobguard/api/workspace";
 import { jobPageFetch as fetch } from "./job-page-fetch";
 import { hireTaskKey, isHireTaskLinked, toggleHireTask } from "./v2-hire-links";
+import { pilotModeNow, PracticeOnly } from "./pilot-mode";
 
 type Details = Pick<HireItem, "kind" | "supplier" | "bookedFrom" | "weeklyCost" | "neededUntil">;
 type Task = HireTask & { title: string };
@@ -52,8 +53,11 @@ export function V2HireItems({ jobId }: { jobId: string }) {
   }
   return <section data-testid="v2-hire-items" aria-label="Hire items" className="materials-panel" aria-busy={busy} style={{ overflowWrap: "anywhere" }}>
     <h2>Hire items</h2>
+    {/* CW-46 change area: the pilot builder records their own real hire, so no practice wording there. */}
+    <PracticeOnly pilot={<p>Record the scaffold, skips and plant on hire for this job. Only you see these: off-hire reminders don't contact your supplier, and nothing is charged.</p>}>
     <p>Practice sandbox — synthetic data; nothing is sent or charged. Builder only.</p>
     <p>Record fictional scaffold, skips and plant. Off-hire reminders do not contact your supplier.</p>
+    </PracticeOnly>
     {error && <p role="alert" tabIndex={-1} ref={element => { element?.focus(); }}>{error}</p>}
     <button style={control} disabled={busy} onClick={() => void run(load)}>Refresh hire items</button>
     {loaded && !view.items.length && <p>No hire items recorded.</p>}
@@ -64,7 +68,7 @@ export function V2HireItems({ jobId }: { jobId: string }) {
       <label>Hire type<select style={control} value={details.kind} onChange={event => setDetails({ ...details, kind: event.target.value as Details["kind"] })}>
         <option value="scaffold">Scaffold</option><option value="skip">Skip</option><option value="plant">Plant</option><option value="other">Other</option>
       </select></label>
-      <label>Fictional hire supplier<input style={control} required maxLength={200} value={details.supplier} onChange={event => setDetails({ ...details, supplier: event.target.value })}/></label>
+      <label>{pilotModeNow() ? "Hire supplier" : "Fictional hire supplier"}<input style={control} required maxLength={200} value={details.supplier} onChange={event => setDetails({ ...details, supplier: event.target.value })}/></label>
       <label>Booked from<input style={control} type="date" required value={details.bookedFrom} onChange={event => setDetails({ ...details, bookedFrom: event.target.value })}/></label>
       <label>Weekly cost (£)<input style={control} inputMode="decimal" required pattern="(0|[1-9][0-9]{0,8})[.][0-9]{2}" placeholder="125.00" value={details.weeklyCost} onChange={event => setDetails({ ...details, weeklyCost: event.target.value })}/></label>
       <label>Needed until (optional)<input style={control} type="date" min={details.bookedFrom} value={details.neededUntil ?? ""} onChange={event => setDetails({ ...details, neededUntil: event.target.value || null })}/></label>

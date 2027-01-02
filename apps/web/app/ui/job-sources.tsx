@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { LINKED_JOB_COPY, customerMessageInputV1, customerMessageReadV1, diaryInputV1, diaryReadV1, type CustomerMessageRead, type DiaryRead } from "@jobguard/core";
 import styles from "./practice-receipts.module.css";
 import { BRAND_NAME } from "../brand";
+import { pilotModeNow } from "./pilot-mode";
 
 const when = (value: string) => new Date(value).toLocaleString("en-GB", { timeZone: "Europe/London", dateStyle: "medium", timeStyle: "short" });
 type Kind = "diary" | "customer-messages";
@@ -77,7 +78,16 @@ export function JobDiary({ jobId, extrasHref }: { jobId: string; extrasHref?: st
  </section>;
 }
 
+/** CW-46: in the V2 pilot there are no made-up customers, and recording a real customer's messages isn't switched on yet
+ * (the server keeps refusing it), so the panel says so plainly instead of offering the practice form. */
 export function CustomerMessages({ jobId }: { jobId: string }) {
+ if (pilotModeNow()) return <section id="customer-messages" className={styles.panel} aria-labelledby="customer-messages-title" data-testid="customer-messages-pilot">
+  <h2 id="customer-messages-title">Customer messages</h2>
+  <p>Keeping a record of what your customer sends you isn't switched on in the pilot yet. Use the job diary for notes in the meantime.</p>
+ </section>;
+ return <PracticeCustomerMessages jobId={jobId}/>;
+}
+function PracticeCustomerMessages({ jobId }: { jobId: string }) {
  const { view, busy, error, save, pending } = useSource<CustomerMessageRead>(jobId, "customer-messages", raw => customerMessageReadV1.parse(raw));
  const [text, setText] = useState(""), [name, setName] = useState("");
  const submit = async (retry: boolean) => {

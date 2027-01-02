@@ -3,10 +3,12 @@ import { NextResponse } from "next/server";
 import { V2JobProfitApplication } from "@jobguard/api/workspace";
 import { enforcePracticePair } from "../../../../lib/linked-practice-entry";
 import { practiceFailure, syntheticPool } from "../../../../lib/synthetic-server";
+import { v2FeatureMode } from "@jobguard/core";
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const headers = { "Cache-Control": "private, no-store" };
-  if (process.env.JOBGUARD_LOCAL_V2 !== "1" || process.env.JOBGUARD_ENV !== "synthetic_demo") {
+  // CW-46: rehearsal and the V2 pilot (a read; the practice session check needs a pilot-marked database).
+  if (v2FeatureMode(process.env) === null) {
     return NextResponse.json({ code: "SYNTHETIC_MODE_REQUIRED" }, { status: 403, headers });
   }
   try {
