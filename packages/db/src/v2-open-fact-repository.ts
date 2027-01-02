@@ -222,32 +222,37 @@ export class OpenFactRepository {
   }
 
   // The same command inside a transaction the caller already holds (E2 applies a reply and records it atomically).
-  async commandIn(database: TenantTransaction, context: VerifiedTenantContext, jobId: string, sessionId: string,
+  async commandIn(database: TenantTransaction, context: VerifiedTenantContext, suppliedJobId: string, sessionId: string,
     input: OpenFactCommand) {
     const parsed = openFactCommandV1.safeParse(input);
     if (!parsed.success) throw new OpenFactError("OPEN_FACT_INVALID_COMMAND");
     const command = parsed.data;
+    const jobId = suppliedJobId.toLowerCase();
     const digest = digestOf(jobId, command);
+    // Before OF-01 the digest included the original spelling. Preserve exact retries of those rows.
+    const legacyDigest = suppliedJobId === jobId ? undefined : digestOf(suppliedJobId, command);
     {
       const { $client } = database;
       const credential = createHash("sha256").update(sessionId).digest("hex");
       const { rows: [actor] } = await $client.query<{ id: string | null }>(
         "SELECT app.v2_work_plan_editor($1) AS id", [credential],
       );
-      if (!actor?.id) throw new OpenFactError("OPEN_FACT_EDITOR_REQUIRED");
+      const actorId = actor?.id;
+      if (!actorId) throw new OpenFactError("OPEN_FACT_EDITOR_REQUIRED");
 
-      const prior = await this.replay($client, context.tenantId, jobId, command.commandId, actor.id, digest);
+      const replay = () => this.replay($client, context.tenantId, jobId, command.commandId, actorId, digest, legacyDigest);
+      const prior = await replay();
       if (prior) return prior;
 
       let saved: ChangeRow | undefined;
       try {
         saved = command.action === "log"
-          ? await this.log($client, context.tenantId, jobId, command, actor.id, digest)
-          : await this.change($client, context.tenantId, jobId, command, actor.id, digest);
+          ? await this.log($client, context.tenantId, jobId, command, actorId, digest)
+          : await this.change($client, context.tenantId, jobId, command, actorId, digest);
       } catch (error) {
         // An exact retry that committed after the first replay lookup moved the version or closed the fact.
         if (error instanceof OpenFactError && (error.code === "OPEN_FACT_VERSION_CONFLICT" || error.code === "OPEN_FACT_CLOSED")) {
-          const raced = await this.replay($client, context.tenantId, jobId, command.commandId, actor.id, digest);
+          const raced = await replay();
           if (raced) return raced;
         }
         throw error;
@@ -259,7 +264,7 @@ export class OpenFactRepository {
         return receipt(saved);
       }
       // Uniqueness arbitrated a race: an exact concurrent retry replays, anything else lost.
-      const raced = await this.replay($client, context.tenantId, jobId, command.commandId, actor.id, digest);
+      const raced = await replay();
       if (raced) return raced;
       throw new OpenFactError("OPEN_FACT_VERSION_CONFLICT");
     }
@@ -277,12 +282,13 @@ export class OpenFactRepository {
       classifications: { action: "operational" } } }]);
   }
 
-  private async replay(client: PoolClient, tenantId: string, jobId: string, commandId: string, actorId: string, digest: string) {
+  private async replay(client: PoolClient, tenantId: string, jobId: string, commandId: string,
+    actorId: string, digest: string, legacyDigest?: string) {
     const { rows: [prior] } = await client.query<ChangeRow>(`
       SELECT ${changeColumns} FROM app.v2_open_fact_change WHERE (tenant_id, job_id, command_id) = ($1, $2, $3)
     `, [tenantId, jobId, commandId]);
     if (!prior) return null;
-    if (prior.requestDigest !== digest || prior.actorMembershipId !== actorId) {
+    if (prior.actorMembershipId !== actorId || (prior.requestDigest !== digest && prior.requestDigest !== legacyDigest)) {
       throw new OpenFactError("OPEN_FACT_COMMAND_CONFLICT");
     }
     return receipt(prior);
