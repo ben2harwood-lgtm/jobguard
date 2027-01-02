@@ -1,7 +1,7 @@
 import React from "react";
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { agreedLine, checkedTag, checkerOption, checkerRefused, fixedTag, personName, samePerson, snagDue, snagOwnerLine, snagPeople,
+import { agreedLine, checkedTag, checkerLabel, checkerOption, checkerRefused, selfCheckNote, fixedTag, personName, samePerson, snagDue, snagOwnerLine, snagPeople,
   snagProblemText } from "./v2-snag-register-label";
 
 const jordan = { kind: "crew" as const, crewId: "j", name: "Jordan", trade: "joiner" };
@@ -37,13 +37,35 @@ describe("V2-G1 snag register wording", () => {
     expect(samePerson({ kind: "builder" }, { kind: "builder" })).toBe(true);
     expect(samePerson({ kind: "unknown" }, { kind: "unknown" })).toBe(false);
     expect(samePerson(null, jordan)).toBe(false);
-    // SN-01: only a crew member checking their own fix is refused; the builder may check the builder's fix.
+    // The database (SN-01) refuses only a crew member checking their own fix. The screen is stricter: the builder may
+    // check the builder's own fix only when the firm has no crew ({ alone: true }); by default it is refused.
     expect(checkerRefused(jordan, { ...jordan })).toBe(true);
     expect(checkerRefused(jordan, sam)).toBe(false);
-    expect(checkerRefused({ kind: "builder" }, { kind: "builder" })).toBe(false);
+    // G1 walk ruling (28 Dec): a firm with crew keeps the second-person rule for the builder too; only a firm
+    // with no one else (no crew) may check its own fix, and the record says so.
+    expect(checkerRefused({ kind: "builder" }, { kind: "builder" })).toBe(true);
+    expect(checkerRefused({ kind: "builder" }, { kind: "builder" }, { alone: true })).toBe(false);
+    expect(checkerRefused(jordan, { ...jordan }, { alone: true })).toBe(true);
     expect(checkerRefused(jordan, { kind: "builder" })).toBe(false);
     expect(checkerRefused(null, jordan)).toBe(false);
     expect(snagProblemText("V2_SNAG_CHECKER_IS_FIXER")).toBe("Choose someone other than the person who fixed it.");
     expect(snagProblemText(undefined)).toBe("Not saved. Try again.");
+  });
+});
+
+describe("G1 walk: a one-person firm checks its own fix, said plainly", () => {
+  const builder = { kind: "builder" as const };
+  it("names the same person on the record, never \"second person\"", () => {
+    expect(checkedTag(builder, builder)).toBe("Checked: The builder · fixed and checked by the same person");
+    expect(checkedTag(builder, builder)).not.toMatch(/second person/u);
+    expect(checkedTag(sam, jordan)).toBe("Checked: Sam · second person");
+    expect(checkedTag(null, builder)).toBe("Checked: No");
+  });
+  it("labels the choice for a firm on its own, and keeps the second-person words for a firm with crew", () => {
+    expect(checkerLabel({ alone: true })).toBe("Who checked it");
+    expect(checkerLabel({ alone: false })).toBe("Checked by a second person");
+    expect(checkerOption("The builder", true, { alone: true })).toBe("The builder · checking your own fix");
+    expect(checkerOption("The builder", true)).toBe("The builder · fixed this snag");
+    expect(selfCheckNote).toBe("With no one else on your crew list, you can check your own fix. It will show as fixed and checked by the same person.");
   });
 });
