@@ -3,6 +3,7 @@
 import * as React from "react";
 import { z } from "zod";
 import { Card, Note, Screen, Shell } from "../designed-ui";
+import { PAGE_SESSION_HEADER } from "../../lib/page-session-header";
 import { gettingStartedSteps, stepsLeft, type CrewContact, type Profile, type Rate, type Read, type Step } from "./steps";
 
 // V2-DF-17 (Q148): "Getting started". Reads the firm's details, prices and crew that other screens already save, and
@@ -19,7 +20,7 @@ export class PageEnded extends Error { constructor(readonly reason: "signed_out"
 async function read<T>(path: string, pick: (body: unknown) => { value: T; canEdit: boolean } | undefined, request: typeof fetch,
   pageSession: string | undefined): Promise<Read<T>> {
   let response: Response;
-  try { response = await request(path, { cache: "no-store", ...(pageSession ? { headers: { "x-jobguard-page-session": pageSession } } : {}) }); }
+  try { response = await request(path, { cache: "no-store", ...(pageSession ? { headers: { [PAGE_SESSION_HEADER]: pageSession } } : {}) }); }
   catch { return { ok: false }; }
   if (response.status === 401) throw new PageEnded("signed_out");
   if (response.status === 409) throw new PageEnded("switched");

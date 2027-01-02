@@ -2,8 +2,8 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { createHash, timingSafeEqual } from "node:crypto";
 
-/** The header a designed page sends to say which session it was loaded under. */
-export const PAGE_SESSION_HEADER = "x-jobguard-page-session";
+import { PAGE_SESSION_HEADER } from "./page-session-header";
+export { PAGE_SESSION_HEADER };
 
 /**
  * Names the session a page was loaded under without revealing it: a one-way, purpose-bound digest of the

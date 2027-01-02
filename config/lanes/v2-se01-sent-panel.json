@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-se01-sent-panel": {
+      "branches": [
+        "claude/project-thread-dhtmmg-se01"
+      ],
+      "note": "SE-01 (pre-pilot LATER, #1187/#1188 follow-ups). The Sent panel cleared its rows only after a returning tab re-rendered, so the previous account's rows could flash; it now clears them as the page is hidden and reads again on return. The page-session header name is one client-safe constant (lib/page-session-header.ts) shared by pages and routes. The deep-link signed-out wording was already fixed by MessagesEntry. No route behaviour, table or figure change.",
+      "allow": [
+        "apps/web/app/lib/page-session-header.ts",
+        "apps/web/app/lib/page-session.ts",
+        "apps/web/app/(designed)/designed-ui.tsx",
+        "apps/web/app/(designed)/sent-page-session.test.ts",
+        "apps/web/app/ui/decision-inbox.tsx",
+        "apps/web/app/(designed)/customers/import/customer-import-screen.tsx",
+        "apps/web/app/(designed)/start/start-screen.tsx",
+        "apps/web/app/(designed)/crew/crew-import.tsx",
+        "apps/api/src/auth/identity.test.ts"
+      ]
+    }
+  }
+}

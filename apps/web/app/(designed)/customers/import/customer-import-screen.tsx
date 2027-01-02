@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { customerTypes, type CustomerListPreview, type CustomerListProblem, type CustomerType } from "@jobguard/core";
 import { Card, Note, Screen, Shell } from "../../designed-ui";
+import { PAGE_SESSION_HEADER } from "../../../lib/page-session-header";
 import { usePilotMode } from "../../../ui/pilot-mode";
 import { UndoBar, useUndo } from "../../../ui/undo";
 
@@ -91,7 +92,7 @@ export function CustomerImport({ pageSession }: { pageSession: string | undefine
   };
   const refused = (code: string | undefined) => { setFailed(addProblemText(code)); if (endsPage(code)) { setEnded(true); setRead(null); setText(""); } };
   const edit = <T,>(set: (value: T) => void) => (value: T) => { set(value); setRead(null); setMessage(""); };
-  const bound = { "content-type": "application/json", ...(pageSession ? { "x-jobguard-page-session": pageSession } : {}) };
+  const bound = { "content-type": "application/json", ...(pageSession ? { [PAGE_SESSION_HEADER]: pageSession } : {}) };
   async function preview() {
     setBusy(true); setFailed(""); setMessage("");
     try {
