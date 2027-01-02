@@ -1,0 +1,6 @@
+{
+  "migration": "2386_v2_fl3_rest_firm_lock.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}
