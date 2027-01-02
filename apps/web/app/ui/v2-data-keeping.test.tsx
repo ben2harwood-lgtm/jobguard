@@ -13,5 +13,5 @@ it("says how long the job is kept, before and after it ends", () => {
   expect(keepingSentence({ contractForm: "simple", endedOn: null, keepUntil: null }))
     .toBe("This job's records and saved spoken words are kept for 6 years after the job ends.");
   expect(keepingSentence({ contractForm: "deed", endedOn: "2026-12-08", keepUntil: "2038-12-08" }))
-    .toBe("The job ended on 8 December 2026. Its records and saved spoken words are kept until 8 December 2038, 12 years (the contract was signed as a deed) after it ended.");
+    .toBe("This job's work is finished, with its last work record dated 8 December 2026. Its records and saved spoken words are kept until 8 December 2038, 12 years (the contract was signed as a deed) after that date.");
 });

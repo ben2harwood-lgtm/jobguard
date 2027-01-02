@@ -58,8 +58,8 @@ for (const example of cases) test(`a spoken walk from the kitchen to the hall an
   }, stretches);
   const requests = speechRequests(page);
   await openNewJob(page);
-  await page.getByRole("button", { name: "Talk through a quote", exact: true }).click();
-  await page.getByRole("button", { name: "Stop listening", exact: true }).click();
+  await page.getByRole("button", { name: "Say the work", exact: true }).click();
+  await page.getByRole("button", { name: "Finish and show my words", exact: true }).click();
   await expect(page.getByLabel("Words to review")).toHaveValue(words);
   await page.getByRole("button", { name: "Use these words", exact: true }).click();
   const capture = await draftSaveAndReopen(page, {

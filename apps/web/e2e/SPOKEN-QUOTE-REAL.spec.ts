@@ -38,7 +38,7 @@ test("a recorded spoken job goes through the real on-device recogniser to a save
   // which the reader does not take as a work row). Either way: cancel and press again, as a builder would, up to three
   // listens. The recognised words are never edited, and the last listen must still be an accepted variant below.
   for (let attempt = 1; ; attempt++) {
-    await page.getByRole("button", { name: "Talk through a quote", exact: true }).click();
+    await page.getByRole("button", { name: "Say the work", exact: true }).click();
     await expect(page.getByText("Listening on this device", { exact: true })).toBeVisible({ timeout: 180_000 });
     await expect(words).toHaveValue(/two hundred pounds$/u, { timeout: 120_000 });
     const listened = await words.inputValue();
@@ -46,8 +46,8 @@ test("a recorded spoken job goes through the real on-device recogniser to a save
     test.info().annotations.push({ type: "listen-again", description: `listen ${attempt}: "${listened}"` });
     await page.getByRole("button", { name: "Cancel dictation", exact: true }).click();
   }
-  await page.getByRole("button", { name: "Stop listening", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Stop listening", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Finish and show my words", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Finish and show my words", exact: true })).toHaveCount(0);
   const recognised = await words.inputValue();
   const match = accepted.find(variant => variant.words === recognised);
   expect(match, `recogniser drift: "${recognised}"`).toBeDefined();
