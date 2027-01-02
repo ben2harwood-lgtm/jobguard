@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import EmbeddedPostgres from "../../packages/db/node_modules/embedded-postgres/dist/index.js";
 import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
-import { freePort } from "../../packages/db/test/pool-test-utils.ts";
+import { closeTestPools, freePort } from "../../packages/db/test/pool-test-utils.ts";
 import { IdentityRepository } from "../../packages/db/dist/index.js";
 import { IdentityApplication, PersistedAuthProvider } from "../../apps/api/dist/auth/index.js";
 import { inviteFirstOwner } from "./pilot-operator.mjs";
@@ -232,9 +232,7 @@ test("account deletion real PostgreSQL: the signed-in person only, everywhere at
   } finally {
     client?.release();
     operator?.release();
-    await identityPool?.end();
-    await admin?.end();
-    await control?.end();
+    await closeTestPools(identityPool, admin, control);
     await postgres.stop();
     await rm(directory, { recursive: true, force: true });
   }
