@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { canApproveOrder, orderMatchesForm } from "./purchase-order-state";
+import { canApproveOrder, orderMatchesForm, pollWithoutPileUp } from "./purchase-order-state";
 import { createMaterialsCommand } from "./materials-command";
 
 import * as React from "react";
@@ -61,5 +61,27 @@ describe("rendered Approve simulated order control", () => {
     const button = html.match(/<button[^>]*>Approve simulated order<\/button>/)?.[0];
     expect(button).toBeDefined();
     expect(button!.includes('disabled=""')).toBe(disabled);
+  });
+});
+
+describe("H1 QD-08: the purchase-order poll never piles reads up", () => {
+  it("skips ticks while the last read is out, and while a command runs", async () => {
+    const answers: (() => void)[] = [];
+    let busy = false;
+    const tick = pollWithoutPileUp(() => new Promise<void>(resolve => answers.push(resolve)), () => busy);
+    tick(); tick(); tick();
+    expect(answers).toHaveLength(1);
+    answers[0]!(); await Promise.resolve(); await Promise.resolve();
+    busy = true; tick();
+    expect(answers).toHaveLength(1);
+    busy = false; tick();
+    expect(answers).toHaveLength(2);
+  });
+  it("a failed read still lets the next tick read", async () => {
+    let calls = 0;
+    const tick = pollWithoutPileUp(() => { calls += 1; return Promise.reject(new Error("offline")).catch(() => undefined); }, () => false);
+    tick(); await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    tick();
+    expect(calls).toBe(2);
   });
 });

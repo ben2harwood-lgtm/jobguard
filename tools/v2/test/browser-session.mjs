@@ -47,7 +47,16 @@ export async function signInOnce(browser, { jobTitle = "Occupied-home kitchen sp
     step = "request code";
     await page.getByLabel("Fictional email address").fill(`${localPart}@jobguard-v2.invalid`);
     await page.getByLabel("What do you want to do?").selectOption("signin");
-    await page.getByRole("button", { name: "Request code" }).click();
+    // QD-08: several journeys sign in as the same builder one after another, and a sign-in code is rate limited
+    // (1 per email per minute, 10 per 10 minutes). On a 429, wait it out and ask again, as the H2 restore test does.
+    for (let attempt = 0; ; attempt++) {
+      const [requested] = await Promise.all([
+        page.waitForResponse(`${origin}/api/auth/request`),
+        page.getByRole("button", { name: "Request code" }).click(),
+      ]);
+      if (requested.status() !== 429 || attempt === 11) break;
+      await page.waitForTimeout(61_000);
+    }
     const code = page.getByTestId("fixture-code");
     await expect(code).toHaveText(/^[0-9]{8}$/u);
     await page.getByLabel("Eight-digit code").fill(await code.textContent());
@@ -98,4 +107,17 @@ export async function signInOnce(browser, { jobTitle = "Occupied-home kitchen sp
 
 export async function v2Context(browser, storageState, width) {
   return browser.newContext({ viewport: { width, height: 900 }, ignoreHTTPSErrors: true, storageState });
+}
+
+// QD-08: an API call made from the page, so it carries the session cookie on the CI loopback origin too. Playwright's
+// context.request is not a secure context, so it drops the Secure session cookie over plain HTTP.
+export async function pageApi(page, path, { method = "GET", data } = {}) {
+  return page.evaluate(async ({ path, method, data }) => {
+    const response = await fetch(path, { method, headers: data === undefined ? {} : { "content-type": "application/json" },
+      ...(data === undefined ? {} : { body: JSON.stringify(data) }) });
+    const text = await response.text();
+    let body = null;
+    try { body = JSON.parse(text); } catch { body = text; }
+    return { status: response.status, body };
+  }, { path, method, data });
 }

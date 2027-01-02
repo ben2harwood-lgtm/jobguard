@@ -1,82 +1,14 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { chromium, expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
-import { loopbackState } from "./test/browser-session.mjs";
+import { expect as baseExpect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
+import { launchV2Browser, signInOnce, v2Context, v2Origin } from "./test/browser-session.mjs";
 
-// Copied from V2-BH1 browser-session.mjs at 3e9fad3b until that helper merges.
-function v2Origin() {
-  const origin = process.env.V2_TEST_ORIGIN;
-  assert.ok(origin, "V2_TEST_ORIGIN must name the launcher's HTTPS phone origin");
-  const url = new URL(origin);
-  // As browser-session.mjs: plain HTTP only on loopback with V2_TEST_LOOPBACK=1 (the CI browser jobs).
-  const loopback = process.env.V2_TEST_LOOPBACK === "1" && url.protocol === "http:" && ["127.0.0.1", "localhost"].includes(url.hostname);
-  assert.ok(url.protocol === "https:" || loopback, "V2_TEST_ORIGIN must use HTTPS for Secure session cookies, or plain HTTP on loopback");
-  return url.origin;
-}
-
-async function launchV2Browser() {
-  return chromium.launch({ executablePath: process.env.V2_TEST_CHROMIUM });
-}
-
-// K5A #929 at 7560b597: one page sign-in, then enter practice with its CSRF token.
-async function signInOnce(browser, { jobTitle = "Occupied-home kitchen splashback and hall decorating" } = {}) {
-  const origin = v2Origin();
-  let context;
-  let step = "create context";
-  try {
-    context = await browser.newContext({ ignoreHTTPSErrors: true });
-    const page = await context.newPage();
-    step = "open sign-in";
-    await page.goto(`${origin}/sign-in`);
-    step = "request code";
-    await page.getByLabel("Fictional email address").fill("builder@jobguard-v2.invalid");
-    await page.getByLabel("What do you want to do?").selectOption("signin");
-    await page.getByRole("button", { name: "Request code" }).click();
-    const code = page.getByTestId("fixture-code");
-    await expect(code).toHaveText(/^[0-9]{8}$/u);
-    await page.getByLabel("Eight-digit code").fill(await code.textContent());
-    step = "verify code";
-    const [verified] = await Promise.all([
-      page.waitForResponse(`${origin}/api/auth/verify`),
-      page.getByRole("button", { name: "Verify code" }).click(),
-    ]);
-    assert.equal(verified.status(), 200, "Code verification must succeed");
-    const { csrfToken } = await verified.json();
-    assert.ok(typeof csrfToken === "string" && csrfToken, "Verification must return a CSRF token");
-    step = "finish sign-in navigation";
-    await page.waitForURL(url => !url.pathname.startsWith("/sign-in"));
-    await page.waitForLoadState("networkidle");
-    step = "enter practice";
-    await page.evaluate(async token => {
-      const response = await fetch("/api/auth/practice", {
-        method: "POST", headers: { "content-type": "application/json", "x-csrf-token": token },
-        body: JSON.stringify({ version: "linked-practice-company.v1", action: "enter" }),
-      });
-      if (!response.ok) throw new Error(`practice:${response.status}`);
-    }, csrfToken);
-    step = "find seeded job";
-    const { DEMO_TENANT_ID } = await import("../../packages/db/dist/index.js");
-    const jobs = await page.evaluate(async tenantId => {
-      const response = await fetch(`/api/jobs?tenantId=${tenantId}`);
-      if (!response.ok) throw new Error(`jobs:${response.status}`);
-      return (await response.json()).jobs;
-    }, DEMO_TENANT_ID);
-    const jobId = jobs.find(job => job.title.includes(jobTitle))?.id;
-    assert.ok(jobId, `The seeded job must appear in Jobs: ${jobTitle}`);
-    step = "save session";
-    return { origin, storageState: loopbackState(await context.storageState()), csrfToken, jobId };
-  } catch (cause) {
-    const error = new Error(`V2 browser session failed at ${step}`, { cause });
-    error.name = "V2BrowserSessionError";
-    throw error;
-  } finally {
-    await context?.close();
-  }
-}
-
-async function v2Context(browser, storageState, width) {
-  return browser.newContext({ viewport: { width, height: 900 }, ignoreHTTPSErrors: true, storageState });
-}
+// QJ-02 (20 Dec): on next dev the work page fires dozens of reads at once, so a briefs read or save can take 20-30 s.
+// Since CW-09 the page opens every stage's cards together (about forty reads, each compiling its route first), and the
+// browser sends only six requests at a time to one origin over plain HTTP, so a brief save pressed early queues behind
+// them: 23 s measured before it reached a server that answered in 1-5 s. The checks are unchanged; each one waits for
+// a loaded server rather than 5 s.
+const expect = baseExpect.configure({ timeout: 90_000 });
 
 // V2-C9: reading never makes the plan and the seed makes none, so make it once before looking for brief cards.
 // Making is idempotent: a plan left by an earlier run is returned unchanged.
@@ -112,8 +44,10 @@ before(async () => {
 after(async () => browser?.close());
 
 for (const width of [360, 1280]) {
-  test(`D5B-B makes, reloads, revises and exports the tiling brief at ${width}px on the phone origin`, { timeout: 120_000 }, async () => {
+  test(`D5B-B makes, reloads, revises and exports the tiling brief at ${width}px on the phone origin`, { timeout: 480_000 }, async () => {
     const context = await v2Context(browser, storageState, width);
+    // The same dev-server wait for page actions, such as the export's download.
+    context.setDefaultTimeout(60_000);
     try {
       const page = await context.newPage();
       const path = `/api/v2-backend/jobs/${jobId}/crew-briefs`;
