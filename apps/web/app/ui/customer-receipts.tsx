@@ -66,7 +66,8 @@ function ReceiptForm({jobId,invoiceId,onChanged,designed}:ReceiptProps) {
    const next=parse(await response.json());
    if(!isCurrent())return;
    setView(next);setAmount(balanceAmount(next.invoice.balancePence));initialised.current=true;
-   notifyInvoiceChanged(jobId);onChanged();
+   const cleared = path === base && view && view.invoice.balancePence > 0 && next.invoice.balancePence === 0;
+   notifyInvoiceChanged(jobId, cleared ? invoiceId : undefined);onChanged();
   }catch{
    if(isCurrent())unknown();
   }finally{if(isCurrent()){writing.current=false;setBusy(false);setLoading(false);}}
