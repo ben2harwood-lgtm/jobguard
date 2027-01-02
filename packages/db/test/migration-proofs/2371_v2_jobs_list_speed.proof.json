@@ -1,0 +1,6 @@
+{
+  "migration": "2371_v2_jobs_list_speed.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}
