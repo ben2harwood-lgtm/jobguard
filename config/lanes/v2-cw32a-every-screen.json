@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-cw32a-every-screen": {
+      "branches": [
+        "claude/project-thread-pu6cq8-cw32a"
+      ],
+      "note": "CW-32a (planner batch 1, 21 Dec 2026): a script that opens every builder page on the local seed stack at 360 px and tables main buttons, smallest text, visible ids, empty and error states and time to usable. Tool only, not in CI.",
+      "allow": [
+        "tools/v2/every-screen.mjs"
+      ]
+    }
+  }
+}
