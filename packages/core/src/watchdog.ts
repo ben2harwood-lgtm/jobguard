@@ -208,6 +208,8 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "/api/jobs/[id]/quotes/delivery": "pre_live_allowed",
   "/api/jobs/[id]/quotes/preview": "pre_live_allowed",
   "/api/jobs/[id]/quotes": "pre_live_allowed",
+  "/api/jobs/[id]/variations/pilot-send": "post_live_billing",
+  "DELETE /api/jobs/[id]/variations/pilot-send": "post_live_billing",
   "/api/jobs/[id]/quotes/pilot-send": "pre_live_allowed",
   "DELETE /api/jobs/[id]/quotes/pilot-send": "pre_live_allowed",
   "/api/jobs/[id]/readiness/[action]": "watchdog_live_only",
