@@ -32,11 +32,10 @@ describe("store review sign-in settings", () => {
     expect(review.isOpen(end)).toBe(false);
     expect(StoreReviewSignIn.from("pilot_no_charge", settings, end - STORE_REVIEW_MAX_DAYS * day - 1)).toBeUndefined();
   });
-  it("admits the sole owner of the one firm and nobody else", () => {
-    const review = StoreReviewSignIn.from("pilot_no_charge", settings, end - day)!, owner = { tenant_id: tenant, role: "owner", name: "Store review: Made Up Builders" };
+  it("admits an owner of the one firm who belongs to nothing else", () => {
+    const review = StoreReviewSignIn.from("pilot_no_charge", settings, end - day)!, owner = { tenant_id: tenant, role: "owner" };
     expect(review.admits([owner])).toBe(true);
     expect(review.admits([])).toBe(false);
-    expect(review.admits([{ ...owner, name: "Real Builders" }]), "a real firm, even with its own key").toBe(false);
     expect(review.admits([{ ...owner, role: "admin" }])).toBe(false);
     expect(review.admits([{ ...owner, tenant_id: "7a000000-0000-4000-8000-0000000000bb" }])).toBe(false);
     expect(review.admits([owner, { ...owner, tenant_id: "7a000000-0000-4000-8000-0000000000bb" }])).toBe(false);

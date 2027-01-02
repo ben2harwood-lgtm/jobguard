@@ -3,8 +3,6 @@ import { z } from "zod";
 
 /** The longest a store review sign-in may stay open. A fixed code can be guessed at slowly, so it always ends. */
 export const STORE_REVIEW_MAX_DAYS = 60;
-/** The made-up firm must be named this way when the operator invites it, so a real builder's firm never qualifies. */
-export const STORE_REVIEW_FIRM_PREFIX = "Store review";
 /** Every session token a set code opens starts with this, so it is recognised after the setting changes or goes. */
 export const STORE_REVIEW_TOKEN_PREFIX = "review-";
 
@@ -21,11 +19,12 @@ const settingsV1 = z.object({
 
 /**
  * App store reviewers (Google Play, Apple) can't read a mailbox, so they need one sign-in whose code stays the same.
- * It covers ONE address that is the sole owner of ONE made-up firm, in the pilot only, until a set time.
+ * It covers ONE address that owns ONE made-up firm and belongs to nothing else, in the pilot only, until a set time.
+ * The database says which firms are made up (2400): only the operator's own invite marks one, as it is created.
  * It changes only which code the ordinary challenge stores: the address must already be a known user, and the same
  * rate limits, five attempts, ten-minute expiry, single use and session rules apply. Nothing is emailed while the
- * window is open; once it ends the address gets ordinary emailed codes again. A code or session made under one set of
- * settings works only while exactly those settings are in force, so changing or removing any of them ends both.
+ * window is open; once it ends the address gets ordinary emailed codes again. Each code and
+ * session belongs to one switching-on (2400): changing or removing a setting ends it for good, even if it comes back.
  */
 export class StoreReviewSignIn {
   private constructor(private readonly email: string, readonly code: string, readonly tenantId: string,
@@ -57,9 +56,8 @@ export class StoreReviewSignIn {
   isOpen(now: number): boolean { return now < this.until; }
 
   /** The reviewer may be an owner of the one named made-up firm and belong to nothing else. */
-  admits(memberships: readonly { tenant_id: string; role: string; name: string }[]): boolean {
+  admits(memberships: readonly { tenant_id: string; role: string }[]): boolean {
     const only = memberships.length === 1 ? memberships[0]! : undefined;
-    return only !== undefined && only.tenant_id.toLowerCase() === this.tenantId && only.role === "owner"
-      && only.name.startsWith(STORE_REVIEW_FIRM_PREFIX);
+    return only !== undefined && only.tenant_id.toLowerCase() === this.tenantId && only.role === "owner";
   }
 }

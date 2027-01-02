@@ -5,9 +5,13 @@
       "branches": [
         "claude/project-thread-kptfq0-store-review"
       ],
-      "note": "RED (sign-in): one app store reviewer address gets a set sign-in code in the pilot, for one made-up firm, until a set time. Off by default. No migrations.",
+      "note": "RED (sign-in): one app store reviewer address gets a set sign-in code in the pilot, for one made-up firm, until a set time. Off by default. Migration 2400 marks the made-up firm and records each switching-on.",
       "test": "apps/api/src/auth/store-review-sign-in.test.ts; tools/v2/store-review-sign-in.integration.test.mjs (real PostgreSQL, run by the seed suite)",
       "allow": [
+        "packages/db/migrations/2400_v2_store_review.sql",
+        "packages/db/migration-notes/2400_v2_store_review.md",
+        "packages/db/test/migration-proofs/2400_v2_store_review.proof.json",
+        "tools/v2/pilot-operator.mjs",
         "apps/api/src/auth/store-review-sign-in.ts",
         "apps/api/src/auth/store-review-sign-in.test.ts",
         "apps/api/src/auth/persisted-auth-provider.ts",

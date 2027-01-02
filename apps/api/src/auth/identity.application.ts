@@ -84,5 +84,9 @@ export class IdentityApplication {
 }
 export function createIdentityApplication(raw:unknown, poolOptions: Pick<PoolConfig,"max"|"maxUses"> = {}):IdentityApplication {
   const env=parseIdentityEnvironment(raw);
-  return new IdentityApplication(new PersistedAuthProvider(new IdentityRepository(new Pool({connectionString:env.IDENTITY_DATABASE_URL,max:4,...poolOptions,application_name:"jobguard-identity"})),env.AUTH_CODE_SECRET,identityEmailFor(env.JOBGUARD_ENV,process.env),env.JOBGUARD_ENV,undefined,undefined,StoreReviewSignIn.from(env.JOBGUARD_ENV,process.env)),env.AUTH_ALLOWED_ORIGIN);
+  const provider=new PersistedAuthProvider(new IdentityRepository(new Pool({connectionString:env.IDENTITY_DATABASE_URL,max:4,...poolOptions,application_name:"jobguard-identity"})),env.AUTH_CODE_SECRET,identityEmailFor(env.JOBGUARD_ENV,process.env),env.JOBGUARD_ENV,undefined,undefined,StoreReviewSignIn.from(env.JOBGUARD_ENV,process.env));
+  // At start, not at the next reviewer sign-in: a set code that was switched off is ended even if nobody tries it.
+  // If the database isn't up yet, the first reviewer sign-in asks again, and is refused until it is answered.
+  provider.startStoreReview().catch(()=>undefined);
+  return new IdentityApplication(provider,env.AUTH_ALLOWED_ORIGIN);
 }

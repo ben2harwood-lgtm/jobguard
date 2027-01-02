@@ -1,0 +1,6 @@
+{
+  "migration": "2400_v2_store_review.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}
