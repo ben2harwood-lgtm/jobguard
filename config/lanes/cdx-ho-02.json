@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-ho-02": {
+      "branches": ["codex/sandbox/cdx-ho-02"],
+      "allow": [
+        "apps/web/proxy.ts",
+        "apps/web/proxy.test.ts",
+        "tools/v2/handover-release.browser.test.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
