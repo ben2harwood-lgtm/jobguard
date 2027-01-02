@@ -29,7 +29,8 @@ it("rejects production/pilot, foreign origins and absent sessions before databas
   for (const mode of ["production_billing", "pilot_no_charge"]) { vi.stubEnv("JOBGUARD_ENV", mode); expect((await call()).status).toBe(409); }
   vi.stubEnv("JOBGUARD_ENV", "synthetic_demo");
   for (const origin of [null, "https://foreign.invalid"]) expect((await call("read", request(input, origin))).status).toBe(403);
-  mocks.token = undefined; expect((await call()).status).toBe(403); expect(mocks.pool).not.toHaveBeenCalled();
+  // PILOT-EDGE-1: no session is refused as signed out (401), before the mode, origin or input.
+  mocks.token = undefined; expect((await call()).status).toBe(401); expect(mocks.pool).not.toHaveBeenCalled();
 });
 it("rejects forged read authority and malformed or unknown commands", async () => {
   for (const body of [{ ...input, tenantId: id }, { ...input, amount: 999 }, { ...input, statementId: "bad" }]) expect((await call("read", request(body))).status).toBe(400);

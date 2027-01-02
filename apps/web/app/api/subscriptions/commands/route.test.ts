@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 const state=vi.hoisted(()=>({command:vi.fn(),credentials:{sessionToken:'real',csrfToken:'csrf',origin:'o'}}));
-vi.mock('../../../lib/identity-server',()=>({identityCredentials:async()=>state.credentials,identityApplication:()=>({allowedOrigin:'o'})}));
+vi.mock('../../../lib/identity-server',()=>({noIdentitySession:async()=>false,identityCredentials:async()=>state.credentials,identityApplication:()=>({allowedOrigin:'o'})}));
 vi.mock('../../../lib/subscription-server',()=>({subscriptionApplication:()=>({command:state.command})}));
 import { POST } from './route';
 const id='00000000-0000-4000-8000-000000000001';

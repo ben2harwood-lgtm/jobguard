@@ -8,6 +8,7 @@ import { ApplicationAuthGuard } from "./application-auth.guard.js";
 import { identityCookieOptions, identityStatus } from "./identity-http.js";
 import { IdentityApplication, createIdentityApplication, identityRequestV1, identityVerifyV1 } from "./identity.application.js";
 import { parseIdentityEnvironment } from "@jobguard/config";
+import { PracticeAccessError } from "@jobguard/db";
 
 describe("M0-6L route, cookie and server composition boundaries",()=>{
  it("LATER-SAFETY-66 clears the Nest session cookie only after successful sign-out",async()=>{
@@ -87,7 +88,7 @@ describe("M0-6L route, cookie and server composition boundaries",()=>{
   const {runInNewContext}=await import("node:vm");
   const {transpileModule,ModuleKind}=await import("typescript");
   const pool=vi.fn(), authenticate=vi.fn(), workspace=vi.fn(), identity=vi.fn(), cookie=vi.fn(async()=>({get:()=>({value:"b690f3c7-0d23-4c83-bca2-5f60ce9a0f19"})}));
-  const adapters:Record<string,unknown>={"server-only":{},"next/headers":{cookies:cookie},"next/server":{NextResponse:{json:Response.json}},"@jobguard/db":{authenticatePracticeSession:authenticate},"@jobguard/api/workspace":{createWorkspaceApplication:workspace},"pg":{Pool:pool}};
+  const adapters:Record<string,unknown>={"server-only":{},"next/headers":{cookies:cookie},"next/server":{NextResponse:{json:Response.json}},"@jobguard/db":{authenticatePracticeSession:authenticate,PracticeAccessError},"@jobguard/api/workspace":{createWorkspaceApplication:workspace},"pg":{Pool:pool}};
   const environment:Record<string,string|undefined>={DATABASE_URL:"postgresql://fixture.invalid/synthetic"};
   // CW-46: the real practice-mode check, reading this test's environment (as the loaded modules do).
   const {practiceModeOpen}=await import(/* the web source, loaded by URL so it stays outside this package's build */ new URL("../../../web/app/lib/practice-mode.ts", import.meta.url).href);

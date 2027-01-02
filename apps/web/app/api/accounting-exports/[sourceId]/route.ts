@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
 import { accountingExportFailure } from "@jobguard/api/accounting-export";
 import { accountingExportApplication } from "../../../lib/accounting-export-server";
-import { identityApplication, identityCredentials } from "../../../lib/identity-server";
+import { identityApplication, identityCredentials, noIdentitySession } from "../../../lib/identity-server";
 export const dynamic = "force-dynamic";
 const headers = { "Cache-Control": "no-store" };
 type Context = { params: Promise<{ sourceId: string }> };
+const signedOut = () => NextResponse.json({ version: 1, code: "UNAUTHENTICATED" }, { status: 401, headers });
 export async function GET(request: Request, { params }: Context) {
   try {
+    if (await noIdentitySession()) return signedOut();
     const operation = new URL(request.url).searchParams.get("view");
     if (operation !== "preview" && operation !== "read") return NextResponse.json({ version: 1, code: "EXPORT_INVALID_INPUT" }, { status: 400, headers });
     return NextResponse.json(await accountingExportApplication().execute({ ...await identityCredentials(request),

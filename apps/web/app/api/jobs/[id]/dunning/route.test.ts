@@ -4,7 +4,7 @@ const state = vi.hoisted(() => ({ credentials: {} as Record<string, string>, rea
 const tenant = "00000000-0000-4000-8000-000000000001";
 const job = "00000000-0000-4000-8000-000000000002";
 vi.mock("@jobguard/api/workspace", async () => import("../../../../../../api/src/dunning.application.js"));
-vi.mock("../../../../lib/identity-server", () => ({ identityCredentials: async () => state.credentials,
+vi.mock("../../../../lib/identity-server", () => ({ noIdentitySession: async () => false, identityCredentials: async () => state.credentials,
   identityApplication: () => ({ allowedOrigin: "https://company.invalid" }) }));
 vi.mock("../../../../lib/dunning-server", () => ({ dunningApplication: () => new DunningApplication({
   allowedOrigin: "https://company.invalid", provider: { authenticate: state.authenticate, findMembership: state.findMembership, digest: () => "a".repeat(64) },
