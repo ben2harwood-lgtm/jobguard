@@ -5317,6 +5317,10 @@ test("Q89 V2-FL-JOB: an imported job and its rows are hidden from every other fi
     assert.deepEqual(await rows(owner), [1, 1, 1], `the owner reads its ${subjectType} approval`);
     assert.deepEqual(await rows(other), [0, 0, 0], `the other firm reads none of the ${subjectType} approval rows`);
   }
+  // The planted order goes again: its requirement is a stand-in id, and Q96 (which copies one whole row of each locked
+  // table, parents first) would meet an order draft whose requirement isn't there once 2386 locks the order tables.
+  await asAdmin("DELETE FROM app.purchase_order_revision WHERE tenant_id = $1 AND id = $2", [DEMO_TENANT_ID, orderRevision]);
+  await asAdmin("DELETE FROM app.purchase_order_draft WHERE tenant_id = $1 AND id = $2", [DEMO_TENANT_ID, orderDraft]);
   const sendCommand = randomUUID();
   await asAdmin(`INSERT INTO app.command_receipt (command_id, tenant_id, command_type, semantic_key, request_hash, status,
     result, actor_membership_id, completed_at) VALUES ($1, $2, 'quote.send', $3, $4, 'succeeded', $5, $6, now())`,

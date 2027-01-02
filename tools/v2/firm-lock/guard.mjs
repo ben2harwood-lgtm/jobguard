@@ -2,12 +2,14 @@
 // a working v2_practice_firm lock, unless a pending slice file still names it.
 // A direct table with a nullable job_id may instead lock its NOT NULL firm_key, with a separate
 // restrictive v2_practice_job checking the job whenever one is set (K6 inbound mail).
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 
 const pendingDir = new URL("./pending/", import.meta.url);
 
 export function pendingTables() {
   const tables = new Map();
+  // Git keeps no empty folder: once the last slice locks its tables, pending/ is gone.
+  if (!existsSync(pendingDir)) return tables;
   for (const file of readdirSync(pendingDir).filter(name => name.endsWith(".json")).sort()) {
     const { slice, tables: names } = JSON.parse(readFileSync(new URL(file, pendingDir), "utf8"));
     for (const name of names) tables.set(name, slice);
@@ -52,7 +54,10 @@ export async function firmLockCatalog(admin) {
          'using', pg_get_expr(p.polqual, p.polrelid), 'check', pg_get_expr(p.polwithcheck, p.polrelid))
        FROM pg_policy p WHERE p.polrelid = t.oid AND p.polname = 'v2_practice_job') AS job_policy,
       (SELECT jsonb_object_agg(a.attname, a.attnotnull) FROM pg_attribute a
-       WHERE a.attrelid = t.oid AND a.attname IN ('job_id', 'firm_key') AND NOT a.attisdropped) AS not_null
+       WHERE a.attrelid = t.oid AND a.attname IN ('job_id', 'firm_key') AND NOT a.attisdropped) AS not_null,
+      (SELECT jsonb_object_agg(a.attname, a.attnotnull) FROM pg_attribute a
+       WHERE a.attrelid = t.oid AND NOT a.attisdropped AND a.attnum IN (SELECT unnest(k.conkey) FROM pg_constraint k
+         WHERE k.conrelid = t.oid AND k.contype = 'f')) AS key_not_null
     FROM targets t JOIN pg_class c ON c.oid = t.oid ORDER BY 1`);
   return rows;
 }
@@ -128,6 +133,9 @@ const ROOT_PRACTICE = "(app.current_firm_profile_key() = ('practice:'::text || (
 const ROOT_OBSERVED_LOCK = squash(ROOT_LOCK).replace(`THEN ${ROOT_PRACTICE}`,
   `THEN (${ROOT_PRACTICE} OR app.v2_observation_job(tenant_id, id, (practice_session_digest)::text))`);
 
+// The empty-key form for an indirect table (see lockProblems): the shared practice tenant hides such a row from every firm.
+const NULL_KEY_LOCK = /^CASE WHEN \((\w+) IS NULL\) THEN \(tenant_id <> '11111111-1111-4111-8111-111111111111'::uuid\) ELSE (.*) END$/u;
+
 // The foreign keys into job-bound parents that no mandatory join matches exactly (empty when all are).
 // Each must read a firm-locked parent: a row naming two jobs (job_link) needs both to be visible.
 function unmatchedParentKeys(row, joins, jobBound, lockedParents) {
@@ -188,7 +196,20 @@ export function lockProblems(row, lockedParents = new Set(), jobBound = lockedPa
     if (policy.check !== null && policy.check !== using) problems.push("v2_practice_firm has a different WITH CHECK");
     return problems;
   }
-  const joins = row.kind === "root" ? [] : mandatoryJoins(using, table);
+  // An indirect table may lock a row whose nullable parent key is empty by its tenant alone (a refused contractor import
+  // row names no work order revision): in the shared practice tenant such a row is hidden from every firm, and elsewhere
+  // the tenant policy decides as before. Every other row must still join every job-bound parent on its full key.
+  let joined = using;
+  const nullKey = row.kind === "indirect" ? squash(using).match(NULL_KEY_LOCK) : null;
+  if (nullKey) {
+    const [, column, rest] = nullKey;
+    if (row.key_not_null?.[column] !== false) problems.push(`the empty-key form needs a nullable parent key column, and ${column} is not one`);
+    else if (!(row.foreign_keys ?? []).some(({ parent, pairs }) => jobBound.has(parent) && pairs.some(([child]) => child === column))) {
+      problems.push(`the empty-key form's ${column} is in no foreign key to a job-bound parent`);
+    }
+    joined = rest;
+  }
+  const joins = row.kind === "root" ? [] : mandatoryJoins(joined, table);
   if (joins === null) problems.push("v2_practice_firm is not only mandatory EXISTS joins on column equalities (an OR or extra condition)");
   if (row.kind === "direct" && joins && !isJobJoin(joins)) {
     problems.push("v2_practice_firm does not join app.job on (tenant_id, job_id)");
