@@ -96,7 +96,8 @@ describe("V2-DF-3 crew import and availability routes", () => {
       expect(response.status).toBe(status);
       expect((await response.json()).code).toBe(shown);
     }
-    for (const [code, status] of [["CREW_IMPORT_TOO_MANY_ROWS", 400], ["CREW_IMPORT_COMMAND_CONFLICT", 409]] as const) {
+    for (const [code, status] of [["CREW_IMPORT_TOO_MANY_ROWS", 400], ["CREW_IMPORT_COMMAND_CONFLICT", 409],
+      ["IDEMPOTENCY_CONFLICT", 409]] as const) {
       confirmImport.mockRejectedValueOnce(new CrewImportError(code));
       const response = await importCrew(post(confirm));
       expect(response.status).toBe(status);

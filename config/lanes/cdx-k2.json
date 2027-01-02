@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-k2": {
+      "branches": ["codex/sandbox/cdx-k2"],
+      "note": "RED K2 CR-02. Bind the complete V2 crew import to its firm and command ID, and replay the original outcome.",
+      "allow": [
+        "apps/web/app/(designed)/crew/crew-import.tsx",
+        "apps/web/app/api/v2-backend/crew/crew-access.ts",
+        "apps/web/app/api/v2-backend/crew/import/route.test.ts",
+        "packages/db/src/v2-crew-import.ts",
+        "packages/db/src/v2-crew-import.test.ts",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
