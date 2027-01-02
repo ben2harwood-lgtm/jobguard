@@ -1,0 +1,31 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-dfy1-done-for-you": {
+      "branches": [
+        "claude/project-thread-kzttow-dfy1"
+      ],
+      "note": "DFY-1 'Done for you today' (RED: database, firm separation; Opus build). Migration 2369 adds an insert-only, firm-locked record of work the app's own code did (prices filled from the price list on a saved quote, first work plan drafted, date stage moved to due, this week's Friday update drafted), written by one definer inside the same transaction as the work. Today shows them in a card under what needs the builder, linking to the thing itself, with no money. Read route /api/done-for-you follows Sent's session, page and workspace rules.",
+      "allow": [
+        "packages/db/migrations/2369_v2_done_for_you.sql",
+        "packages/db/migration-notes/2369_v2_done_for_you.md",
+        "packages/db/test/migration-proofs/2369_v2_done_for_you.proof.json",
+        "packages/db/src/v2-done-for-you.ts",
+        "packages/db/src/v2-done-for-you-record.ts",
+        "packages/db/src/index.ts",
+        "packages/db/src/quote-repository.ts",
+        "packages/db/src/v2-work-plan-repository.ts",
+        "packages/db/src/v2-payment-schedule-repository.ts",
+        "packages/db/src/v2-friday-update-repository.ts",
+        "apps/web/app/api/done-for-you/route.ts",
+        "apps/web/app/api/done-for-you/route.test.ts",
+        "apps/web/app/(designed)/done-for-you.tsx",
+        "apps/web/app/(designed)/done-for-you.module.css",
+        "apps/web/app/(designed)/done-for-you.test.tsx",
+        "apps/web/app/(designed)/home-screens.tsx",
+        "tools/v2/firm-lock/FL-DFY1.checks.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

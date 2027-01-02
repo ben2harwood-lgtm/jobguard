@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { recordDoneForYou } from "./v2-done-for-you-record.js";
 import type { Pool, PoolClient } from "pg";
 import { z } from "zod";
 import { appendAuditBatch } from "./audit.js";
@@ -318,7 +319,11 @@ export class WorkPlanRepository {
     // Opening, generating or editing a plan creates it at most once. A quote-save refresh inserts through
     // refreshDraft instead, which quote.draft.saved already covers, so it appends nothing here.
     const tasks = await this.insertPlan(client, key, null, this.template);
-    if (tasks) await this.recordGenerated(database, key, tasks, this.template);
+    if (tasks) {
+      await this.recordGenerated(database, key, tasks, this.template);
+      // DFY-1: the app drafted this plan by rule from the quote, so it is the app's work, once per quote revision.
+      await recordDoneForYou(client, { tenantId: key[0], jobId: key[1], kind: "plan_drafted", sourceRef: `plan:${key[2]}` });
+    }
     const plan = await this.readPlan(client, key, head);
     if (!plan) throw new WorkPlanError("QUOTE_REVISION_NOT_FOUND");
     return plan;

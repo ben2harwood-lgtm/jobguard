@@ -14,6 +14,7 @@ import { FeeStatement } from "../ui/fee-statement";
 import { PracticeOffer } from "./practice-job-screens";
 import { guideScope } from "./guide-state";
 import { FeatureMenu } from "./more/feature-menu-screen";
+import { DoneForYouCard, doneForYouColumn, useDoneForYou } from "./done-for-you";
 import { MoneyAtRiskList, useMoneyAtRisk } from "./money-at-risk";
 import { Card, Empty, Head, Legacy, Note, PHOTOS, RailIcon, Screen, Shell, Tag, agreedLine, useJobFacts, useAttention, quoteLine, documentLine, known, money, statusTag, useJobs, type JobValue, type Workspace } from "./designed-ui";
 
@@ -46,6 +47,8 @@ export function Today({ workspace, practice = false }: { workspace: Workspace; p
   const jobs = withoutPractice(listed);
   const facts = useJobFacts(workspace.tenantId, (jobs ?? []).map(job => job.id));
   const attention = useAttention(workspace, jobs, facts, 0, failed);
+  // DFY-1: what the app did today. It sits under what needs the builder, never above it.
+  const done = useDoneForYou(workspace.tenantId, workspace.session.pageSession);
   const risk = useMoneyAtRisk(jobs, facts);
   const atRisk = (jobs ?? []).filter(job => risk?.[job.id]?.length);
   const shown = attention.items;
@@ -69,6 +72,7 @@ export function Today({ workspace, practice = false }: { workspace: Workspace; p
         {atRisk.map(job => <div key={job.id}><h3><a href={`/jobs/${job.id}/money`}>{job.title}</a></h3><MoneyAtRiskList lines={risk?.[job.id]} testId={`money-at-risk-${job.id}`}/></div>)}
       </section>}
       <div className="rr-main-grid">
+        <div className={doneForYouColumn}>
         <section className="rr-attention rr-glass" style={{ height: "auto" }}><div className="rr-section-head"><h2>What needs you today</h2><button type="button" className="rr-text-button" onClick={() => router.push("/check")}>View all ({attention.items.length} jobs)</button></div>
           <div className="rr-attention-list" style={{ height: "auto", gridTemplateRows: "none" }}>{shown.length ? shown.map((item, index) => <article className="rr-attention-row" key={item.id}>
             <span className={`rr-photo rr-photo-${ATTENTION_PHOTOS[index % 3]}`} role="img" aria-label="Illustrative image"></span>
@@ -76,6 +80,8 @@ export function Today({ workspace, practice = false }: { workspace: Workspace; p
             <div className="rr-attention-copy"><h3>{item.title}</h3>{item.links.map((link, i) => <p key={i} style={{ fontSize: 13, lineHeight: 1.5 }}><a href={link.href}>{link.label}</a></p>)}<div className="rr-attention-bottom"><div className="rr-pills"><span>Job needing attention</span></div><button type="button" className="rr-button" style={{ minWidth: 0, whiteSpace: "normal" }} onClick={() => router.push(item.href)}>{item.href.includes("#variation-") ? "Open saved extra" : "Work / Final Check"} <RailIcon name="arrow"/></button></div></div>
           </article>) : attention.complete ? <div className="rr-clear"><h3>No immediate action</h3><p>Nothing needs a decision right now. Your job records are below.</p></div> : null}{attention.failed && <p role="status">Some job checks could not be loaded. Refresh the page to try again.</p>}{attention.loading && <p role="status">Loading job checks…</p>}</div>
         </section>
+        <DoneForYouCard items={done} jobs={jobs ?? null}/>
+        </div>
         {featured ? <section className="rr-feature rr-glass" style={{ height: "auto" }} aria-label={`Featured job: ${featured.title}`}>
           <div className="rr-feature-art"><div className="rr-feature-heading"><span className="rr-status green"><i></i>{jobStatusLabels[featured.status].toUpperCase()}</span><h2>{featured.title}</h2><p>{known(featured.customerLabel) || "Customer details needed"}</p><div className="rr-location"><RailIcon name="pin"/><span>{known(featured.siteLabel) || "Site details needed"}</span><b></b><RailIcon name="calendar"/><span>{featured.updatedLabel}</span><button type="button" className="rr-icon-button" aria-label={`Open ${featured.title}`} onClick={() => router.push(`/jobs/${featured.id}/overview`)}><RailIcon name="chevron"/></button></div></div>
             <div className="rr-paper"><div className="rr-paper-top"><span>{featured.document.reference ?? "Job record"}</span><button type="button" className="rr-paper-menu" aria-label="Open job records" onClick={() => router.push(`/jobs/${featured.id}/records`)}>•••</button></div><p>{featured.title}<br/>{known(featured.siteLabel) || "Site details needed"}</p><ul>{STAGES.slice(1).map(([label], index) => <li key={label}>{index + 1 < stage ? <RailIcon name="check"/> : <span></span>}{label}</li>)}</ul></div>
