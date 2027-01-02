@@ -14,7 +14,7 @@ import { readV2WalkPhoto, saveV2WalkPhoto, WALK_PHOTO_LIMITS, WALK_PHOTO_PILOT_L
 // V2-G3
 import { HandoverReleaseRepository, authorizePracticeJob } from "../../packages/db/dist/index.js";
 // V2-C3C
-import { CrewAvailabilityRepository, CrewContactRepository } from "../../packages/db/dist/index.js";
+import { CrewAvailabilityRepository, CrewContactRepository, SupplierRepository } from "../../packages/db/dist/index.js";
 // V2-DF-11
 import { AccountsExportRepository } from "../../packages/db/dist/index.js";
 // V2-F8
@@ -5619,6 +5619,8 @@ test("Q89 V2-FL-JOB: migration 2106 is safe to run twice", async () => {
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2321_v2_imported_party_record.sql", import.meta.url), "utf8"));
   // Q147's 2358 adds firm_default to the resolver as 2303 left it; the bootstrap runs it after 2303, so rerun it here too.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2358_v2_firm_default.sql", import.meta.url), "utf8"));
+  // Q146's 2397 adds supplier to the resolver as 2358 left it (-- v2-after 2358); a late V2 migration, so it runs last.
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2397_v2_supplier.sql", import.meta.url), "utf8"));
   assert.equal(await firmResolver(), resolver);
   // Q74 B1's 2223 adds the terms-acceptance arm to 2106's v2_audit_event_hidden, so a rerun of 2106 alone takes it
   // back out (every firm then loses its own Final Check terms events); rerun it as the bootstrap would.
@@ -9115,11 +9117,12 @@ test("H1 AU-01: 2314 gives the audit firm resolver read-only policies, bound to 
     FROM pg_policy WHERE polname = 'v2_audit_firm_resolver' ORDER BY 1`)).rows;
   const before = await policies();
   assert.deepEqual(before.map(row => [row.relation, row.command, row.roles, row.no_check]),
-    ["app.v2_crew_contact", "app.v2_inbound_command", "app.v2_inbound_item", "app.v2_price_book_rate"].map(relation => [relation, "r", "{jobguard_migration}", true]));
+    ["app.v2_crew_contact", "app.v2_inbound_command", "app.v2_inbound_item", "app.v2_price_book_rate", "app.v2_supplier"]
+      .map(relation => [relation, "r", "{jobguard_migration}", true]), "2314's four, and Q146's 2397 for suppliers");
   assert.ok(before.every(row => row.qual.includes("lp11_policy_tenant()")), "each is bound to the request's own tenant");
   // A command id is unique only per firm, so the resolver must see every firm's use of one to leave a reused id unresolved.
   assert.deepEqual(before.filter(row => row.qual.includes("current_firm_profile_key()")).map(row => row.relation),
-    ["app.v2_crew_contact", "app.v2_inbound_item", "app.v2_price_book_rate"], "every row table is also bound to the firm; the command table is not");
+    ["app.v2_crew_contact", "app.v2_inbound_item", "app.v2_price_book_rate", "app.v2_supplier"], "every row table is also bound to the firm; the command table is not");
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2314_v2_audit_firm_resolver_read.sql", import.meta.url), "utf8"));
   assert.deepEqual(await policies(), before);
 });
@@ -12109,6 +12112,8 @@ test("Q151: migration 2303 is safe to run twice", async () => {
   // Q147's 2358 adds firm_default to the resolver as 2303 leaves it, so a rerun of 2303 alone takes that arm out;
   // rerun 2358 after it, as the bootstrap does.
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2358_v2_firm_default.sql", import.meta.url), "utf8"));
+  // Q146's 2397 then adds supplier to the resolver as 2358 leaves it (-- v2-after 2358), as the bootstrap does.
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2397_v2_supplier.sql", import.meta.url), "utf8"));
   assert.deepEqual(await shape(), before);
   assert.equal((await admin.query("SELECT has_table_privilege('jobguard_runtime', 'app.v2_imported_party', 'INSERT') AS can")).rows[0].can, false);
 });
@@ -12133,9 +12138,10 @@ test("Q151 upgrade: 2303 keeps 2106's party rule and 2184's audit firm arms word
   const now = arms(await live("app.v2_audit_event_firm(uuid, text, text)"));
   const earlier = arms(source("tools/v2/migrations/2184_v2_inbound_mail.sql", "v2_audit_event_firm"));
   assert.deepEqual(now.slice(0, earlier.length), earlier, "2184's arms unchanged and in order");
-  // Q147's 2358 runs after 2303 (-- v2-after) and adds its own firm_default arm after the import's.
-  assert.deepEqual(now.slice(earlier.length).map(arm => arm.match(/^WHEN '([^']+)'/u)[1]), ["imported_party", "firm_default"],
-    "only the import's arm is added (then 2358's)");
+  // Q147's 2358 runs after 2303 (-- v2-after) and adds its own firm_default arm after the import's; Q146's 2397 runs
+  // after 2358 (-- v2-after) and adds the supplier's arm last.
+  assert.deepEqual(now.slice(earlier.length).map(arm => arm.match(/^WHEN '([^']+)'/u)[1]), ["imported_party", "firm_default", "supplier"],
+    "only the import's arm is added (then 2358's, then 2397's)");
 });
 
 // V2-Q93 (migration 2117): a quote line priced from the firm's book is saved through the usual quote save and says
@@ -19743,6 +19749,11 @@ test("Q147: 2358 is safe to run twice and the defaults table is firm-locked, own
   assert.match(resolver.prosrc, /WHEN 'inbound_mail' THEN/u, "2184's arms are kept");
   assert.match(resolver.prosrc, /WHEN 'imported_party' THEN/u, "2303's arm is kept");
   assert.deepEqual([resolver.prosecdef, resolver.runtime], [true, false]);
+  // 2358 alone takes Q146's later supplier arm back out; the bootstrap runs 2397 after it (-- v2-after 2358), so rerun it
+  // here too, and later tests see the resolver as a started stack has it.
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2397_v2_supplier.sql", import.meta.url), "utf8"));
+  const { rows: [after] } = await admin.query("SELECT prosrc FROM pg_proc WHERE oid = 'app.v2_audit_event_firm(uuid, text, text)'::regprocedure");
+  assert.match(after.prosrc, /WHEN 'firm_default' THEN[\s\S]*WHEN 'supplier' THEN/u, "2397 keeps 2358's arm and adds the supplier's");
 });
 
 // Q98 V2-FL-CATALOG, folded into #1110: last, so every flow above has left its rows in the practice tenant.
@@ -20304,6 +20315,255 @@ test("H1 FI-01: another firm can't add a revision to a firm's crew contact or pr
 });
 
 // must stay the last test: it signs the cached builder out
+// Q146 DF-15 (2397): Your suppliers list. Firm-owned saved merchants, revisioned like 2027's crew records.
+const supplierTable = "app.v2_supplier";
+const supplierCommand = (changes = {}) => ({ version: "supplier.v1", commandId: randomUUID(), supplierId: randomUUID(),
+  expectedRevision: 0, displayName: "Fictional Builders Merchant", branch: "Leeds Kirkstall",
+  orderEmail: "orders@merchant.jobguard-v2.invalid", accountNumber: "FBM-001234", trades: ["plumbing", "tiling"], ...changes });
+const supplierApp = sessionId => createWorkspaceApplication({ pool: runtime, sessionId }).suppliers;
+const supplierQuery = { version: "supplier-query.v1" };
+const supplierEvents = async supplierId => (await admin.query(`SELECT tenant_id, actor_ref, event_type, payload FROM app.audit_event
+  WHERE subject_type = 'supplier' AND subject_ref = $1 ORDER BY sequence`, [supplierId])).rows;
+
+test("DF-15 (2397): suppliers are forced to their own firm in the shared practice tenant and the second firm's real tenant", async () => {
+  const owner = await signIn("builder");
+  const outsider = await signIn("second-builder");
+  const mine = await supplierApp(owner.sessionId).record(supplierCommand());
+  const { rows: [acl] } = await admin.query(`SELECT
+    relrowsecurity AND relforcerowsecurity AS forced, relowner::regrole::text AS owner,
+    has_table_privilege('jobguard_runtime',oid,'SELECT') AS can_read,
+    has_table_privilege('jobguard_runtime',oid,'INSERT') AS can_insert,
+    has_table_privilege('jobguard_runtime',oid,'UPDATE,DELETE,TRUNCATE') AS can_mutate,
+    has_table_privilege('jobguard_identity',oid,'SELECT,INSERT,UPDATE,DELETE') AS identity_access,
+    has_table_privilege('jobguard_worker',oid,'SELECT,INSERT,UPDATE,DELETE') AS worker_access,
+    has_table_privilege('jobguard_shadow',oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') AS shadow_access,
+    has_table_privilege('jobguard_infrastructure',oid,'SELECT,INSERT,UPDATE,DELETE') AS infra_access
+    FROM pg_class WHERE oid=$1::regclass`, [supplierTable]);
+  assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_read: true, can_insert: true, can_mutate: false,
+    identity_access: false, worker_access: false, shadow_access: false, infra_access: false });
+  // Runtime and resolver policies both require firm and tenant.
+  const { rows: policies } = await admin.query(`SELECT polname, polcmd, polroles::regrole[]::text[] AS roles,
+    pg_get_expr(polqual, polrelid) AS qual, pg_get_expr(polwithcheck, polrelid) AS checked FROM pg_policy
+    WHERE polrelid = $1::regclass ORDER BY polname`, [supplierTable]);
+  assert.deepEqual(policies.map(p => [p.polname, p.polcmd, p.roles]), [
+    ["v2_audit_firm_resolver", "r", ["jobguard_migration"]], ["v2_supplier_runtime", "*", ["jobguard_runtime"]]]);
+  // The runtime's rule for reads and writes, and the audit resolver's read: both bound to the tenant and the caller's firm.
+  for (const expression of [policies[1].qual, policies[1].checked, policies[0].qual]) {
+    assert.match(expression, /firm_key = \( SELECT app\.current_firm_profile_key\(\)/u);
+    assert.match(expression, /tenant_id = \( SELECT app\.lp11_policy_tenant\(\)/u);
+  }
+
+  const { context: shared } = await authenticatePracticeSession(runtime, outsider.sessionId);
+  assert.equal(shared.tenantId, DEMO_TENANT_ID, "both firms' practice sessions share one backing tenant");
+  const { rows: [row] } = await admin.query(`SELECT tenant_id, firm_key FROM ${supplierTable} WHERE supplier_id = $1`,
+    [mine.supplierId]);
+  assert.equal(row.tenant_id, DEMO_TENANT_ID);
+  assert.ok(!(await supplierApp(outsider.sessionId).list(supplierQuery)).some(s => s.supplierId === mine.supplierId));
+  for (const scope of [shared, outsider.realContext]) {
+    const query = (sql, params) => withTenant(runtime, scope, db => db.$client.query(sql, params));
+    assert.equal((await query(`SELECT * FROM ${supplierTable} WHERE supplier_id = $1`, [mine.supplierId])).rowCount, 0);
+    assert.equal((await query(`SELECT * FROM ${supplierTable}`)).rows.filter(r => r.firm_key === row.firm_key).length, 0);
+    await assert.rejects(query(`INSERT INTO ${supplierTable} (tenant_id, firm_key, supplier_id, revision, command_id,
+      display_name, actor_membership_id) VALUES ($1, $2, $3, 1, $4, 'Copy', $5)`,
+    [row.tenant_id, row.firm_key, randomUUID(), randomUUID(), mine.actorMembershipId]),
+    { code: "42501", message: /row-level security policy/u });
+    await assert.rejects(query(`UPDATE ${supplierTable} SET branch = 'x' WHERE supplier_id = $1`, [mine.supplierId]),
+      { code: "42501" });
+    await assert.rejects(query(`DELETE FROM ${supplierTable} WHERE supplier_id = $1`, [mine.supplierId]), { code: "42501" });
+  }
+  // Nor can a raw insert give another firm's supplierId a later revision: it must name a predecessor in its own firm.
+  for (const previous of [null, 1]) {
+    await assert.rejects(withTenant(runtime, shared, async db => {
+      const { rows: [{ key }] } = await db.$client.query("SELECT app.current_firm_profile_key() AS key");
+      return db.$client.query(`INSERT INTO ${supplierTable} (tenant_id, firm_key, supplier_id, revision, previous_revision,
+        command_id, display_name, actor_membership_id) VALUES ($1, $2, $3, 2, $4, $5, 'Copy', $6)`,
+      [DEMO_TENANT_ID, key, mine.supplierId, previous, randomUUID(), mine.actorMembershipId]);
+    }), { code: previous === null ? "23514" : "23503" });
+  }
+  // The second firm cannot take over the supplierId or remove it either: refused as stale, never revealed.
+  for (const changes of [{}, { expectedRevision: 1 }, { expectedRevision: 1, removed: true }]) {
+    await assert.rejects(supplierApp(outsider.sessionId).record(supplierCommand({ supplierId: mine.supplierId, ...changes })),
+      { code: "SUPPLIER_VERSION_CONFLICT" });
+  }
+  assert.equal((await admin.query(`SELECT FROM ${supplierTable} WHERE supplier_id = $1`, [mine.supplierId])).rowCount, 1);
+  // The owner's own firm context sees its row; the runtime cannot change it.
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const own = (sql, params) => withTenant(runtime, context, db => db.$client.query(sql, params));
+  assert.equal((await own(`SELECT * FROM ${supplierTable} WHERE supplier_id = $1`, [mine.supplierId])).rowCount, 1);
+  await assert.rejects(own(`UPDATE ${supplierTable} SET branch = 'x' WHERE supplier_id = $1`, [mine.supplierId]),
+    { code: "42501" });
+  await assert.rejects(own(`DELETE FROM ${supplierTable} WHERE supplier_id = $1`, [mine.supplierId]), { code: "42501" });
+  assert.ok((await supplierApp(owner.sessionId).list(supplierQuery)).some(s => s.supplierId === mine.supplierId));
+  // Codex P2 at 4278458d: a supplier's audit event names no job, so it is visible to its own firm only through the
+  // firm resolver. Read it the way each firm would, through the runtime.
+  const events = async scope => (await withTenant(runtime, scope, db => db.$client.query(`SELECT event_type FROM app.audit_event
+    WHERE subject_type = 'supplier' AND subject_ref = $1`, [mine.supplierId]))).rows.map(r => r.event_type);
+  assert.deepEqual(await events(context), ["v2.supplier.recorded"], "the owning firm sees its supplier's audit event");
+  assert.deepEqual(await events(shared), [], "the other firm in the shared practice tenant does not");
+  assert.deepEqual(await events(outsider.realContext), [], "nor does the other firm's real tenant");
+  await assert.rejects(withTenant(runtime, context, db => db.$client.query("SELECT app.v2_audit_event_firm($1, 'supplier', $2)",
+    [DEMO_TENANT_ID, mine.supplierId])), { code: "42501" }, "the runtime cannot call the resolver itself");
+});
+
+test("DF-15 (2397): suppliers hold practice data only, a correction is a new revision, and a removal leaves the list", async () => {
+  const owner = await signIn("builder");
+  const suppliers = supplierApp(owner.sessionId);
+  for (const bad of [{ orderEmail: "orders@example.com" }, { displayName: " " }, { trades: ["tiling", "Tiling"] },
+    { trades: Array.from({ length: 13 }, (_, i) => `trade ${i}`) }, { trades: [" "] }, { accountNumber: "FBM 1234 !" },
+    { removed: true }, { surname: "x" }]) {
+    await assert.rejects(suppliers.record(supplierCommand(bad)), { code: "SUPPLIER_INVALID" });
+  }
+  const first = await suppliers.record(supplierCommand({ branch: "", orderEmail: null, accountNumber: " ", trades: [] }));
+  assert.deepEqual([first.branch, first.orderEmail, first.accountNumber, first.trades], [null, null, null, []],
+    "blank optional fields are saved as empty");
+  // The database refuses bad data even when the app check is bypassed.
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const { rows: [{ firm_key: firmKey }] } = await admin.query(`SELECT firm_key FROM ${supplierTable} WHERE supplier_id = $1`,
+    [first.supplierId]);
+  for (const [column, value] of [["order_email", "orders@example.com"], ["trades", ["tiling", "TILING"]],
+    ["trades", [" tiling"]], ["display_name", " Padded"], ["account_number", "-1"], ["removed", true]]) {
+    const row = { display_name: "Raw", [column]: value };
+    await assert.rejects(withTenant(runtime, context, db => db.$client.query(`INSERT INTO ${supplierTable}
+      (tenant_id, firm_key, supplier_id, revision, command_id, actor_membership_id, ${Object.keys(row).join(", ")})
+      VALUES ($1, $2, $3, 1, $4, $5, ${Object.keys(row).map((_, i) => `$${i + 6}`).join(", ")})`,
+    [DEMO_TENANT_ID, firmKey, randomUUID(), randomUUID(), first.actorMembershipId, ...Object.values(row)])),
+    { code: "23514" }, column);
+  }
+  const correction = await suppliers.record(supplierCommand({ supplierId: first.supplierId, expectedRevision: 1,
+    displayName: "Fictional Builders Merchant", trades: ["Plumbing"] }));
+  assert.equal(correction.revision, 2);
+  const { rows } = await admin.query(`SELECT revision, previous_revision, trades, removed FROM ${supplierTable}
+    WHERE supplier_id = $1 ORDER BY revision`, [first.supplierId]);
+  assert.deepEqual(rows, [{ revision: 1, previous_revision: null, trades: [], removed: false },
+    { revision: 2, previous_revision: 1, trades: ["Plumbing"], removed: false }], "the first revision is kept unchanged");
+  const listed = async () => (await suppliers.list(supplierQuery)).filter(s => s.supplierId === first.supplierId);
+  assert.deepEqual((await listed()).map(s => s.revision), [2]);
+  await assert.rejects(suppliers.record(supplierCommand({ supplierId: first.supplierId, expectedRevision: 1 })),
+    { code: "SUPPLIER_VERSION_CONFLICT" });
+  const removal = await suppliers.record(supplierCommand({ supplierId: first.supplierId, expectedRevision: 2, removed: true }));
+  assert.equal(removal.removed, true);
+  assert.deepEqual(await listed(), [], "a removed supplier leaves the list");
+  assert.equal((await supplierEvents(first.supplierId)).at(-1).event_type, "v2.supplier.removed");
+  // Putting it back is one more revision.
+  await suppliers.record(supplierCommand({ supplierId: first.supplierId, expectedRevision: 3 }));
+  assert.deepEqual((await listed()).map(s => s.revision), [4]);
+  // Upgrade with data: 2397 runs again on a populated database, as the bootstrap does on every start, and keeps
+  // every revision, the policy and the grants as they were.
+  const snapshot = async () => ({
+    rows: (await admin.query(`SELECT * FROM ${supplierTable} WHERE supplier_id = $1 ORDER BY revision`, [first.supplierId])).rows,
+    policies: (await admin.query(`SELECT polname, pg_get_expr(polqual, polrelid) AS qual, pg_get_expr(polwithcheck, polrelid) AS check
+      FROM pg_policy WHERE polrelid = '${supplierTable}'::regclass ORDER BY polname`)).rows,
+    grants: (await admin.query(`SELECT grantee, privilege_type FROM information_schema.role_table_grants
+      WHERE table_schema = 'app' AND table_name = 'v2_supplier' ORDER BY grantee, privilege_type`)).rows,
+  });
+  const before = await snapshot();
+  assert.equal(before.rows.length, 4);
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2397_v2_supplier.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await snapshot(), before, "re-running 2397 on a populated database changes nothing");
+  assert.deepEqual((await listed()).map(s => s.revision), [4], "the supplier is still listed after the re-run");
+});
+
+test("audit-chain: packages/db/src/v2-supplier-repository.ts#SupplierRepository.record", async () => {
+  const owner = await signIn("builder");
+  const suppliers = supplierApp(owner.sessionId);
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const command = supplierCommand();
+  const saved = await suppliers.record(command);
+  const [event, ...extra] = await supplierEvents(command.supplierId);
+  assert.equal(extra.length, 0, "audit-chain: event");
+  assert.equal(event.event_type, "v2.supplier.recorded");
+  assert.equal(event.tenant_id, DEMO_TENANT_ID);
+  assert.equal(event.actor_ref, `membership:${saved.actorMembershipId}`);
+  assert.deepEqual(event.payload.references, { ...event.payload.references, commandId: command.commandId,
+    supplierId: command.supplierId, expectedRevision: "0", revision: "1" });
+  assert.match(event.payload.hashes.supplier, /^[a-f0-9]{64}$/u);
+  assert.doesNotMatch(JSON.stringify(event.payload), /Fictional|Kirkstall|invalid|FBM|plumbing/u, "no supplier data in the payload");
+
+  assert.deepEqual(await suppliers.record(command), saved);
+  await Promise.all([suppliers.record(command), suppliers.record(command)]);
+  assert.equal((await supplierEvents(command.supplierId)).length, 1, "audit-chain: replay");
+  await assert.rejects(suppliers.record({ ...command, trades: ["roofing"] }), { code: "SUPPLIER_COMMAND_CONFLICT" });
+
+  const next = supplierCommand({ supplierId: command.supplierId, expectedRevision: 1, branch: "Leeds Central" });
+  await assert.rejects(new SupplierRepository(failingAuditPool(runtime)).record(context, owner.sessionId, next),
+    { code: "FORCED" });
+  const { rows: [{ count }] } = await admin.query(`SELECT count(*)::int AS count FROM ${supplierTable} WHERE command_id = $1`,
+    [next.commandId]);
+  assert.equal(count, 0, "audit-chain: rollback");
+  assert.equal((await supplierEvents(command.supplierId)).length, 1, "audit-chain: rollback");
+  assert.equal((await suppliers.record(next)).revision, 2);
+  assert.equal((await supplierEvents(command.supplierId)).length, 2);
+  await verifyTenantChain(DEMO_TENANT_ID);
+});
+
+test("DF-15 (2397): concurrent creates reusing one command for different suppliers conflict once", async () => {
+  const { sessionId } = await signIn("builder");
+  const suppliers = supplierApp(sessionId);
+  const commandId = randomUUID();
+  const commands = [supplierCommand({ commandId }), supplierCommand({ commandId })];
+  // Allow both replay reads, then hold both INSERTs until they contend on command uniqueness.
+  const holder = await admin.connect();
+  let pending;
+  try {
+    await holder.query("BEGIN");
+    await holder.query("LOCK TABLE app.v2_supplier IN SHARE MODE");
+    pending = Promise.allSettled(commands.map(command => suppliers.record(command)));
+    const deadline = Date.now() + 10_000;
+    while ((await holder.query(`SELECT pid FROM pg_locks WHERE relation = 'app.v2_supplier'::regclass
+      AND mode = 'RowExclusiveLock' AND NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`)).rowCount < 2) {
+      assert.ok(Date.now() < deadline, "both supplier inserts reached the lock");
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+  } finally {
+    await holder.query("ROLLBACK");
+    holder.release();
+  }
+  const results = await pending;
+  const winner = results.findIndex(result => result.status === "fulfilled");
+  assert.ok(winner >= 0);
+  assert.equal(results[1 - winner].reason?.code, "SUPPLIER_COMMAND_CONFLICT");
+  const saved = results[winner].value;
+  assert.deepEqual(await suppliers.record(commands[winner]), saved);
+  assert.deepEqual((await admin.query(`SELECT supplier_id FROM ${supplierTable} WHERE command_id = $1`,
+    [commandId])).rows, [{ supplier_id: saved.supplierId }]);
+  const events = (await Promise.all(commands.map(command => supplierEvents(command.supplierId)))).flat();
+  assert.deepEqual(events.map(event => event.payload.references.supplierId), [saved.supplierId]);
+});
+
+test("DF-15 (2397): the suppliers route lists and records the signed-in firm's suppliers, and refuses other firms", async () => {
+  const { cookies } = await signIn("builder");
+  const outsider = await signIn("second-builder");
+  const path = "/api/v2-backend/suppliers";
+  assert.ok(Array.isArray((await json(await request(path, { cookies }))).suppliers));
+  assert.equal((await json(await request(path), 401)).code, "UNAUTHENTICATED");
+
+  const command = supplierCommand({ displayName: "Fictional Timber Yard", trades: ["carpentry"] });
+  const saved = await json(await request(path, { cookies, body: command }), 201);
+  assert.deepEqual([saved.supplierId, saved.revision, saved.trades], [command.supplierId, 1, ["carpentry"]]);
+  assert.deepEqual(await json(await request(path, { cookies, body: command }), 201), saved, "a replay returns the same row");
+  assert.equal((await supplierEvents(command.supplierId)).length, 1);
+  assert.equal((await json(await request(path, { cookies, body: { ...command, branch: "York" } }), 409)).code,
+    "SUPPLIER_COMMAND_CONFLICT");
+  assert.ok((await json(await request(path, { cookies }))).suppliers.some(s => s.supplierId === command.supplierId));
+  for (const bad of [{ orderEmail: "orders@gmail.com" }, { trades: "carpentry" }, { surname: "x" },
+    { displayName: "Timber\0Yard" }, { branch: "Yo\0rk" }, { trades: ["wo\0od"] }]) {
+    const refused = supplierCommand(bad);
+    assert.equal((await json(await request(path, { cookies, body: refused }), 400)).code, "SUPPLIER_INVALID");
+    assert.equal((await admin.query(`SELECT FROM ${supplierTable} WHERE supplier_id = $1`, [refused.supplierId])).rowCount, 0);
+    assert.deepEqual(await supplierEvents(refused.supplierId), []);
+  }
+  // The other firm never sees this firm's suppliers, and cannot take one over.
+  assert.ok(!(await json(await request(path, { cookies: outsider.cookies }))).suppliers
+    .some(s => s.supplierId === command.supplierId));
+  for (const expectedRevision of [0, 1]) {
+    assert.equal((await json(await request(path, { cookies: outsider.cookies,
+      body: supplierCommand({ supplierId: command.supplierId, expectedRevision }) }), 409)).code, "SUPPLIER_VERSION_CONFLICT");
+  }
+  const { rows } = await admin.query(`SELECT revision, display_name FROM ${supplierTable} WHERE supplier_id = $1`,
+    [command.supplierId]);
+  assert.deepEqual(rows, [{ revision: 1, display_name: "Fictional Timber Yard" }]);
+});
+
 // Later packets append GET routes to builderGetRoutes in test/refusals.mjs.
 // CW-46 quote area (planner FL sweep, 21 Dec): the database's own job-owner checks for bind_job_parties and
 // switch_job_live_v3 are being tightened separately (2357); until then the routes are what keep firms apart. The second
