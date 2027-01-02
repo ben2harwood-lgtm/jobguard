@@ -5,6 +5,7 @@ import { AuthError, roles, type ActiveMembership, type AuthPrincipal, type AuthP
 import { challengeRequestV1, verifyCodeV1 } from "./auth-schemas.js";
 import { FixtureIdentityEmail } from "./identity-email.js";
 import type { IdentityEmailSender } from "./pilot-identity-email.js";
+import type { StoreReviewSignIn } from "./store-review-sign-in.js";
 
 export class PersistedAuthProvider implements AuthProvider {
   // Nest and Next both compose this provider. Binding belongs here so every consumer,
@@ -17,6 +18,7 @@ export class PersistedAuthProvider implements AuthProvider {
     private readonly environment = "synthetic_demo",
     private readonly now: () => number = Date.now,
     private readonly makeCode: () => string = () => randomInt(100_000_000).toString().padStart(8, "0"),
+    private readonly storeReview?: StoreReviewSignIn,
   ) {
     if (secret.length < 32) throw new Error("Identity code key is missing");
     this.enterpriseIdentity = new EnterpriseIdentityRepository(repository.pool);
@@ -26,7 +28,9 @@ export class PersistedAuthProvider implements AuthProvider {
   async requestCode(raw: ChallengeRequest): Promise<{ accepted: true; fixtureCode?: string }> {
     const input = challengeRequestV1.parse(raw), email = input.email.trim().toLowerCase().normalize("NFC");
     this.assertRecipient(email);
-    const id = randomUUID(), code = this.makeCode();
+    // An app store reviewer can't read a mailbox: their one address gets its set code, and nothing is emailed.
+    const review = input.purpose === "signin" && this.storeReview?.isReviewer(email) && this.storeReview.isOpen(this.now()) ? this.storeReview : undefined;
+    const id = randomUUID(), code = review?.code ?? this.makeCode();
     const stored = await this.repository.transaction(async client => {
       // Serialize the backstop across processes before the existing IP/email locks.
       await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", ["identity-request-global"]);
@@ -56,7 +60,8 @@ export class PersistedAuthProvider implements AuthProvider {
       await client.query("INSERT INTO identity.security_event(id,event_type,subject_id) VALUES($1,'challenge.requested',$2)", [randomUUID(), id]);
       return true;
     });
-    if (!stored) return { accepted: true };
+    // A reviewer's challenge stays 'pending': no delivery happened, so none is recorded.
+    if (!stored || review) return { accepted: true };
     // Delivery happens only after commit; pending/unknown never implies successful delivery.
     try {
       await this.emailAdapter.deliver({version:"identity-email.v1",category:"identity_challenge",challengeId:id,email,code,environment:this.environment});
@@ -104,6 +109,14 @@ export class PersistedAuthProvider implements AuthProvider {
       }
       const sessionToken = randomBytes(32).toString("base64url"), csrfToken = randomBytes(24).toString("base64url"), sessionId=randomUUID();
       await client.query("INSERT INTO identity.session(id,user_id,token_digest,csrf_token,expires_at,environment) VALUES($1,$2,$3,$4,$5,$6)", [sessionId,userId,this.digest(`session:${sessionToken}`),csrfToken,new Date(this.now()+86_400_000),this.environment]);
+      // The reviewer's address opens its one made-up firm or nothing. Checked on the new session, before it is returned.
+      if (this.storeReview?.isReviewer(email)) {
+        const held = (await client.query<{ tenant_id: string; role: string }>("SELECT tenant_id,role FROM identity.sso_session_memberships($1,$2)", [userId,sessionId])).rows;
+        if (!this.storeReview.admits(held)) {
+          await this.revokeSessionInTransaction(client, sessionToken);
+          return undefined;
+        }
+      }
       await client.query("INSERT INTO identity.security_event(id,event_type,subject_id) VALUES($1,'session.issued',$2)", [randomUUID(),sessionId]);
       return { sessionToken, csrfToken };
     });
@@ -161,6 +174,8 @@ export class PersistedAuthProvider implements AuthProvider {
   async proveEmergencyMailbox(emailInput:string,code:string):Promise<string|undefined> {
     const input=verifyCodeV1.parse({email:emailInput,purpose:"signin",code}),email=input.email.trim().toLowerCase().normalize("NFC");
     this.assertRecipient(email);
+    // A store review code is set in advance, so it proves nothing about who reads the mailbox.
+    if(this.storeReview?.isReviewer(email))return undefined;
     return this.repository.transaction(async client=>{
       await this.repository.lock(client,email);
       const c=await this.repository.latest(client,email,"signin");

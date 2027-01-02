@@ -1,0 +1,142 @@
+// The app store reviewer's sign-in, on an isolated real PostgreSQL cluster with the same harness as P1b: real pilot
+// first owners, signed in through the API's own provider, with a capturing email sender instead of the real one.
+import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import EmbeddedPostgres from "../../packages/db/node_modules/embedded-postgres/dist/index.js";
+import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
+import { freePort } from "../../packages/db/test/pool-test-utils.ts";
+import { IdentityRepository } from "../../packages/db/dist/index.js";
+import { PersistedAuthProvider, StoreReviewSignIn } from "../../apps/api/dist/auth/index.js";
+import { inviteFirstOwner } from "./pilot-operator.mjs";
+
+const CODE = "48210735", REVIEWER = "reviewer@store.example", BUILDER = "owner@real-firm.example";
+const DAY = 86_400_000;
+
+test("store review sign-in real PostgreSQL: one address, one made-up firm, a set code, until its end time", { timeout: 300_000 }, async t => {
+  const directory = await mkdtemp(join(tmpdir(), "jobguard-store-review-"));
+  const port = await freePort(61000, 100);
+  const password = "store-review-isolated-test-only";
+  const postgres = new EmbeddedPostgres({ databaseDir: directory, port, user: "postgres", password,
+    persistent: false, createPostgresUser: process.getuid?.() === 0,
+    initdbFlags: ["--lc-messages=C", "--encoding=UTF8"], onLog: () => undefined });
+  let control, admin, identityPool, client, operator;
+  try {
+    await postgres.initialise();
+    await postgres.start();
+    const connection = { host: "127.0.0.1", port, user: "postgres", password, database: "jobguard_v2_local" };
+    control = new Pool({ ...connection, database: "postgres", max: 1 });
+    await control.query("CREATE DATABASE jobguard_v2_local");
+    admin = new Pool({ ...connection, max: 4 });
+    client = await admin.connect();
+    operator = await admin.connect();
+    const { provisionSyntheticSchema } = await import("../../packages/db/dist/demo-bootstrap.js");
+    await provisionSyntheticSchema(client, "jobguard_v2_local", password);
+    await client.query("INSERT INTO app.v2_deployment(mode) VALUES ('pilot')");
+    identityPool = new Pool({ ...connection, max: 4, options: "-c role=jobguard_identity" });
+
+    let clock = Date.now(), requests = 0;
+    const end = clock + 20 * DAY;
+    const sent = [];
+    const email = {
+      assertRecipient(_address, environment) { if (environment !== "pilot_no_charge") throw new Error("not pilot"); },
+      async deliver(message) { sent.push(message); return { environment: message.environment, externalActions: 1 }; },
+    };
+    const providerWith = review => new PersistedAuthProvider(new IdentityRepository(identityPool), "store-review-isolated-code-key-0123456789",
+      email, "pilot_no_charge", () => clock, undefined, review);
+    const reviewFor = (tenantId, until = end) => {
+      const review = StoreReviewSignIn.from("pilot_no_charge", { JOBGUARD_STORE_REVIEW_EMAIL: REVIEWER, JOBGUARD_STORE_REVIEW_CODE: CODE,
+        JOBGUARD_STORE_REVIEW_TENANT_ID: tenantId, JOBGUARD_STORE_REVIEW_UNTIL: new Date(until).toISOString() });
+      assert.ok(review);
+      return review;
+    };
+    const request = async (provider, address, purpose = "signin", invitationId) => {
+      clock += 61_000;
+      requests += 1;
+      const before = sent.length;
+      assert.deepEqual(await provider.requestCode({ email: address, purpose, ...(invitationId ? { invitationId } : {}), ip: `198.51.100.${requests % 200}` }), { accepted: true });
+      return sent[before]?.code;
+    };
+    const refused = promise => assert.rejects(promise, error => error?.code === "INVALID_CODE");
+    const openSessions = async () => (await admin.query("SELECT count(*)::int AS n FROM identity.session WHERE revoked_at IS NULL")).rows[0].n;
+
+    const plain = providerWith(undefined);
+    const join1 = async (firm, address) => {
+      const { firmKey, invitationId } = await inviteFirstOwner(operator, firm, address);
+      await plain.verifyCode(address, "invitation", await request(plain, address, "invitation", invitationId), invitationId);
+      return firmKey;
+    };
+    const madeUp = await join1("Made Up Builders", REVIEWER);
+    const real = await join1("Real Builders", BUILDER);
+    const provider = providerWith(reviewFor(madeUp));
+
+    await t.test("the reviewer signs in with the set code, again and again, and nothing is emailed", async () => {
+      const before = sent.length;
+      for (let turn = 0; turn < 2; turn += 1) {
+        await request(provider, REVIEWER);
+        const session = await provider.verifyCode(REVIEWER, "signin", CODE);
+        const principal = await provider.authenticate(session.sessionToken);
+        assert.deepEqual((await provider.memberships(principal)).map(m => [m.tenantId, m.role]), [[madeUp, "owner"]]);
+      }
+      assert.equal(sent.length, before);
+      const states = (await admin.query("SELECT DISTINCT delivery_state AS s FROM identity.challenge WHERE email=$1 AND purpose='signin'", [REVIEWER])).rows.map(r => r.s);
+      assert.deepEqual(states, ["pending"], "no delivery is claimed");
+    });
+
+    await t.test("the ordinary limits stay: a fresh request each time, used once, five tries, one request a minute", async () => {
+      await refused(provider.verifyCode(REVIEWER, "signin", CODE));
+      await request(provider, REVIEWER);
+      await assert.rejects(provider.requestCode({ email: REVIEWER, purpose: "signin", ip: "198.51.100.250" }), error => error?.code === "RATE_LIMITED");
+      for (let attempt = 0; attempt < 5; attempt += 1) await refused(provider.verifyCode(REVIEWER, "signin", "99999999"));
+      await refused(provider.verifyCode(REVIEWER, "signin", CODE));
+    });
+
+    await t.test("another builder's code is still random and emailed, and the set code never opens their account", async () => {
+      const code = await request(provider, BUILDER);
+      assert.match(code, /^\d{8}$/u);
+      assert.notEqual(code, CODE);
+      await refused(provider.verifyCode(BUILDER, "signin", CODE));
+      const session = await provider.verifyCode(BUILDER, "signin", code);
+      assert.deepEqual((await provider.memberships(await provider.authenticate(session.sessionToken))).map(m => m.tenantId), [real]);
+    });
+
+    await t.test("an address nobody invited gets no account from the setting", async () => {
+      const stranger = StoreReviewSignIn.from("pilot_no_charge", { JOBGUARD_STORE_REVIEW_EMAIL: "stranger@store.example", JOBGUARD_STORE_REVIEW_CODE: CODE,
+        JOBGUARD_STORE_REVIEW_TENANT_ID: madeUp, JOBGUARD_STORE_REVIEW_UNTIL: new Date(end).toISOString() });
+      const other = providerWith(stranger);
+      await request(other, "stranger@store.example");
+      await refused(other.verifyCode("stranger@store.example", "signin", CODE));
+    });
+
+    await t.test("pointed at the wrong firm, the reviewer gets no session", async () => {
+      const wrong = providerWith(reviewFor(real));
+      await request(wrong, REVIEWER);
+      const before = await openSessions();
+      await refused(wrong.verifyCode(REVIEWER, "signin", CODE));
+      assert.equal(await openSessions(), before);
+    });
+
+    await t.test("the set code is not proof of a mailbox", async () => {
+      await request(provider, REVIEWER);
+      assert.equal(await provider.proveEmergencyMailbox(REVIEWER, CODE), undefined);
+    });
+
+    await t.test("after the end time the set code stops and the address gets an emailed code again", async () => {
+      clock = end;
+      const code = await request(provider, REVIEWER);
+      assert.match(code ?? "", /^\d{8}$/u);
+      if (code !== CODE) await refused(provider.verifyCode(REVIEWER, "signin", CODE));
+      assert.ok(await provider.verifyCode(REVIEWER, "signin", code));
+    });
+  } finally {
+    client?.release();
+    operator?.release();
+    await identityPool?.end();
+    await admin?.end();
+    await control?.end();
+    await postgres.stop();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

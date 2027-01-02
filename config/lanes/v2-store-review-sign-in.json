@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-store-review-sign-in": {
+      "branches": [
+        "claude/project-thread-kptfq0-store-review"
+      ],
+      "note": "RED (sign-in): one app store reviewer address gets a set sign-in code in the pilot, for one made-up firm, until a set time. Off by default. No migrations.",
+      "test": "apps/api/src/auth/store-review-sign-in.test.ts; tools/v2/store-review-sign-in.integration.test.mjs (real PostgreSQL, run by the seed suite)",
+      "allow": [
+        "apps/api/src/auth/store-review-sign-in.ts",
+        "apps/api/src/auth/store-review-sign-in.test.ts",
+        "apps/api/src/auth/persisted-auth-provider.ts",
+        "apps/api/src/auth/identity.application.ts",
+        "apps/api/src/auth/index.ts",
+        "deploy/pilot/compose.yml",
+        "deploy/pilot/env.example",
+        "docs/operations/store-review-sign-in.md",
+        "tools/v2/store-review-sign-in.integration.test.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
