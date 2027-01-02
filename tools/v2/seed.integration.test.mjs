@@ -8331,6 +8331,14 @@ test("V2-DF-12: the deed answer sets the keep period, and saved words are erased
   await assert.rejects(other.dataKeeping.exportJob(job), { code: "NOT_FOUND" });
   assert.equal((await request(`/api/jobs/${job}/data-keeping`, { cookies: outsider.cookies })).status, 404);
   assert.equal((await request(`/api/jobs/${job}/data-export`, { cookies: outsider.cookies })).status, 404);
+  const summaryPath = `/api/jobs/${job}/data-export?format=summary`;
+  assert.equal((await request(summaryPath, { cookies: outsider.cookies })).status, 404);
+  const summary = await request(summaryPath, { cookies: owner.cookies });
+  assert.equal(summary.status, 200);
+  assert.equal(summary.headers.get("content-disposition"), `attachment; filename="job-${job}-summary.html"`);
+  const html = await summary.text();
+  for (const heading of ["Job", "Customer", "Quote", "Extras", "Invoices", "Payments", "Snags", "Proof"])
+    assert.ok(html.includes(`<h2>${heading}</h2>`), heading);
 });
 
 // Every user table in every schema whose row text holds the text. Rows are read as the superuser, past row security.

@@ -1,6 +1,6 @@
 // CW-27: More lists everything Complete Works does, in job order, on the checked V2 server (real database).
 import assert from "node:assert/strict";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { expect } from "../../apps/web/node_modules/@playwright/test/index.mjs";
@@ -56,5 +56,37 @@ test("CW-27 More at 360px: the five stages on the first screen, every entry open
     await expect(page.locator(".quote-editor")).toBeAttached({ timeout: 60_000 });
     if (await page.locator("#quote-prompts-title").count()) await expect(page.locator("#quote-prompts-title")).toBeFocused({ timeout: 30_000 });
     assert.deepEqual(foreign, []);
+  } finally { await context.close(); }
+});
+
+test("D2 at 360px: three taps from More to the printable job summary", { timeout: 180_000 }, async () => {
+  const context = await v2Context(browser, storageState, 360);
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(60_000);
+    await page.goto(`${origin}/more`);
+    await page.getByLabel("Job features open").selectOption(jobId);
+    await page.getByRole("navigation", { name: "Stages of a job" }).getByRole("link", { name: "Close" }).click();
+    const main = page.getByRole("main");
+    await main.getByRole("link", { name: /Records kept properly/u }).click();
+    const summary = main.getByRole("link", { name: "Download a job summary to print" });
+    await expect(summary).toBeVisible();
+    await expect(main.getByRole("link", { name: "Download everything held about this job" }))
+      .toHaveAttribute("href", `/api/jobs/${jobId}/data-export`);
+    await summary.scrollIntoViewIfNeeded();
+    const box = await summary.boundingBox();
+    assert.ok(box.height >= 48 && box.x >= 0 && box.x + box.width <= 360);
+    const [file] = await Promise.all([page.waitForEvent("download"), summary.click()]);
+    assert.equal(file.suggestedFilename(), `job-${jobId}-summary.html`);
+    await page.setContent(await readFile(await file.path(), "utf8"));
+    await expect(main.getByRole("heading", { level: 2 })).toHaveText(
+      ["Job", "Customer", "Quote", "Extras", "Invoices", "Payments", "Snags", "Proof"]);
+    await expect(main).toContainText("Occupied-home kitchen splashback");
+    await expect(main).toContainText("Fictional Pippa Patchwork");
+    assert.ok(await main.evaluate(element => element.scrollWidth <= element.clientWidth));
+    if (process.env.V2_TEST_SCREENSHOTS) {
+      await mkdir(process.env.V2_TEST_SCREENSHOTS, { recursive: true });
+      await page.screenshot({ path: join(process.env.V2_TEST_SCREENSHOTS, "d2-summary-360.png"), fullPage: true });
+    }
   } finally { await context.close(); }
 });
