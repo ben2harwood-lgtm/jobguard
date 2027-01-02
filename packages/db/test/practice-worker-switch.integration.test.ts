@@ -115,9 +115,13 @@ it("[PW11] concurrent duplicate and different commands serialize", async () => {
  expect(started).toHaveLength(1);
  for (const result of results) {
   if (result.status === "fulfilled") expect(result.value).toEqual(started[0]!.value);
-  else { expect(result.reason).toBeInstanceOf(PracticeWorkerSwitchError); expect(result.reason).toMatchObject({ code: "SWITCH_OPEN" }); }
+  // Which racer binds first is not fixed. The loser either binds as the owner and finds the winner's switch open
+  // (SWITCH_OPEN), or binds after the winner changed the session's effective actor and is refused (SWITCH_FORBIDDEN),
+  // the same LP-6b refusal the duplicate pair above allows. Either way exactly one switch starts.
+  else { expect(result.reason).toBeInstanceOf(PracticeWorkerSwitchError); expect(["SWITCH_OPEN", "SWITCH_FORBIDDEN"]).toContain((result.reason as PracticeWorkerSwitchError).code); }
  }
  expect(await text(c, "control_plane.practice_worker_switch", f.p.tenantId)).toHaveLength(2);
+ expect(await state(c, f)).toMatchObject({ state: "acting", switchId: (started[0] as PromiseFulfilledResult<{ switchId: string }>).value.switchId });
 });
 it("[PW22] refusal records deduplicate and omit foreign targets", async () => {
  const f = await company(c), command = on(); for (let i = 0; i < 3; i++) await expect(start(c, f, "admin", command)).rejects.toMatchObject({ code: "NOT_FOUND" });
