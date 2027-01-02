@@ -18,11 +18,11 @@ function requests(refusal = refused, calls = []) {
 }
 const check = request => assertBuilderRouteRefuses({ request, signIn: sessions(), route });
 
-test("SX fixed list binds all nineteen GETs, retaining direct API transport", () => {
+test("SX fixed list binds all twenty GETs, retaining direct API transport", () => {
   const routes = bindBuilderRoutes({ jobId: "saved-id", tenantId: "practice-id" });
-  assert.equal(builderGetRoutes.length, 19);
+  assert.equal(builderGetRoutes.length, 20);
   assert.ok(routes.every(route => !route.path.includes("{")));
-  assert.deepEqual(routes.map(route => route.transport), [...Array(8).fill(undefined), "api", "api", ...Array(9).fill(undefined)]);
+  assert.deepEqual(routes.map(route => route.transport), [...Array(8).fill(undefined), "api", "api", ...Array(10).fill(undefined)]);
   assert.equal(routes[0].path, "/api/jobs?tenantId=practice-id");
   assert.equal(routes[9].optional, true);
   for (const route of [...routes.slice(0, 9), ...routes.slice(10)]) assert.equal(route.optional, undefined);
@@ -44,6 +44,8 @@ test("SX fixed list binds all nineteen GETs, retaining direct API transport", ()
   assert.equal(routes[17].path, "/api/jobs/saved-id/data-keeping");
   // FM-W1 appended the builder's job changes read.
   assert.equal(routes[18].path, "/api/v2-backend/jobs/saved-id/changes");
+  // V2-DF-5 appended the builder-only material costs read.
+  assert.equal(routes[19].path, "/api/v2-backend/jobs/saved-id/materials/costs");
 });
 test("SX runs positive first, then missing, two invalid values and both second-firm contexts", async () => {
   const calls = [];
