@@ -26,8 +26,6 @@ export class PersistedAuthProvider implements AuthProvider {
   async requestCode(raw: ChallengeRequest): Promise<{ accepted: true; fixtureCode?: string }> {
     const input = challengeRequestV1.parse(raw), email = input.email.trim().toLowerCase().normalize("NFC");
     this.assertRecipient(email);
-    // 2398: a deleted account's replacement address is nobody's mailbox. Answered like any other, and nothing is stored.
-    if (email.endsWith("@deleted.invalid")) return { accepted: true };
     const id = randomUUID(), code = this.makeCode();
     const stored = await this.repository.transaction(async client => {
       // Serialize the backstop across processes before the existing IP/email locks.
@@ -49,6 +47,8 @@ export class PersistedAuthProvider implements AuthProvider {
         || count >= 10 || emailCount >= 10 || quiet.count >= 10 || globalCount >= 100) throw new AuthError("RATE_LIMITED");
       await client.query("INSERT INTO identity.request_window VALUES($1,$2)", [ipDigest, new Date(time)]);
       if (pilot) await client.query("INSERT INTO identity.v2_pilot_code_request VALUES($1,$2,$3)", [addressDigest, input.purpose, new Date(time)]);
+      // 2398: a deleted account's replacement address is nobody's mailbox. Answered the same way, with no code.
+      if (email.endsWith("@deleted.invalid")) return false;
       // Pilot (2275): a code goes only to a known user signing in or an open invitation's own address. Anything else
       // is answered exactly like a sent code, but nothing is stored or sent, so no one can make JobGuard email a stranger.
       if (this.environment === "pilot_no_charge" && !(await client.query<{ ok: boolean }>("SELECT identity.v2_pilot_code_allowed($1,$2,$3) AS ok",
