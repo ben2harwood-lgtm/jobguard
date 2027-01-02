@@ -1,0 +1,6 @@
+{
+  "migration": "2391_v2_pilot_quote_link_command.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}
