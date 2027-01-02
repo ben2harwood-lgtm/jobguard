@@ -125,3 +125,90 @@ test("CW-16 Add a crew member from Crew lists without leaving the job, then tap 
     assert.deepEqual(foreign, []);
   } finally { await context.close(); }
 });
+
+test("Q9: a rate draft and its retry survive a same-session check only", async () => {
+  const context = await v2Context(browser, storageState, 360);
+  try {
+    const page = await context.newPage();
+    const crew = [{ crewId: randomUUID(), revision: 1, displayName: "Alex Fictional", trade: "Tiler", phone: "07700900123", email: null }];
+    await page.route("**/api/v2-backend/crew", route => route.fulfill({ json: { crew } }));
+    const saves = [];
+    let session = "a", failed = true;
+    await page.route("**/crew/cost-rates", route => {
+      if (route.request().method() === "POST") {
+        saves.push(route.request().postDataJSON());
+        return route.abort();
+      }
+      return failed ? route.abort() : route.fulfill({ json: { rates: [], session } });
+    });
+    await page.goto(origin + "/crew", { timeout: 60000 });
+    const main = page.getByRole("main");
+    const retry = main.getByRole("alert").filter({ hasText: "Day rates could not load" }).getByRole("button");
+    await expect(retry).toBeVisible({ timeout: 30000 });
+    failed = false;
+    await retry.click();
+    const input = main.getByLabel(/Day rate .*Alex Fictional/);
+    await input.fill("123.45");
+    const save = main.getByRole("button", { name: "Save rate" });
+    await save.click();
+    await expect(main).toContainText("couldn't tell whether this rate was saved");
+    failed = true;
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(main).toContainText("day rates are hidden");
+    await expect(input).toHaveCount(0);
+    failed = false;
+    await main.getByRole("button", { name: "Try again", exact: true }).click();
+    await expect(input).toHaveValue("123.45");
+    await save.click();
+    await expect.poll(() => saves.length).toBe(2);
+    assert.deepEqual(saves[1], saves[0]);
+    session = "b";
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(main).toContainText("Reload the page to see your own");
+    await expect(input).toHaveCount(0);
+  } finally { await context.close(); }
+});
+
+test("Q9: a replacement file invalidates the preview immediately and an uncertain add retries unchanged", async () => {
+  const context = await v2Context(browser, storageState, 360);
+  try {
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+      File.prototype.text = () => new Promise(resolve => { window.finishRead = resolve; });
+    });
+    const adds = [];
+    await page.route("**/crew/import", route => {
+      const body = route.request().postDataJSON();
+      const confirmed = !!body.commandId;
+      if (confirmed) adds.push(body);
+      if (adds.length === 1) return route.abort();
+      if (adds.length === 2) return route.fulfill({ json: { version: "crew-import-result.v1", confirmed, rows: [] } });
+      return route.fulfill({ json: { version: "crew-import-result.v1", confirmed, rows: [
+        { line: 1, status: confirmed ? "imported" : "ready", displayName: body.text.split(",")[0], trade: "Tiler", workingDays: null },
+      ] } });
+    });
+    await page.goto(origin + "/crew", { timeout: 60000 });
+    const panel = page.getByRole("main").getByRole("group", { name: "Add your crew from a list" });
+    await panel.locator("textarea").fill("Alex,Tiler,07700900123");
+    const check = panel.getByText("Check the list", { exact: true });
+    await check.click();
+    await expect(panel).toContainText("1 ready to add");
+    await panel.locator("input").setInputFiles({ name: "new.csv", mimeType: "text/csv", buffer: Buffer.from("Sam,Tiler,07700900124") });
+    await expect(panel.getByTestId("crew-import-rows")).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: /Add .*to crew/ })).toBeDisabled();
+    await page.evaluate(() => window.finishRead("Sam,Tiler,07700900124"));
+    await check.click();
+    const add = panel.getByText("Add 1 to crew", { exact: true });
+    await add.click();
+    await expect(panel.getByRole("alert")).toContainText("couldn't confirm");
+    await add.click();
+    await expect.poll(() => adds.length).toBe(2);
+    await expect(panel.getByRole("alert")).toContainText("couldn't confirm");
+    await add.click();
+    await expect(panel).toContainText("Added 1 person");
+    assert.equal(adds.length, 3);
+    assert.deepEqual(adds[2], adds[0]);
+    assert.deepEqual(adds[1], adds[0]);
+    assert.equal(adds[0].text, "Sam,Tiler,07700900124");
+  } finally { await context.close(); }
+});

@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-crew-rates-import-fixes": {
+      "branches": ["codex/sandbox/cdx-q9-crew-rates-and-import"],
+      "note": "Q9 preserves crew drafts during session checks and validates import replies, file changes and quoted spreadsheet rows.",
+      "allow": [
+        "apps/web/app/(designed)/crew/crew-cost-rates.tsx",
+        "apps/web/app/(designed)/crew/crew-days.test.tsx",
+        "apps/web/app/(designed)/crew/crew-import.tsx",
+        "packages/db/src/v2-crew-import.test.ts",
+        "packages/db/src/v2-crew-import.ts",
+        "tools/v2/crew-lists.browser.test.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}
