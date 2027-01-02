@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Note } from "../designed-ui";
+import { usePageSession } from "../page-session-context";
 import "./crew.css";
 
 // V2-C3C-UI: the signed-in firm's crew records, shared by the "Your crew" screen and the work plan's
@@ -14,6 +15,7 @@ export type CrewAvailability = { crewId: string; revision: number; workingDays: 
 type CrewState = { crew?: CrewContact[]; availability?: CrewAvailability[]; failed: boolean; complete: boolean };
 
 export const CREW_PATH = "/api/v2-backend/crew";
+const PAGE_SESSION = "x-jobguard-page-session";
 const byName = (a: CrewContact, b: CrewContact) => a.displayName.localeCompare(b.displayName) || a.crewId.localeCompare(b.crewId);
 
 // Desktop Codex P1s (1b35f053b, 04c7fa275): the list belongs to whoever is signed in when it is read, and another
@@ -28,7 +30,11 @@ export class CrewStore {
   private savedSince: CrewContact[] = [];
   private availabilitySince: CrewAvailability[] = [];
   private readonly listeners = new Set<() => void>();
-  constructor(private readonly request: typeof fetch = (input, init) => fetch(input, init)) {}
+  // Outside review P1: false once this store's screen has gone, so a save that lands later shows nowhere.
+  private live = true;
+  // CREW-PS: the session this screen was loaded under, when its page knows it. Every read and save sends it, so after
+  // a sign-in to another firm in a second tab the server refuses this screen (409 SESSION_CHANGED) instead of acting.
+  constructor(private readonly request: typeof fetch = (input, init) => fetch(input, init), readonly pageSession?: string) {}
 
   readonly subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -47,7 +53,12 @@ export class CrewStore {
     this.savedSince = [];
     this.availabilitySince = [];
     this.publish({ failed: false, complete: false });
-    this.loading = this.request(CREW_PATH, { cache: "no-store" })
+    // Outside review P1: a screen that doesn't know its page's session reads nothing; the route refuses it anyway.
+    if (!this.pageSession) {
+      this.publish({ failed: true, complete: false });
+      return Promise.resolve();
+    }
+    this.loading = this.request(CREW_PATH, { cache: "no-store", headers: { [PAGE_SESSION]: this.pageSession } })
       .then(async response => {
         if (!response.ok) throw new Error(String(response.status));
         const { crew, availability } = await response.json() as { crew: CrewContact[]; availability?: CrewAvailability[] };
@@ -66,20 +77,29 @@ export class CrewStore {
     if (!this.loading && !this.state.complete && !this.state.failed) void this.load();
   }
 
+  /** Whether this store's screen is still showing. */
+  get active() { return this.live; }
+
   /** A saved contact joins this screen's list straight away, so its picker shows it without a reload. */
   saved(contact: CrewContact) {
+    if (!this.live) return;
     if (!this.state.complete) this.savedSince = merged(this.savedSince, [contact]);
     this.publish({ ...this.state, crew: merged(this.state.crew, [contact]) });
   }
 
   /** DF-3: saved availability (or the import's working days) shows at once, like a saved contact. */
   availabilitySaved(rows: CrewAvailability[]) {
+    if (!this.live) return;
     if (!this.state.complete) this.availabilitySince = newest(this.availabilitySince, rows);
     this.publish({ ...this.state, availability: newest(this.state.availability ?? [], rows) });
   }
 
-  /** The screen has gone: no reply that is still in flight may land. */
+  /** The screen is showing (again: React's development double mount drops and re-adds it). */
+  attach() { this.live = true; }
+
+  /** The screen has gone: no reply that is still in flight may land, and no save is shown or announced. */
   invalidate() {
+    this.live = false;
     this.generation += 1;
     this.loading = null;
   }
@@ -95,16 +115,44 @@ const isContact = (value: unknown): value is CrewContact => {
     && typeof row.trade === "string" && typeof row.phone === "string" && (row.email === null || typeof row.email === "string");
 };
 
-/** Only a well-formed contact joins the list; anything else on the event is ignored. */
+// Outside review P1: the event names the page session the contact was saved under. A screen takes it only when that is
+// exactly its own session and it is still showing, so a save that lands after a switch to another firm shows nowhere.
+type CrewSaved = { pageSession: string; contact: CrewContact };
+export const crewSavedEvent = (pageSession: string, contact: CrewContact) =>
+  new CustomEvent<CrewSaved>(CREW_SAVED_EVENT, { detail: { pageSession, contact } });
+
+/** Only a well-formed contact saved under this screen's own page session joins the list; anything else is ignored. */
 export const crewSavedHandler = (store: CrewStore) => (event: Event) => {
-  const contact: unknown = (event as CustomEvent).detail;
-  if (isContact(contact)) store.saved(contact);
+  const detail = (event as CustomEvent).detail as Partial<CrewSaved> | null | undefined;
+  if (!store.active || !store.pageSession || typeof detail?.pageSession !== "string") return;
+  if (detail.pageSession === store.pageSession && isContact(detail.contact)) store.saved(detail.contact);
 };
 
+/** After a save lands: shows it on its screen and tells the rest of that screen, but only if the screen that saved it
+ *  is still showing under the session the save was sent with. Returns whether it was shown. */
+export function finishCrewSave(store: CrewStore, sentWith: string, contact: CrewContact) {
+  if (!store.active || !sentWith || store.pageSession !== sentWith) return false;
+  store.saved(contact);
+  window.dispatchEvent(crewSavedEvent(sentWith, contact));
+  return true;
+}
+
 /** One crew list for one screen, read when the screen first needs it. */
-export function CrewProvider({ children }: { children: ReactNode }) {
-  const [store] = useState(() => new CrewStore());
-  useEffect(() => () => store.invalidate(), [store]);
+export function CrewProvider({ children, pageSession }: { children: ReactNode; pageSession?: string | undefined }) {
+  // The job plan's picker and "Add a crew member" take the page's own session from the Shell they sit in.
+  const fromPage = usePageSession();
+  const binding = pageSession ?? fromPage;
+  // Outside review P2: a new binding is a new screen. The key drops the old store, its contacts and any half-typed
+  // form together, so nothing carries over to another firm.
+  return <BoundCrewProvider key={binding ?? ""} pageSession={binding}>{children}</BoundCrewProvider>;
+}
+
+function BoundCrewProvider({ children, pageSession }: { children: ReactNode; pageSession: string | undefined }) {
+  const [store] = useState(() => new CrewStore(undefined, pageSession));
+  useEffect(() => {
+    store.attach();
+    return () => store.invalidate();
+  }, [store]);
   useEffect(() => {
     const added = crewSavedHandler(store);
     window.addEventListener(CREW_SAVED_EVENT, added);
@@ -123,7 +171,7 @@ export function useCrewContacts() {
   const store = useCrewStore();
   const current = useSyncExternalStore(store.subscribe, store.snapshot, store.snapshot);
   useEffect(() => { store.ensureLoaded(); }, [store]);
-  return { ...current, reload: () => void store.load(), saved: (contact: CrewContact) => store.saved(contact),
+  return { ...current, store, pageSession: store.pageSession, reload: () => void store.load(), saved: (contact: CrewContact) => store.saved(contact),
     availabilitySaved: (rows: CrewAvailability[]) => store.availabilitySaved(rows) };
 }
 
@@ -156,6 +204,7 @@ export const crewRefusals: Record<string, string> = {
   CREW_CONTACT_COMMAND_CONFLICT: "Your crew list changed in another window. Reload the page and try again. Nothing was saved.",
   FORBIDDEN: "Only the signed-in builder can add crew. Reload the page and check you are signed in. Nothing was saved.",
   UNAUTHENTICATED: "You are signed out. Sign in again to add crew. Nothing was saved.",
+  SESSION_CHANGED: "You signed in to a different account in another tab. Nothing was saved. Reload this page to add crew to that account.",
 };
 export const crewRefusal = (code: string | undefined) =>
   (code && crewRefusals[code]) || "The crew member could not be saved. Check your connection and try again.";
@@ -170,10 +219,14 @@ export function crewCommand(draft: CrewDraft, ids: { commandId: string; crewId: 
 export class CrewSaveError extends Error {}
 
 /** Posts one new crew record. A retry of the same details keeps its commandId, so it replays, not duplicates. */
-export async function saveCrew(draft: CrewDraft, pending: { current: { payload: string; commandId: string; crewId: string } | null }) {
+export async function saveCrew(draft: CrewDraft, pending: { current: { payload: string; commandId: string; crewId: string } | null },
+  pageSession?: string) {
+  // Outside review P1: never save without the page's session; the route refuses that too.
+  if (!pageSession) throw new CrewSaveError("SESSION_CHANGED");
   const payload = JSON.stringify(draft);
   if (pending.current?.payload !== payload) pending.current = { payload, commandId: crypto.randomUUID(), crewId: crypto.randomUUID() };
-  const response = await fetch(CREW_PATH, { method: "POST", cache: "no-store", headers: { "content-type": "application/json" },
+  const response = await fetch(CREW_PATH, { method: "POST", cache: "no-store",
+    headers: { "content-type": "application/json", [PAGE_SESSION]: pageSession },
     body: JSON.stringify(crewCommand(draft, pending.current)) });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new CrewSaveError(data.code);
@@ -197,7 +250,7 @@ export function CrewAddForm({ onSaved, onCancel }: { onSaved?: (contact: CrewCon
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState("");
   const pending = useRef<{ payload: string; commandId: string; crewId: string } | null>(null);
-  const { saved } = useCrewContacts();
+  const { store, pageSession } = useCrewContacts();
   const ready = draft.displayName.trim() && draft.trade.trim() && draft.phone.trim();
 
   async function add() {
@@ -206,9 +259,10 @@ export function CrewAddForm({ onSaved, onCancel }: { onSaved?: (contact: CrewCon
     setProblem("");
     setNotice("");
     try {
-      const contact = await saveCrew(draft, pending);
-      saved(contact);
-      window.dispatchEvent(new CustomEvent(CREW_SAVED_EVENT, { detail: contact }));
+      const sentWith = pageSession;
+      const contact = await saveCrew(draft, pending, sentWith);
+      // Outside review P1: a reply that lands after this screen has gone (a switch to another firm) shows nowhere.
+      if (!sentWith || !finishCrewSave(store, sentWith, contact)) return;
       setDraft(blank);
       setNotice(`${contact.displayName} added to your crew.`);
       onSaved?.(contact);
