@@ -26,16 +26,16 @@ JobGuard is a UK profit watchdog for builders. Work is captured once — talked 
 
 ### 1.2 Small-builder track (D01, D03, D09, D13)
 
-**Who:** owner-run firms with up to 7 jobs at once — sole traders and small firms doing extensions, kitchens, bathrooms and renovations for homeowners.
+**Who:** owner-run firms of up to 15 people, with any number of live jobs (D09 v5) — sole traders and small firms doing extensions, kitchens, bathrooms and renovations for homeowners.
 
-**The deal:** a monthly plan — **Solo £29 (4 jobs on the go), Builder £69 (7 jobs)** — with extra jobs at £20 a month for peaks, small jobs under £2,000 free, a free first job, and quoting free forever. Everything the builder logs is free. After the builder completes their final account, JobGuard's **Final Check** reveals work its evidence shows was done but not billed; JobGuard earns 10% only on what the builder then bills and is paid (plus supplier cash refunds and recovery cases the builder opens). Until that check, JobGuard's own findings are held back unless a must-surface rule applies (§10.2).
+**The deal (D09 v5, 29 December 2026):** a flat monthly price for the company — **Solo £39, Team £99 (up to 5 people), Firm £179 (6 to 15 people)** at opening — with any number of live jobs, a free first job and 3 free quotes a month. Everything the builder logs is free. After the builder completes their final account, JobGuard's **Final Check** reveals work its evidence shows was done but not billed; JobGuard earns 10% only on what the builder then bills and is paid (plus supplier cash refunds and recovery cases the builder opens). Until that check, JobGuard's own findings are held back unless a must-surface rule applies (§10.2).
 
 ### 1.3 The line between the two deals
 
 - The deal is per company, never per person.
-- Up to 7 jobs at once: small-builder deal. A small-builder account that runs more than 7 jobs at once in any 2 of 3 consecutive monthly billing periods is moved to the contractor deal, with notice. The move needs a signed contractor agreement and data processing agreement, because JobGuard's data role changes from controller to processor; until both are signed the account stays on Builder and pays extra jobs. Short peaks are billed as extra jobs.
+- Up to 15 people: Commercial, at the D09 v5 price for the company's size, whatever the number of live jobs. Bigger companies, or companies that want operatives logging extras, are Enterprise (D16). The Enterprise deal needs a signed agreement and data processing agreement, because JobGuard's data role changes from controller to processor. Nothing moves a company automatically.
 - The deal is recorded per job at switch-live or import: jobs already live when a company moves finish on the terms they started under.
-- Firms that start above 7 jobs at once, or that want operatives logging extras, go straight onto the contractor deal.
+- Firms above 15 people, or that want operatives logging extras, go straight onto the contractor deal.
 - A change of deal applies from a date forward and never rewrites past fees.
 
 ### 1.4 Why the contractor track leads
@@ -546,8 +546,8 @@ On the contractor track, site operatives log extras in seconds. The contractor's
 #### 9.1.1 Who is on this track
 
 - **The track belongs to the company (tenant), never a person.** `commercial_track ∈ {small_builder, contractor}` is an append-only, audited assignment written only by a JobGuard operations routine against a signed agreement reference (generated in `synthetic_demo`).
-- **The line between tracks.** Up to 7 jobs on the go at once: small-builder deal. A small-builder account with more than 7 jobs at once in any 2 of 3 consecutive monthly billing periods, using the explicitly approved D09 measurement rule, is moved to the contractor deal with notice once the contractor agreement and data processing agreement are signed; short peaks are billed as extra jobs. A firm that starts above 7 jobs, or wants operatives logging extras, starts on the contractor deal. There is no Firm or Contractor subscription plan.
-- **Crossing the line.** The small-builder meter raises the track-move notice (10.1.9); it never moves an account itself, because the move needs an accepted contractor agreement (D16) and a data processing agreement (DPA) (9.1.12).
+- **The line between tracks (D09 v5).** Up to 15 people: Commercial, whatever the number of live jobs. A bigger company, or one that wants operatives logging extras, is Enterprise once its agreement and data processing agreement are signed. The number of live jobs never moves a company, and nothing moves it automatically.
+- **Crossing the line.** A company above 15 people is invited to talk about the contractor deal. Nothing moves an account by itself, because the move needs an accepted contractor agreement (D16) and a data processing agreement (DPA) (9.1.12).
 - **Never retroactive.** The track is bound to each job: a quoted job at switch-live, a work-order job at import. Jobs live at a move keep small-builder terms through their remaining lifecycle, including later invoices, settlement, fee derivation, reversals and refunds; lock or close never substitutes new commercial terms; and their extras stay fee-free builder capture. Site-origin capture, approval chains, export and the enterprise fee exist only on contractor jobs of contractor tenants, where the shadow bill and Final Check are off.
 
 #### 9.1.2 Organisation model
@@ -1258,14 +1258,14 @@ All tables are tenant-owned and follow the same rules:
 
 ## 10. Small-builder track
 
-The small-builder track serves owner-run firms with up to seven jobs on the go. It is built in parallel with the contractor track, on the same job spine, money primitives, tenancy, audit, command and outbox foundations. It implements AGENTS §5.6, §5.10, §5.14 and §5.15.
+The small-builder track serves owner-run firms of up to 15 people. It is built in parallel with the contractor track, on the same job spine, money primitives, tenancy, audit, command and outbox foundations. It implements AGENTS §5.6, §5.10, §5.14 and §5.15.
 
 Its terms are proposed decision records, none approved:
 
 - D01 v3: `reference_fee_policy_v3`.
 - D03 v3: `reference_recovery_eligibility_policy_v3`.
 - D05: the monthly maximum and fee-collection authority.
-- D09 v4: `subscription_pricing_policy_v4`, the plans and metering.
+- D09 v5: `subscription_pricing_policy_v5`, flat plans by company size (v4 and its metering are history).
 - D11 v3: integrity signals.
 - D12: third-party data and shadow transparency.
 - D13: shadow attribution and delayed disclosure, small-builder rules.
@@ -1282,7 +1282,7 @@ Every card in 10.4 can be built and accepted with synthetic data unless it is ma
 
 **The v1 contract is historic.** It set a £79 per-job base, a 1.5% cap and a plan credit (`reference_fee_policy_v1`). Its tables (`cap_snapshot`, `synthetic_obligation`, `simulated_settlement_event`, `recovery_fee_derivation`, `recovery_fee_journal`), routines and tests stay, so existing synthetic data still renders and merged tests still pass. No new job writes to them. No default screen mentions £79, a cap or a plan credit.
 
-### 10.1 Commercial rules
+### 10.1 Commercial rules (the plans, prices and job counting below are v4 history; D09 v5 replaces them, see `docs/contracts/commercial-plans-v5.md`)
 
 #### 10.1.1 Who is on this track
 
@@ -3771,7 +3771,7 @@ Nothing may be promised to a customer that has no task here. When a task is drop
 | Talk through the job on site; it writes the list | M1-2/M1-3, VOICE-1; M0-12b live voice; M3-5 offline | Built (synthetic, browser dictation) |
 | Gaps flagged before the quote goes out; no unpriced lines | M1-4 | Built |
 | Prices from your own rates; learns over time | M1-4; M5-6 | Partly built; learning later |
-| Quoting free forever | M1-5, §10.1 | Built |
+| Free quoting (3 a month without a paid plan, D09 v5; the limit itself is not built) | M1-5, §10.1 | Built |
 | Customer accepts the quote and approves extras on their phone | MON-5 | To build (today builder-attested only) |
 | Log an extra in seconds; anything you log is 100% yours | M1-9/UIWIRE-8; SH-1 origin | Built; origin to build |
 | Proof reminders; a stage can't complete without proof | M1-10/UIWIRE-7; CH-2 | Built; change |
@@ -3784,7 +3784,7 @@ Nothing may be promised to a customer that has no task here. When a task is drop
 | 10% only on Final Check finds you bill and get paid for, supplier cash refunds, and recovery cases you open | SV-6, CH-7, M4-8-S…M4-17-S, D01/D03 | To build |
 | Invoices, credit notes, receipts | UIWIRE-10/11/12 | Built |
 | Recovery cases with evidence packs and drafted factual letters | M4-1-S…M4-3-S (repairs in flight), M4-5-S…M4-8-S | Partly built; repairs pending |
-| Solo £29 (4 jobs), Builder £69 (7 jobs); extra jobs £20; small jobs free; first job free; monthly maximum | MON-1, MON-2A/B, MON-3, D09 v4, D05 | To build |
+| **Replaced by D09 v5** (`docs/contracts/commercial-plans-v5.md`): Solo £29 (4 jobs), Builder £69 (7 jobs); extra jobs £20; small jobs free; first job free; monthly maximum | MON-1, MON-2A/B, MON-3, D09 v4, D05 | To build |
 | Fee shown on the payment screen and collected by Direct Debit | MON-4A/B, M4-15 | To build |
 | Pay-now links on invoices | MON-6 | Later (gated) |
 | Value receipt: what we checked, what you logged, what we found | CH-9 | To build |
