@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
+import { v2FeatureMode } from "@jobguard/core";
 import { VatGateError, vatRegistrationV1 } from "@jobguard/api/workspace";
 import { hasSyntheticSession, practiceFailure } from "../../../../lib/synthetic-server";
 import { workspaceApplication } from "../../../../lib/workspace-server";
@@ -16,7 +17,9 @@ function failure(error: unknown) {
 export async function GET() {
   if (!enabled()) return reply({ code: "NOT_FOUND" }, 404);
   if (!hasSyntheticSession((await cookies()).get("jg_session")?.value)) return reply({ code: "UNAUTHENTICATED" }, 401);
-  try { return reply({ registration: await (await workspaceApplication()).vatRegistration.read() }); }
+  // PILOT-INVOICE: the issue panel asks for the billing address only in the pilot.
+  try { return reply({ registration: await (await workspaceApplication()).vatRegistration.read(),
+    ...(v2FeatureMode(process.env) === "pilot" ? { pilot: true } : {}) }); }
   catch (error) { return failure(error); }
 }
 

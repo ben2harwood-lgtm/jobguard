@@ -82,3 +82,10 @@ it("refuses a stage date more than three years ahead", () => {
   expect(stageDateTooFar("2099-01-01", today)).toBe(true);
   expect(stageDateTooFar("2027-06-01", today)).toBe(false);
 });
+
+// G1 walk fault 1b (28 Dec): in the pilot the plan says what it really does, with no practice words.
+it("in the pilot, says a due draft can be issued as an invoice, and never says practice", () => {
+  const html = renderToStaticMarkup(<V2PaymentSchedule jobId="11111111-1111-4111-8111-111111111111" pilot/>);
+  expect(html).toContain("you can issue it as an invoice");
+  expect(html).not.toMatch(/practice|synthetic|fictional|made-up|simulated|No invoice is issued/iu);
+});

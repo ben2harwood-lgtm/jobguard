@@ -1,0 +1,6 @@
+{
+  "migration": "2366_v2_pilot_invoice_document.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

@@ -1,7 +1,8 @@
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { JobProgressBar, jobProgress } from "./job-progress";
+import { EXTRAS_OUTSTANDING_NEXT, EXTRAS_UNKNOWN_NEXT, JobProgressBar, JobProgressView, extrasAfterFinal, jobProgress } from "./job-progress";
+import { deriveJobPaymentState, jobPaymentFacts } from "../lib/invoice-payment-state";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
@@ -69,4 +70,69 @@ it("a live job moves to the final account once the work is finished on site or t
   expect(jobProgress("live", undefined, { finished: true, locked: true, closed: false })).toEqual({ done: 3, next: "run the Final Check, then issue the invoice" });
   // The site-work state only matters while the job is live.
   expect(jobProgress("invoiced", undefined, { finished: true, locked: true, closed: false })?.done).toBe(4);
+});
+
+// Close-area walk 23 Dec (pilot): after the final invoice was issued the job stayed live (main never moves a live job
+// on when an invoice is issued), so the header still said to issue the invoice. The header now reads the saved
+// invoices, as the Next step button already does.
+it("a live job whose final invoice is issued says to record the payment, and paid fills every step once the extras are clear", () => {
+  const locked = { finished: true, locked: true, closed: false };
+  const pay = (state: string) => ({ state, label: "", paymentStatus: "", invoiceCount: 1 }) as never;
+  expect(jobProgress("live", undefined, locked, pay("unpaid"))).toEqual({ done: 4, next: "record the customer’s payment" });
+  expect(jobProgress("live", undefined, locked, pay("part_paid"))).toEqual({ done: 4, next: "record the customer’s payment" });
+  expect(jobProgress("live", undefined, locked, pay("outstanding"))).toEqual({ done: 4, next: "record the customer’s payment" });
+  expect(jobProgress("live", undefined, locked, pay("paid"), "clear")).toEqual({ done: 5, next: "" });
+  // Settled without a known cash payment (payment source unavailable, credited, zero): every step is done, but it doesn't say paid.
+  expect(jobProgress("live", undefined, locked, pay("settled"), "clear")).toEqual({ done: 5, next: "", finished: "Nothing is owed on the invoice. Every step is done." });
+  expect(jobProgress("live", undefined, locked, pay("credited"), "clear")).toEqual({ done: 5, next: "", finished: "Nothing is owed on the invoice. Every step is done." });
+  expect(jobProgress("live", undefined, locked, pay("zero_balance"), "clear")).toEqual({ done: 5, next: "", finished: "Nothing is owed on the invoice. Every step is done." });
+  // No invoice yet, or the invoices can't be read: the work-state step stays.
+  expect(jobProgress("live", undefined, locked, pay("not_invoiced"))).toEqual({ done: 3, next: "run the Final Check, then issue the invoice" });
+  expect(jobProgress("live", undefined, locked, null)).toEqual({ done: 3, next: "run the Final Check, then issue the invoice" });
+  expect(renderToStaticMarkup(<JobProgressView progress={jobProgress("live", undefined, locked, pay("credited"), "clear")}/>)).toContain("Nothing is owed on the invoice. Every step is done.");
+});
+
+// Outside review A8.5 (26 Dec): only extras confirmed clear may say every step is done.
+it("a paid final invoice with extras owed, or extras not yet read or unreadable, never says every step is done", () => {
+  const locked = { finished: true, locked: true, closed: false };
+  const pay = (state: string) => ({ state, label: "", paymentStatus: "", invoiceCount: 1 }) as never;
+  for (const state of ["paid", "settled", "credited", "zero_balance"]) {
+    expect(jobProgress("live", undefined, locked, pay(state), "outstanding")).toEqual({ done: 4, next: EXTRAS_OUTSTANDING_NEXT });
+    expect(jobProgress("live", undefined, locked, pay(state), "unknown")).toEqual({ done: 4, next: EXTRAS_UNKNOWN_NEXT });
+    expect(jobProgress("live", undefined, locked, pay(state))).toEqual({ done: 4, next: EXTRAS_UNKNOWN_NEXT });
+  }
+  const html = renderToStaticMarkup(<JobProgressView progress={jobProgress("live", undefined, locked, pay("paid"), "outstanding")}/>);
+  expect(html).not.toContain("Every step is done");
+  expect(html).toContain("sort out the extras that aren’t on the invoice");
+});
+
+// Outside review A8.8 (26 Dec): a paid deposit or stage invoice alone is not a final invoice.
+it("a paid deposit with the work still under way stays on the work step", () => {
+  const deposit = { id: "22222222-2222-4222-8222-222222222222", totalPence: 50000, balancePence: 0, customerCreditPence: 0, paidPence: 50000, creditedPence: 0 };
+  const payment = deriveJobPaymentState(jobPaymentFacts({ invoices: [], stageInvoices: [deposit] }));
+  expect(payment.state).toBe("not_invoiced");
+  expect(jobProgress("live", undefined, { finished: false, locked: false, closed: false }, payment, "clear")).toEqual({ done: 2, next: "finish the work, then build the final account" });
+  // Even a state other than not_invoiced with no invoices counted is never read as a final invoice.
+  expect(jobProgress("live", undefined, { finished: false, locked: false, closed: false }, { ...payment, state: "paid" }, "clear")?.done).toBe(2);
+});
+
+it("reads the extras with the Money screen's own check: anything left off, changed or undecided is outstanding, an unreadable change is unknown", () => {
+  const scope = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+  const line = (n: number, netPence: number, kind = "variation") => ({ scopeItemId: scope(n), description: `Line ${n}`, netPence, kind });
+  const view = (lines: unknown[], snapshot: unknown, extra: Record<string, unknown> = {}) => ({ captures: [], account: { id: scope(9), lines, pending: [] },
+    lock: { finalAccountRevisionId: scope(8), snapshot }, ...extra }) as never;
+  const clear = { undecided: 0, pending: [], drafts: [], outside: [] };
+  expect(extrasAfterFinal(null, clear)).toBe("unknown");
+  expect(extrasAfterFinal({ captures: [], account: null, lock: null } as never, clear)).toBe("unknown");
+  // Locked account is still the current one, nothing pending: clear.
+  expect(extrasAfterFinal({ captures: [], account: { id: scope(8), lines: [line(1, 100, "baseline")], pending: [] }, lock: { finalAccountRevisionId: scope(8) } } as never, clear)).toBe("clear");
+  expect(extrasAfterFinal(view([line(1, 100, "baseline"), line(2, 4500)], { lines: [{ scopeItemId: scope(1), netPence: 100 }] }), clear)).toBe("outstanding");
+  expect(extrasAfterFinal(view([line(1, 200, "baseline")], { lines: [{ scopeItemId: scope(1), netPence: 100 }] }), clear)).toBe("outstanding");
+  expect(extrasAfterFinal(view([line(1, 100, "baseline")], "unreadable"), clear)).toBe("unknown");
+  const locked = { captures: [], account: { id: scope(8), lines: [], pending: [] }, lock: { finalAccountRevisionId: scope(8) } } as never;
+  expect(extrasAfterFinal(locked, null)).toBe("unknown");
+  expect(extrasAfterFinal(locked, { ...clear, drafts: ["Manual tap"] })).toBe("outstanding");
+  expect(extrasAfterFinal(locked, { ...clear, undecided: 1 })).toBe("outstanding");
+  expect(extrasAfterFinal(locked, { ...clear, pending: [{ description: "Tap", pence: 4500 }] })).toBe("outstanding");
+  expect(extrasAfterFinal(locked, { ...clear, outside: ["Socket"] })).toBe("outstanding");
 });
