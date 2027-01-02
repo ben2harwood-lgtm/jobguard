@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-seed-test-gaps": {
+      "branches": ["codex/sandbox/cdx-q13-seed-test-gaps"],
+      "allow": ["tools/v2/seed.integration.test.mjs"]
+    }
+  }
+}

@@ -7162,18 +7162,18 @@ test("V2-E2: expired and cancelled links are refused plainly, and failed token a
     WHERE failed_at > clock_timestamp() - interval '10 minutes'`)).rows[0].failures;
   const failures = await recentFailures();
   assert.ok(failures >= 4, String(failures));
-  // Under the limit, a made-up token still adds one failure.
-  await assert.rejects(factReplies.open("b".repeat(43)), { code: "REPLY_LINK_REFUSED" });
-  assert.equal(await recentFailures(), failures + 1);
-  await admin.query(`INSERT INTO control_plane.v2_fact_reply_failure SELECT clock_timestamp() FROM generate_series(1, 20)`);
   try {
-    const atLimit = await recentFailures();
-    assert.equal((await factReplies.open(tokenOf(good))).status, "open", "a live link opens past the global count");
+    await admin.query("DELETE FROM control_plane.v2_fact_reply_failure");
+    await admin.query("INSERT INTO control_plane.v2_fact_reply_failure SELECT clock_timestamp() FROM generate_series(1, 19)");
+    assert.equal(await recentFailures(), 19);
+    await assert.rejects(factReplies.open("b".repeat(43)), { code: "REPLY_LINK_REFUSED" });
+    assert.equal(await recentFailures(), 20, "the twentieth failure is recorded");
+    assert.equal((await factReplies.open(tokenOf(good))).status, "open", "a live link opens at the limit");
     for (const token of ["c".repeat(43), tokenOf(cancelled), tokenOf(expired)]) {
       await assert.rejects(factReplies.open(token), { code: "REPLY_LINK_REFUSED" });
       await assert.rejects(factReplies.receive(token, linkAnswer({ arrangement: "Yes" })), { code: "REPLY_LINK_REFUSED" });
     }
-    assert.equal(await recentFailures(), atLimit, "refusals at the limit add no failure rows");
+    assert.equal(await recentFailures(), 20, "refusals at the limit add no failure rows");
     const answered = await factReplies.receive(tokenOf(good), linkAnswer({ arrangement: "Side gate, code 1234" }));
     assert.deepEqual([answered.action, answered.replayed], ["receive", false], "a live link takes its answer past the global count");
   } finally {
@@ -7185,14 +7185,11 @@ test("V2-E2: expired and cancelled links are refused plainly, and failed token a
 });
 
 // OF-02 (migration 2259): 2158's scope open with the live-link lookup before the failed-token count.
-test("OF-02: the reply scope open keeps 2158's owner, security and grants, checks the link before the count, and 2259 is safe to run twice", async () => {
+test("OF-02: the reply scope open keeps 2158's owner, security and grants, and 2259 is safe to run twice", async () => {
   const routine = "app.v2_fact_reply_scope_open";
   const before = await q99Catalog(routine);
-  assert.deepEqual([before.owner, before.prosecdef, before.proconfig], ["jobguard_migration", true, ["search_path=pg_catalog, pg_temp"]]);
-  assert.ok(!/(^\{|,)=X\//.test(before.acl ?? ""), `no PUBLIC execute: ${before.acl}`);
-  const lookup = before.prosrc.indexOf("SELECT * INTO r FROM app.v2_fact_reply_request WHERE token_hash = h;");
-  const count = before.prosrc.indexOf("FROM control_plane.v2_fact_reply_failure WHERE failed_at > clock_timestamp() - interval '10 minutes'");
-  assert.ok(lookup > 0 && count > lookup, "the token is looked up before the failed-token count");
+  assert.deepEqual([before.owner, before.prosecdef, before.proconfig, before.acl],
+    ["jobguard_migration", true, ["search_path=pg_catalog, pg_temp"], "{jobguard_migration=X/jobguard_migration}"]);
   await admin.query(readFileSync(new URL("../../packages/db/migrations/2259_v2_fact_reply_link_limit.sql", import.meta.url), "utf8"));
   assert.deepEqual(await q99Catalog(routine), before);
 });
@@ -12917,6 +12914,12 @@ async function k5AcceptedJob(plan = [], { customerSignsIn = false } = {}) {
     savedSiteRevisionId: null, reuseSiteId: null, expectedReuseRevisionId: null, confirmSamePlace: false,
     payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: false,
   });
+  const { customer, target } = await k5AcceptQuote(app, fixture, cookies, customerSignsIn);
+  await fixture.read();
+  return { ...fixture, app, cookies, csrfToken, customer, target };
+}
+
+async function k5AcceptQuote(app, fixture, cookies, customerSignsIn = false) {
   const { view } = await app.quote.preview(fixture.draftJob, { version: "quote-preview-command.v1", recipient: "customer@jobguard-v2.invalid" });
   await app.quote.issue(fixture.draftJob, { version: "quote-send-command.v1", commandId: randomUUID(),
     documentId: view.documentId, contentHash: view.contentHash, recipient: "customer@jobguard-v2.invalid" });
@@ -12927,8 +12930,7 @@ async function k5AcceptedJob(plan = [], { customerSignsIn = false } = {}) {
   await app.quote.accept(fixture.draftJob, { version: "quote-acceptance-command.v1", commandId: randomUUID(),
     documentId: view.documentId, documentVersion: view.documentVersion, documentHash: view.contentHash,
     statedCustomerName: "Fictional Schedule Customer", statedMethod: "verbal", acceptedAt: new Date().toISOString() });
-  await fixture.read();
-  return { ...fixture, app, cookies, csrfToken, customer };
+  return { customer, target: { documentId: view.documentId, documentVersion: view.documentVersion, documentHash: view.contentHash } };
 }
 const k5Command = (view, triggers) => ({ version: "payment-schedule-set.v1", commandId: randomUUID(),
   jobId: view.jobId, quoteRevisionId: view.quoteRevisionId, expectedVersion: 0,
@@ -13736,59 +13738,72 @@ const k5bMoney = async jobId => (await admin.query(`SELECT
   (SELECT count(*)::int FROM app.final_account_lock WHERE job_id=$1) AS locks,
   (SELECT count(*)::int FROM app.journal) AS journals, (SELECT count(*)::int FROM app.journal_line) AS journal_lines,
   (SELECT count(*)::int FROM app.audit_event WHERE subject_ref=$1::text AND event_type LIKE '%invoice%') AS invoice_events`, [jobId])).rows[0];
-// BL-03 (2261): the schedule's insert share-locks the job row, the row an acceptance cancellation updates. The set
-// pauses just before its insert (it has already read the quote as accepted); the holder then makes exactly that
-// cancellation's app.job write (0723's record_quote_disposition) and keeps it open while the insert runs.
-async function bl03Race(outcome) {
-  const { app, draftJob, sessionId } = await k5AcceptedJob();
+// BL-03 (2261): pause after the accepted-quote read. Change just the job row while the setter holds the draft lock.
+async function bl03Race(outcome, replaceAcceptance = false) {
+  const job = await k5AcceptedJob();
+  const { app, draftJob, sessionId, target } = job;
+  let replacement;
+  if (replaceAcceptance) {
+    // Prepare both acceptance rows before the draft lock, then replay just the job pointer change under contention.
+    await app.quote.disposition(draftJob, { ...target, version: "quote-disposition-command.v1",
+      commandId: randomUUID(), kind: "acceptance_cancelled", occurredAt: new Date().toISOString() });
+    await job.save(1, job.lines.map((line, i) => i ? line : { ...line, quantity: "3" }));
+    replacement = (await k5AcceptQuote(app, job, job.cookies)).target;
+    await admin.query("UPDATE app.job SET accepted_quote_version_id=$2 WHERE id=$1", [draftJob, target.documentId]);
+  }
   const view = await app.paymentSchedule.read(draftJob);
   const command = k5Command(view, [{ kind: "acceptance" }, { kind: "date", date: "2099-01-01" }, { kind: "date", date: "2099-02-01" }]);
   let paused, resume;
   const reachedInsert = new Promise(resolve => { paused = resolve; });
   const gate = new Promise(resolve => { resume = resolve; });
   let setterPid = null;
-  const pausing = { async connect() {
-    const client = await runtime.connect();
+  const { pool } = k5RacingPool("INSERT INTO app.v2_payment_schedule\n", async client => {
     setterPid = client.processID;
-    const query = client.query.bind(client), release = client.release.bind(client);
-    client.query = async (sql, ...rest) => {
-      if (typeof sql === "string" && sql.includes("INSERT INTO app.v2_payment_schedule\n")) { paused(); await gate; }
-      return query(sql, ...rest);
-    };
-    client.release = (...args) => { client.query = query; return release(...args); };
-    return client;
-  } };
+    paused();
+    await gate;
+  });
   const { PaymentScheduleRepository } = await import("../../packages/db/dist/index.js");
   const { context } = await authenticatePracticeSession(runtime, sessionId);
   let settled = false;
-  const setting = new PaymentScheduleRepository(pausing).set(context, draftJob, sessionId, command).finally(() => { settled = true; });
+  const setting = new PaymentScheduleRepository(pool).set(context, draftJob, sessionId, command).finally(() => { settled = true; });
   setting.catch(() => {});
   // Codex: a setter that fails before its insert, or never reaches it, ends the test instead of hanging it.
   let timer;
-  await Promise.race([reachedInsert, setting.then(() => { throw new Error("the set finished before its insert"); }),
-    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("the set never reached its insert")), 10000); })])
-    .finally(() => clearTimeout(timer));
-  const holder = await admin.connect();
+  let holder;
   try {
+    await Promise.race([reachedInsert, setting.then(() => { throw new Error("the set finished before its insert"); }),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("the set never reached its insert")), 10000); })])
+      .finally(() => clearTimeout(timer));
+    holder = await admin.connect();
     await holder.query("BEGIN");
-    await holder.query(`UPDATE app.job SET status='quoting', revision=revision+1, accepted_quote_version_id=NULL,
-      updated_at=transaction_timestamp() WHERE id=$1`, [draftJob]);
+    if (replaceAcceptance) {
+      await holder.query(`UPDATE app.job SET revision=revision+1, accepted_quote_version_id=$2,
+        updated_at=transaction_timestamp() WHERE id=$1`, [draftJob, replacement.documentId]);
+    } else {
+      await holder.query(`UPDATE app.job SET status='quoting', revision=revision+1, accepted_quote_version_id=NULL,
+        updated_at=transaction_timestamp() WHERE id=$1`, [draftJob]);
+    }
     resume();
     // Codex: wait on the setter's own backend being blocked by this holder, not on a pg_stat_activity snapshot that
     // can still show the setter's previous query.
     for (let waited = 0; ; waited += 25) {
       const { rows: [{ blocked }] } = await holder.query("SELECT pg_backend_pid() = ANY (pg_blocking_pids($1)) AS blocked", [setterPid]);
       if (blocked) break;
-      assert.equal(settled, false, "the schedule can't finish while the cancellation holds the job row");
+      assert.equal(settled, false, "the schedule can't finish while the other transaction holds the job row");
       assert.ok(waited < 10000, "the schedule's insert waits on the job row");
       await new Promise(resolve => setTimeout(resolve, 25));
     }
     await holder.query(outcome);
   } catch (error) {
-    await holder.query("ROLLBACK").catch(() => {});
-    resume();
+    await holder?.query("ROLLBACK").catch(() => {});
     throw error;
-  } finally { holder.release(); }
+  } finally {
+    resume();
+    holder?.release();
+  }
+  if (replaceAcceptance) {
+    assert.notEqual((await app.paymentSchedule.read(draftJob)).quoteRevisionId, command.quoteRevisionId);
+  }
   const saved = async () => (await admin.query("SELECT count(*)::int AS n FROM app.v2_payment_schedule WHERE job_id=$1", [draftJob])).rows[0].n;
   return { setting, saved, command };
 }
@@ -13798,6 +13813,13 @@ test("BL-03: a schedule set while an acceptance cancellation is committing waits
   await assert.rejects(setting, { code: "SCHEDULE_STALE" });
   assert.equal(await saved(), 0, "no schedule on a quote that is no longer accepted");
   assert.deepEqual(await k5Events(command.commandId), [], "and no audit event");
+});
+
+test("BL-03: a replacement acceptance on a different revision refuses the waiting schedule", async () => {
+  const { setting, saved, command } = await bl03Race("COMMIT", true);
+  await assert.rejects(setting, { code: "SCHEDULE_STALE" });
+  assert.equal(await saved(), 0);
+  assert.deepEqual(await k5Events(command.commandId), []);
 });
 
 test("BL-03: a schedule that waited on the job row is set once the other write rolls back", async () => {
@@ -14063,7 +14085,7 @@ function k5RacingPool(marker, before) {
     client.query = async (sql, ...rest) => {
       if (typeof sql === "string" && sql.includes(marker) && ++hits === 1) {
         let timer;
-        await Promise.race([before(), new Promise((_, reject) => {
+        await Promise.race([before(client), new Promise((_, reject) => {
           timer = setTimeout(() => reject(new Error(`the racing step before "${marker}" did not finish`)), 15_000);
         })]).finally(() => clearTimeout(timer));
       }
@@ -19069,6 +19091,36 @@ async function q129PlannedJob() {
   }
   return { ...priced, cookies, sessionId, csrfToken, rates, ana, ben, cal, profit, before };
 }
+
+test("Q129 DF-4: one audit event per rate revision, none on replay or refusal, and audit failure rolls back the rate", async () => {
+  const { sessionId } = await signIn("builder");
+  const { crewId } = await crewApp(sessionId).record(crewCommand());
+  const rates = createWorkspaceApplication({ pool: runtime, sessionId }).crewCostRates;
+  const prior = (await crewEvents(crewId)).length;
+  const events = async () => (await crewEvents(crewId)).slice(prior).map(event => {
+    assert.equal(event.event_type, "v2.crew_cost_rate.recorded");
+    return event.payload.references;
+  });
+  const expected = [];
+  for (const command of [q129Rate(crewId, 18050), q129Rate(crewId, 21000, 1)]) {
+    const saved = await rates.record(command);
+    expected.push({ crewId, commandId: command.commandId, revision: String(command.expectedRevision + 1) });
+    assert.deepEqual(await events(), expected);
+    assert.deepEqual(await rates.record(command), saved);
+    assert.deepEqual(await events(), expected);
+    await assert.rejects(rates.record({ ...command, dayRatePence: 1 }), { code: "CREW_COST_RATE_COMMAND_CONFLICT" });
+    await assert.rejects(rates.record(q129Rate(crewId, 1, command.expectedRevision)), { code: "CREW_COST_RATE_VERSION_CONFLICT" });
+    assert.deepEqual(await events(), expected);
+  }
+
+  const { CrewCostRateRepository } = await import("../../packages/db/dist/index.js");
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const next = q129Rate(crewId, 22075, 2);
+  await assert.rejects(new CrewCostRateRepository(failingAuditPool(runtime)).record(context, sessionId, next), { code: "FORCED" });
+  assert.deepEqual((await admin.query("SELECT revision FROM app.v2_crew_cost_rate WHERE crew_id=$1 ORDER BY revision",
+    [crewId])).rows, [{ revision: 1 }, { revision: 2 }]);
+  assert.deepEqual(await events(), expected);
+});
 
 test("Q129: job profit shows the plan's expected labour at the builder's own day rates, penny-exact and apart from bills", async () => {
   const { rates, ana, ben, cal, profit, before, cookies, csrfToken, sessionId } = await q129PlannedJob();
