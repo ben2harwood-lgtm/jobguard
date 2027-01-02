@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "short-chats-v2": {
+      "branches": [
+        "chore/short-chats-v2-main"
+      ],
+      "note": "Short-chats rule in AGENTS.md and the matching Claude chat-size limit in .claude/settings.json. Approved by Ben in chat, 28 Dec 2026.",
+      "test": "node tools/agent-lane-boundary-lint.mjs",
+      "allow": [
+        "AGENTS.md",
+        ".claude/settings.json"
+      ]
+    }
+  }
+}
