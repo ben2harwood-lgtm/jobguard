@@ -25,6 +25,8 @@ test("entered code persists a server-owned tenant, rejects replay and real email
  await page.getByLabel("Eight-digit code").fill(wrong);await page.getByRole("button",{name:"Verify code"}).click();
  const alert=page.getByRole("alert").filter({hasText:"invalid or expired"});await expect(alert).toHaveCount(1);await expect(alert).toBeFocused();
  await page.getByLabel("Eight-digit code").fill(code!);await page.getByRole("button",{name:"Verify code"}).click();
+ // The sign-in form also shows the account while practice entry is still in flight.
+ await page.waitForURL("**/practice-company");
  await expect(page.getByRole("heading",{name:"You're signed in.",exact:true})).toBeVisible();await expect(page.getByText("Owner",{exact:true})).toBeVisible();
  const identity=await page.getByTestId("identity-id").textContent(),tenant=await page.getByTestId("identity-tenant").textContent();
  const cookies=await page.context().cookies();const cookie=cookies.find(c=>c.name==="jobguard_session")!;
@@ -125,6 +127,7 @@ test("invitation joins only its stored tenant and role, and the page says plainl
  try {
   // The existing user signs up first (own business, own tenant) and stays signed in with a valid session cookie.
   const memberPage=await memberContext.newPage();await memberPage.goto("/sign-in");await enterCode(memberPage,member);
+  await memberPage.waitForURL("**/practice-company");
   await expect(memberPage.getByRole("heading",{name:"You're signed in.",exact:true})).toBeVisible();await expect(memberPage.getByText("Owner",{exact:true})).toBeVisible();
   const ownTenant=(await memberPage.getByTestId("identity-tenant").textContent())!,memberIdentity=(await memberPage.getByTestId("identity-id").textContent())!;
   const invited=await ownerInvites(browser,[{email:member,role:"finance"},{email:recipient,role:"foreman"}]);

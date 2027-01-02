@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-m06l-reload-race": {
+      "branches": ["codex/sandbox/cdx-pm12-signin-reload"],
+      "note": "Wait for owner practice entry before checking persisted identity in M0-6L.",
+      "allow": ["apps/web/e2e/M0-6L.spec.ts"]
+    }
+  }
+}
