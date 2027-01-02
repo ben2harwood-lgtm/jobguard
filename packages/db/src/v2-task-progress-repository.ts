@@ -38,7 +38,7 @@ export type TaskProgress = {
 export class TaskProgressError extends Error {
   constructor(readonly code: "TASK_PROGRESS_INVALID_COMMAND" | "TASK_PROGRESS_EDITOR_REQUIRED" |
     "TASK_PROGRESS_COMMAND_CONFLICT" | "TASK_PROGRESS_VERSION_CONFLICT" | "TASK_PROGRESS_PLAN_CHANGED" |
-    "TASK_PROGRESS_JOB_CLOSED" | "TASK_PROGRESS_JOB_NOT_LIVE") {
+    "POST_LOCK_WORK_REQUIRES_LINKED_JOB" | "TASK_PROGRESS_JOB_CLOSED" | "TASK_PROGRESS_JOB_NOT_LIVE") {
     super(code);
   }
 }
@@ -60,12 +60,18 @@ export class TaskProgressRepository {
   }
 
   /** Every progress row on the job, oldest first. Read only. */
-  read(context: VerifiedTenantContext, jobId: string): Promise<TaskProgress[]> {
+  async read(context: VerifiedTenantContext, jobId: string): Promise<TaskProgress[]> {
+    return (await this.view(context, jobId)).progress;
+  }
+
+  view(context: VerifiedTenantContext, jobId: string) {
     return withTenant(this.pool, context, async ({ $client }) => {
-      await requireJob($client, context.tenantId, jobId);
-      return (await $client.query<TaskProgress>(`SELECT ${columns} FROM app.v2_task_progress
+      const job = await requireJob($client, context.tenantId, jobId);
+      const progress = (await $client.query<TaskProgress>(`SELECT ${columns} FROM app.v2_task_progress
         WHERE (tenant_id, job_id) = ($1, $2) ORDER BY scope_item_id, task_key, expected_version`,
       [context.tenantId, jobId])).rows;
+      const invoiced = job.status === "invoiced" || job.status === "paid";
+      return { progress, closedReason: invoiced ? "invoiced" as const : job.locked ? "locked" as const : null };
     });
   }
 
@@ -97,11 +103,13 @@ export class TaskProgressRepository {
       await requireLive(database, jobId);
       // Serialise with plan edits and quote saves on the same job, then check the job is this firm's.
       await $client.query("SELECT 1 FROM app.quote_draft WHERE (tenant_id, job_id) = ($1, $2) FOR UPDATE", [context.tenantId, jobId]);
-      await requireJob($client, context.tenantId, jobId);
+      const job = await requireJob($client, context.tenantId, jobId);
 
       const prior = await this.replay($client, context.tenantId, jobId, command.commandId, actor.id, digest);
       if (prior) return prior;
 
+      // requireLive holds the job FOR SHARE against final-account lock (FOR UPDATE) through commit.
+      if (job.locked) throw new TaskProgressError("POST_LOCK_WORK_REQUIRES_LINKED_JOB");
       if (await closed($client, context.tenantId, jobId)) throw new TaskProgressError("TASK_PROGRESS_JOB_CLOSED");
       // The task must be on the current effective plan, at the revision the builder saw.
       if (!await this.plans.hasEffectiveTask($client, [context.tenantId, jobId, command.quoteRevisionId],
@@ -152,8 +160,11 @@ async function requireLive(database: TenantTransaction, jobId: string) {
 }
 
 async function requireJob(client: PoolClient, tenantId: string, jobId: string) {
-  const { rowCount } = await client.query("SELECT 1 FROM app.job WHERE (tenant_id, id) = ($1, $2)", [tenantId, jobId]);
-  if (!rowCount) throw new PracticeAccessError("NOT_FOUND");
+  const { rows: [job] } = await client.query<{ status: string; locked: boolean }>(`SELECT j.status,
+    EXISTS (SELECT FROM app.final_account_lock l WHERE (l.tenant_id, l.job_id) = (j.tenant_id, j.id)) AS locked
+    FROM app.job j WHERE (j.tenant_id, j.id) = ($1, $2)`, [tenantId, jobId]);
+  if (!job) throw new PracticeAccessError("NOT_FOUND");
+  return job;
 }
 
 // A job whose latest closed/reopened event is a closure takes no new site observations (as v2-plan-clashes reads it).

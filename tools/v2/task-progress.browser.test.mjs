@@ -136,6 +136,24 @@ for (const width of [360, 1280]) {
         ["decorating-paint", 1, "blocked", "Fictional paint not delivered"], ["decorating-prepare", 1, "done", ""],
         ["decorating-prepare", 2, "changed", "Fictional ceiling added to the prep"]]);
       assert.ok(await page.locator("#main").evaluate(element => element.scrollWidth <= element.clientWidth));
+      // Screen only: simulate the lock landing while the card is open, then an invoiced job on reload.
+      let closedReason = "locked";
+      await page.route(`**/jobs/${job.jobId}/task-progress`, route => route.request().method() === "POST"
+        ? route.fulfill({ status: 409, json: { code: "POST_LOCK_WORK_REQUIRES_LINKED_JOB" } })
+        : route.fulfill({ json: { version: "v2-task-progress-view.v1", jobId: job.jobId, progress, closedReason } }));
+      await card.getByRole("button", { name: `Mark ${job.prepare.title} done` }).click();
+      const expectClosed = async () => {
+        await expect(card.getByRole("status")).toHaveText("This job has been invoiced. Progress is closed. Start a linked job for new site work.");
+        await expect(card.getByRole("button")).toHaveCount(0);
+        await expect(card.getByRole("alert")).toHaveCount(0);
+        await expect(paintRow.getByTestId("task-progress-status")).toHaveText("Blocked");
+      };
+      await expectClosed();
+      await page.reload();
+      await expectClosed();
+      closedReason = "invoiced";
+      await page.reload();
+      await expectClosed();
       assert.deepEqual(foreign, []);
     } finally { await context.close(); }
   });

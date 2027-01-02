@@ -8,7 +8,7 @@ import { Pool } from "../../packages/db/node_modules/pg/esm/index.mjs";
 import { createIdentityApplication } from "../../apps/api/dist/auth/index.js";
 import { PlanClashApplication, SwapTellApplication, createWorkspaceApplication } from "../../apps/api/dist/workspace/index.js";
 import { M1_QUOTE_POLICY, quoteDocumentV1, renderQuotePdf, sameCustomerProposals, statesPrice } from "../../packages/core/dist/index.js";
-import { CrewBriefRepository, DEMO_TENANT_ID, MaterialsEnquiryRepository, MeasurementRepository, WorkPlanRepository, appendAuditBatch, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
+import { CrewBriefRepository, DEMO_TENANT_ID, MaterialsEnquiryRepository, MeasurementRepository, TaskProgressRepository, WorkPlanRepository, appendAuditBatch, authenticatePracticeSession, verifyAuditChain, withTenant, workPlanTemplates } from "../../packages/db/dist/index.js";
 import { FactReplyRepository, openFactAnswerFor, openFactCommandV1 } from "../../packages/db/dist/index.js";
 import { readV2WalkPhoto, saveV2WalkPhoto, WALK_PHOTO_LIMITS, WALK_PHOTO_PILOT_LIMITS, walkPhotoLimits } from "../../packages/db/dist/index.js";
 // V2-G3
@@ -4928,7 +4928,7 @@ function q97HeldCommitPool(marker) {
     client.query = async (sql, ...rest) => {
       const text = typeof sql === "string" ? sql : sql?.text ?? "";
       if (marker.test(text)) approves = true;
-      if (text === "COMMIT" && approves && gate) { const held = gate; gate = null; held.reached(); await held.open; }
+      if (text === "COMMIT" && approves && gate) { const held = gate; gate = null; held.reached(client.processID); await held.open; }
       if (text === "COMMIT" || text === "ROLLBACK") approves = false;
       return query(sql, ...rest);
     };
@@ -16782,6 +16782,83 @@ async function q74ReadyToLock({ electrical = false, triggers = q74Triggers, plan
 }
 
 seedPart(3); // Q74 B1-B3 and Q74-D close-out.
+// V2-PROGRESS-AFTER-LOCK: exercise the real lock before any invoice changes the job status.
+async function progressDoneCommand(read) {
+  const plan = await read();
+  const task = plan.tasks.find(row => row.key === "decorating-paint");
+  return { version: "v2-task-progress-command.v1", commandId: randomUUID(), quoteRevisionId: plan.quoteRevisionId,
+    scopeItemId: task.scopeItemId, taskKey: task.key, expectedVersion: 0, kind: "done", note: "" };
+}
+
+for (const lockFirst of [true, false]) {
+  test(`Progress after lock: ${lockFirst ? "progress waits for lock and is refused" : "lock waits for progress and keeps it"}`, async () => {
+    const { app, draftJob, account, sessionId, read } = await q74ReadyToLock();
+    const done = await progressDoneCommand(read);
+    const before = await f1Writes();
+    const lock = workspace => workspace.closeOut.command(draftJob, q74LockCommand(account));
+    const progress = workspace => workspace.taskProgress.record(draftJob, done);
+    const held = q97HeldCommitPool(lockFirst ? /app\.lock_final_account\(/u : /INSERT INTO app\.v2_task_progress/u);
+    const gate = held.hold();
+    const first = (lockFirst ? lock : progress)(createWorkspaceApplication({ pool: held.pool, sessionId }));
+    let second;
+    try {
+      const holder = await Promise.race([gate.atCommit, first.then(() => assert.fail("missed the first commit"))]);
+      second = lockFirst
+        ? assert.rejects(progress(app), { code: "POST_LOCK_WORK_REQUIRES_LINKED_JOB" })
+        : lock(app);
+      let settled = false;
+      second.then(() => { settled = true; }, () => { settled = true; });
+      // Check the actual waiting statement and its blocker, not an unrelated lock or a delay.
+      const waiting = lockFirst ? "app.require_watchdog_live(" : "app.lock_final_account(";
+      const deadline = Date.now() + 10000;
+      while (!(await runtime.query(`SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
+        AND strpos(query, $1) > 0 AND $2::int = ANY(pg_blocking_pids(pid))`, [waiting, holder])).rowCount) {
+        assert.ok(Date.now() < deadline, `expected ${waiting} to wait for the first transaction`);
+        assert.equal(settled, false, "second command finished before the first committed");
+        await new Promise(resolve => setTimeout(resolve, 25));
+      }
+    } finally {
+      gate.release();
+      await Promise.allSettled([first, second]);
+    }
+    const [locked] = await Promise.all(lockFirst ? [first, second] : [second, first]);
+    assert.equal(locked.finalAccountRevisionId, account.id);
+    const view = await app.taskProgress.read(draftJob);
+    assert.equal(view.closedReason, "locked");
+    assert.deepEqual(view.progress.map(row => row.commandId), lockFirst ? [] : [done.commandId]);
+    assert.deepEqual(await f1Writes(), lockFirst ? before : { progress: before.progress + 1, events: before.events + 1 });
+  });
+}
+
+test("Progress after lock: a live job keeps its history and replays but refuses all new progress through the repository and route", async () => {
+  const { app, draftJob, account, sessionId, cookies, csrfToken, read } = await q74ReadyToLock();
+  const { context } = await authenticatePracticeSession(runtime, sessionId);
+  const done = await progressDoneCommand(read);
+  const before = await f1Writes();
+  await assert.rejects(new TaskProgressRepository(failingAuditPool(runtime)).record(context, draftJob, sessionId, done),
+    { code: "FORCED" });
+  assert.deepEqual(await f1Writes(), before);
+  const saved = await app.taskProgress.record(draftJob, done);
+  const writes = { progress: before.progress + 1, events: before.events + 1 };
+  assert.deepEqual(await f1Writes(), writes);
+
+  await app.closeOut.command(draftJob, q74LockCommand(account));
+  assert.equal((await admin.query("SELECT status FROM app.job WHERE id = $1", [draftJob])).rows[0].status, "live");
+  assert.deepEqual(await app.taskProgress.record(draftJob, done), saved);
+  await assert.rejects(app.taskProgress.record(draftJob, { ...done, note: "Different" }), { code: "TASK_PROGRESS_COMMAND_CONFLICT" });
+  const path = `/api/v2-backend/jobs/${draftJob}/task-progress`;
+  const repo = new TaskProgressRepository(runtime);
+  for (const kind of ["done", "blocked", "changed"]) {
+    const body = { ...done, commandId: randomUUID(), expectedVersion: 1, kind, note: "Fictional site update" };
+    await assert.rejects(repo.record(context, draftJob, sessionId, body), { code: "POST_LOCK_WORK_REQUIRES_LINKED_JOB" });
+    assert.equal((await json(await request(path, { cookies, csrf: csrfToken, body }), 409)).code, "POST_LOCK_WORK_REQUIRES_LINKED_JOB");
+  }
+  const view = await json(await request(path, { cookies }));
+  assert.equal(view.closedReason, "locked");
+  assert.deepEqual(view.progress.map(row => row.commandId), [done.commandId]);
+  assert.deepEqual(await f1Writes(), writes, "no extra rows or audit events after lock");
+});
+
 test("Q74 parity: the live V2 catalog holds main's bodies with only the predicate or the proof resolver changed, and main's owners and grants", async () => {
   for (const [name, pair] of Object.entries(q74Routines)) {
     const live = await q74Catalog(name);

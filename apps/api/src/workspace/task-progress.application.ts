@@ -20,7 +20,7 @@ export class TaskProgressApplication {
 
   async read(jobId: string) {
     const context = (await this.authorize(jobId)).context;
-    return { version: "v2-task-progress-view.v1" as const, jobId, progress: await this.progress.read(context, jobId) };
+    return { version: "v2-task-progress-view.v1" as const, jobId, ...await this.progress.view(context, jobId) };
   }
 
   async record(jobId: string, command: TaskProgressCommand) {
