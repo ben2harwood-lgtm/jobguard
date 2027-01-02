@@ -40,7 +40,7 @@
     {
       "id": "D05",
       "record": "docs/decisions/d05-authority-standing-consent.md",
-      "policyVersion": "standing_authority_policy_v3",
+      "policyVersion": "standing_authority_policy_v4",
       "status": "proposed",
       "gate": "the applicable track gate (G4-C or G4-S); standing_authorization_execution and payment_retry require D05",
       "enabled": false,
@@ -76,7 +76,7 @@
     {
       "id": "D09",
       "record": "docs/decisions/d09-plan-tiers-metering.md",
-      "policyVersion": "subscription_pricing_policy_v4",
+      "policyVersion": "subscription_pricing_policy_v5",
       "status": "proposed",
       "gate": "G4-S; paid_subscription and metering_execution require D09 (plus D02/D05)",
       "enabled": false,
