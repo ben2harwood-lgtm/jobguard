@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-handover-replay-test": {
+      "branches": ["codex/sandbox/cdx-l4-handover-replay-stale"],
+      "allow": ["tools/v2/seed.integration.test.mjs"]
+    }
+  }
+}
