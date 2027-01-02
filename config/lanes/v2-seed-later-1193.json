@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-seed-later-1193": {
+      "branches": ["codex/sandbox/cdx-pm8-seed-later"],
+      "note": "T1 cdx-pm8-seed-later on v2/main. Test-only Q99 enqueue accounting and Q96 quote copy settlement.",
+      "allow": ["tools/v2/seed.integration.test.mjs"]
+    }
+  }
+}

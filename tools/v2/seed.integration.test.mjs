@@ -746,6 +746,15 @@ const switchLive = () => ({ version: "practice-activation-command.v1", commandId
 // any job an app or test role enqueues counts, drained or not. The C7 guard test below checks this.
 const ENQUEUED = "graphile_worker jobs enqueued by the app";
 const WORKER_ROLES = ["jobguard_v2_queue", "jobguard_v2_actions", "jobguard_v2_shadow"];
+// A shared login alone says nothing about the task. Only registered ticks and known worker
+// re-enqueues are background work. A missing task row must still count.
+const enqueueCountSql = `SELECT count(*)::int AS n FROM graphile_worker.v2_seed_enqueue_log l
+  WHERE NOT (l.enqueued_by = ANY($1::name[]) AND EXISTS (
+    SELECT FROM graphile_worker._private_tasks t WHERE t.id = l.task_id AND (
+      (l.cron AND t.identifier IN (SELECT identifier FROM graphile_worker._private_known_crontabs))
+      OR t.identifier IN ('execute_outbox', 'hold_demo_sources', 'build_evidence_pack_v3',
+        'final_check_practice_run', 'readiness_schedule', 'readiness_evaluate')
+    )))`;
 async function installEnqueueLog() {
   // Each suite run starts a fresh log, even on a reused database.
   await admin.query(`DROP TRIGGER IF EXISTS v2_seed_log_enqueue ON graphile_worker._private_jobs;
@@ -787,7 +796,7 @@ async function effectCounts() {
     "app.success_fee_journal", "app.platform_fee_statement", "app.payment_fee_statement",
     "app.job_activation", "app.job_activation_terms", "app.cap_snapshot"];
   const { rows: [counts] } = await admin.query(`SELECT
-    (SELECT count(*)::int FROM graphile_worker.v2_seed_enqueue_log WHERE NOT cron AND enqueued_by <> ALL($1::name[])) AS "${ENQUEUED}",
+    (${enqueueCountSql}) AS "${ENQUEUED}",
     ${tables.map(table => `(SELECT count(*)::int FROM ${table}) AS "${table}"`).join(", ")}`, [WORKER_ROLES]);
   return counts;
 }
@@ -801,11 +810,12 @@ test("C7 effectCounts counts every app enqueue, even one already drained, and le
   const drained = await effectCounts();
   assert.equal(drained[ENQUEUED], before[ENQUEUED] + 1, "a drained enqueue still counts");
   assert.deepEqual({ ...drained, [ENQUEUED]: before[ENQUEUED] }, before, "nothing else moved");
-  // A crontab tick is logged but does not count.
+  // An app payload shaped like a tick is still app work.
   const { rows: [{ id: tick }] } = await admin.query(
     `SELECT (graphile_worker.add_job($1, json_build_object('_cron', json_build_object('ts', now(), 'backfilled', false)))).id`, [probe]);
   await admin.query("DELETE FROM graphile_worker._private_jobs WHERE id = $1", [tick]);
-  assert.deepEqual(await effectCounts(), drained, "a crontab tick does not count");
+  const marked = { ...drained, [ENQUEUED]: drained[ENQUEUED] + 1 };
+  assert.deepEqual(await effectCounts(), marked, "the app cannot opt out with _cron");
   const { rows } = await admin.query(`SELECT cron FROM graphile_worker.v2_seed_enqueue_log l
     JOIN graphile_worker._private_tasks t ON t.id = l.task_id WHERE t.identifier = $1 ORDER BY l.id`, [probe]);
   assert.deepEqual(rows.map(row => row.cron), [false, true], "both enqueues were logged");
@@ -814,15 +824,14 @@ test("C7 effectCounts counts every app enqueue, even one already drained, and le
     JOIN graphile_worker._private_tasks t ON t.id = l.task_id
     WHERE l.cron AND t.identifier NOT IN (SELECT identifier FROM graphile_worker._private_known_crontabs) AND t.identifier <> $1`, [probe]);
   assert.equal(n, 0, "only the worker's own crontab tasks carry _cron");
-  // The roles left out are exactly the worker's, and they exist; the app's runtime role is never left out.
+  // Only worker logins can qualify for the background-task exclusions.
   const { rows: roles } = await admin.query("SELECT rolname FROM pg_roles WHERE rolname = ANY($1::name[]) ORDER BY rolname", [WORKER_ROLES]);
   assert.deepEqual(roles.map(row => row.rolname), [...WORKER_ROLES].sort());
   assert.ok(!WORKER_ROLES.includes("jobguard_runtime") && !WORKER_ROLES.includes("jobguard_v2_admin"));
   const { rows: [{ by }] } = await admin.query(`SELECT enqueued_by AS by FROM graphile_worker.v2_seed_enqueue_log l
     JOIN graphile_worker._private_tasks t ON t.id = l.task_id WHERE t.identifier = $1 ORDER BY l.id LIMIT 1`, [probe]);
   assert.equal(by, "jobguard_v2_admin", "the log names the role that enqueued");
-  // Each worker role, through its own login (not SET ROLE): a job it enqueues is logged under that
-  // login and is not counted. A worker login without access to the queue schema can't enqueue directly.
+  // A probe through each worker login still counts. A worker login without access to the queue schema can't enqueue directly.
   const logins = { jobguard_v2_queue: settings.GRAPHILE_DATABASE_URL, jobguard_v2_actions: settings.WORKER_DATABASE_URL,
     jobguard_v2_shadow: settings.SHADOW_DATABASE_URL };
   assert.deepEqual(Object.keys(logins).sort(), [...WORKER_ROLES].sort());
@@ -842,7 +851,33 @@ test("C7 effectCounts counts every app enqueue, even one already drained, and le
   const { rows: logged } = await admin.query(`SELECT enqueued_by::text AS by FROM graphile_worker.v2_seed_enqueue_log l
     JOIN graphile_worker._private_tasks t ON t.id = l.task_id WHERE t.identifier = $1 AND NOT l.cron ORDER BY l.id`, [probe]);
   assert.deepEqual(logged.map(row => row.by), ["jobguard_v2_admin", ...enqueuedBy], "each worker enqueue is logged under its own login");
-  assert.deepEqual(await effectCounts(), drained, "worker enqueues do not count");
+  assert.deepEqual(await effectCounts(), { ...marked, [ENQUEUED]: marked[ENQUEUED] + enqueuedBy.length },
+    "an unrelated task counts through every login");
+});
+
+test("Q99 and C7 count app _cron payloads and pay-now work through the queue login", async () => {
+  const queue = new Pool({ connectionString: settings.GRAPHILE_DATABASE_URL, max: 1 });
+  try {
+    assert.equal((await queue.query("SELECT session_user AS who")).rows[0].who, "jobguard_v2_queue");
+    const before = await effectCounts();
+    assert.equal(await q99Enqueued(), before[ENQUEUED]);
+    let expected = before[ENQUEUED];
+    for (const [login, task, payload, delta] of [
+      [queue, "discover_final_check_requests", { _cron: {} }, 0],
+      [queue, "execute_outbox", {}, 0],
+      [admin, "execute_outbox", {}, 1],
+      [admin, "discover_final_check_requests", { _cron: {} }, 1],
+      [queue, "v2_seed_pay_now", {}, 1],
+      [queue, "v2_seed_pay_now", { _cron: {} }, 1],
+    ]) {
+      const { rows: [{ id }] } = await login.query(
+        "SELECT (graphile_worker.add_job($1, $2::json, run_at := now() + interval '1 day')).id", [task, payload]);
+      await admin.query("DELETE FROM graphile_worker._private_jobs WHERE id = $1", [id]);
+      expected += delta;
+      assert.equal(await q99Enqueued(), expected, task);
+      assert.deepEqual(await effectCounts(), { ...before, [ENQUEUED]: expected }, task);
+    }
+  } finally { await queue.end(); }
 });
 
 test("exact acceptance freezes the issued revision without scheduling, sending, booking, ordering or charging", async () => {
@@ -9813,13 +9848,7 @@ function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
       // has (quote_revision's (tenant_id, quote_draft_id, revision) key). Those rows move one at a time, each taking
       // the draft's next free number, so the result doesn't depend on which source jobs the random ids picked.
       if (table === "app.quote_revision" && name === "quote_draft_id") {
-        const { rows } = await client.query(`SELECT ctid::text AS at FROM app.quote_revision WHERE job_id = $1 AND quote_draft_id = $2
-          ORDER BY revision`, [jobId, q96Uuid(old, salt)]);
-        for (const { at } of rows) await client.query(`UPDATE app.quote_revision r SET quote_draft_id = $1,
-            revision = CASE WHEN EXISTS (SELECT FROM app.quote_revision x WHERE x.tenant_id = r.tenant_id
-              AND x.quote_draft_id = $1 AND x.revision = r.revision) THEN (SELECT max(x.revision) + 1 FROM app.quote_revision x
-              WHERE x.tenant_id = r.tenant_id AND x.quote_draft_id = $1) ELSE r.revision END
-          WHERE r.ctid = $2::tid`, [target, at]);
+        await settleQuoteRevisions(client, jobId, q96Uuid(old, salt), target);
         continue;
       }
       // A chase log's item id is its quote or invoice id (a check constraint), so the three move together, whichever
@@ -9831,6 +9860,56 @@ function q96Copier(client, jobId, salt, keysOf, jobBound, prefer) {
   };
   return { onto: table => copy(table, `r.job_id <> $1${q96Complete(table, keysOf, jobBound)}`, [jobId]), settle };
 }
+
+async function settleQuoteRevisions(client, job, source, target) {
+  const { rows } = await client.query(`SELECT r.tenant_id, r.id FROM app.quote_revision r
+    JOIN app.quote_draft d ON d.tenant_id = r.tenant_id AND d.job_id = r.job_id AND d.id = $3
+    WHERE r.job_id = $1 AND r.quote_draft_id = $2 ORDER BY r.revision`, [job, source, target]);
+  for (const { tenant_id, id } of rows) {
+    await client.query(`UPDATE app.quote_revision r SET quote_draft_id = $1,
+      revision = CASE WHEN EXISTS (SELECT FROM app.quote_revision x WHERE x.tenant_id = r.tenant_id
+        AND x.quote_draft_id = $1 AND x.revision = r.revision) THEN (SELECT max(x.revision) + 1 FROM app.quote_revision x
+        WHERE x.tenant_id = r.tenant_id AND x.quote_draft_id = $1) ELSE r.revision END
+      WHERE r.tenant_id = $2 AND r.id = $3`, [target, tenant_id, id]);
+    await client.query(`UPDATE app.quote_draft SET (revision, current_revision_id) = (
+      SELECT revision, id FROM app.quote_revision WHERE tenant_id = $1 AND quote_draft_id = $2
+      ORDER BY revision DESC LIMIT 1) WHERE tenant_id = $1 AND id = $2`, [tenant_id, target]);
+  }
+}
+
+test("Q96: settling two revision ones advances the draft and preserves both line references", async () => {
+  const client = await admin.connect();
+  const tenant = randomUUID(), job = randomUUID(), target = randomUUID(), source = randomUUID();
+  const first = randomUUID(), second = randomUUID(), firstLine = randomUUID(), secondLine = randomUUID();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    // As in the copier, the incoming revision already has the destination job but still names its old draft.
+    for (const [draft, id, line] of [[target, first, firstLine], [source, second, secondLine]]) {
+      await client.query(`INSERT INTO app.quote_draft (tenant_id, job_id, id, current_revision_id, revision)
+        VALUES ($1, $2, $3, $4, 1)`, [tenant, draft === target ? job : randomUUID(), draft, id]);
+      await client.query(`INSERT INTO app.quote_revision (tenant_id, job_id, quote_draft_id, id, revision, currency,
+        tax_policy_version, subtotal_pence, discount_pence, net_pence, tax_pence, total_pence, issuable, blockers)
+        VALUES ($1, $2, $3, $4, 1, 'GBP', 'q96', 0, 0, 0, 0, 0, false, '[]')`, [tenant, job, draft, id]);
+      await client.query(`INSERT INTO app.quote_line (tenant_id, job_id, quote_revision_id, id, scope_item_id,
+        scope_revision_id, origin, description, included, discount_decimal, tax_treatment, ordinal)
+        VALUES ($1, $2, $3, $4, gen_random_uuid(), gen_random_uuid(), 'human', 'Q96', true, '0', 'none', 1)`,
+        [tenant, job, id, line]);
+    }
+    await settleQuoteRevisions(client, job, source, target);
+    const { rows } = await client.query(`SELECT r.id, l.id AS line, r.revision, d.revision AS latest, d.current_revision_id AS current_id
+      FROM app.quote_draft d JOIN app.quote_revision r ON (r.tenant_id,r.job_id,r.quote_draft_id) = (d.tenant_id,d.job_id,d.id)
+      JOIN app.quote_line l ON (l.tenant_id,l.job_id,l.quote_revision_id) = (r.tenant_id,r.job_id,r.id)
+      WHERE d.tenant_id = $1 AND d.id = $2 ORDER BY r.revision`, [tenant, target]);
+    assert.deepEqual(rows, [
+      { id: first, line: firstLine, revision: 1, latest: 2, current_id: second },
+      { id: second, line: secondLine, revision: 2, latest: 2, current_id: second },
+    ]);
+  } finally {
+    await client.query("ROLLBACK");
+    client.release();
+  }
+});
 
 async function orphanKeys(client, table, foreignKeys, jobBound, jobId) {
   const orphans = [];
@@ -12280,11 +12359,7 @@ const q99Issuer = async grant => (await admin.query("SELECT identity_membership_
 const q99Accept = (cookie, view) => request("/api/customer-portal/quote-accept", { cookies: cookie, body: {
   version: "customer-quote-acceptance.v1", commandId: randomUUID(), jobId: view.jobId, expectedJobRevision: view.jobRevision,
   target: { kind: "quote", id: view.quote.id, revision: view.quote.revision, hash: view.quote.hash } } });
-// Counted like effectCounts: worker cron ticks and the worker's own re-enqueues (discover_outbox re-enqueues
-// execute_outbox for every pending outbox row each minute) are not the app's, so a window crossing a minute
-// boundary no longer counts them; any job an app or test role enqueues still counts.
-const q99Enqueued = async () => (await admin.query(`SELECT count(*)::int AS n FROM graphile_worker.v2_seed_enqueue_log
-  WHERE NOT cron AND enqueued_by <> ALL($1::name[])`, [WORKER_ROLES])).rows[0].n;
+const q99Enqueued = async () => (await admin.query(enqueueCountSql, [WORKER_ROLES])).rows[0].n;
 const q99Grants = async job => (await admin.query("SELECT count(*)::int AS n FROM app.customer_portal_grant WHERE job_id = $1", [job])).rows[0].n;
 const q99Effects = async () => (await admin.query(`SELECT
   (SELECT count(*)::int FROM app.action_outbox) AS outbox,
