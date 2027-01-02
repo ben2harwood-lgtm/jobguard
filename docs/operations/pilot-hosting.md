@@ -34,7 +34,9 @@ Each service gets an explicit allowlist of settings in `compose.yml`. No app con
 ## 3. Backups
 
 1. OVH's included daily backup (whole server, last 24 h).
-2. `deploy/pilot/backup.sh` nightly at 02:30 UK. It stops front, web, API, worker and the object store (about a minute), takes `pg_dump -Fc` (PG16 client) and a tar of the stopped MinIO volume (every object version and its metadata), starts them again, encrypts both with `age` and copies them to R2. R2 lifecycle: nightly kept 35 days, monthly kept 400 days.
+2. `deploy/pilot/backup.sh` nightly at 02:30 UK. It stops front, web, API, worker and the object store (about a minute), takes `pg_dump -Fc` (PG16 client) and a tar of the stopped MinIO volume (every object version and its metadata), starts them again, encrypts both with `age` and copies them to R2. R2 lifecycle: nightly kept 35 days, and the monthly copy (taken on the 1st) also kept 35 days (Ben, 2 Jan 2027; it was 400 days before). So the oldest backup off the server is never more than 35 days old, and nothing older than that can be restored.
+
+   The lifecycle rules live in Cloudflare, not in this repo. Ben sets or changes them by hand: Cloudflare dashboard → **R2 Object Storage** → bucket **jobguard-pilot-backups** → **Settings** → **Object lifecycle rules**. There is one rule with prefix `nightly/` and one with prefix `monthly/`, and each says **Delete uploaded objects after 35 days**. To change the monthly rule, click **Edit** on it, set the days to 35 and **Save**. If the rule is missing, **Add rule**, name it `monthly-35-days`, give it prefix `monthly/` and the same 35-day delete, then **Save**. Leave the `nightly/` rule as it is.
 3. Restore drill before go-live and monthly after: section 7.
 
 The `age` private key is made once, stored only in Ben's password manager, and never on the server. Without it the backups cannot be read.
