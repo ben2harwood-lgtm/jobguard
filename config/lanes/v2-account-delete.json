@@ -1,0 +1,30 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-account-delete": {
+      "branches": [
+        "claude/project-thread-kptfq0-account-delete"
+      ],
+      "note": "RED (sign-in, personal data, migration 2398): a builder deletes their own account from More or the public /delete-account page.",
+      "test": "tools/v2/account-deletion.integration.test.mjs (real PostgreSQL, run by the seed suite); apps/web/app/api/auth/delete-account/route.test.ts; apps/web/app/delete-account/delete-account.test.tsx",
+      "allow": [
+        "packages/db/migrations/2398_v2_account_deletion.sql",
+        "packages/db/migration-notes/2398_v2_account_deletion.md",
+        "packages/db/test/migration-proofs/2398_v2_account_deletion.proof.json",
+        "apps/api/src/auth/auth-provider.ts",
+        "apps/api/src/auth/identity.application.ts",
+        "apps/api/src/auth/persisted-auth-provider.ts",
+        "apps/web/app/api/auth/delete-account/route.ts",
+        "apps/web/app/api/auth/delete-account/route.test.ts",
+        "apps/web/app/delete-account/page.tsx",
+        "apps/web/app/delete-account/delete-account.tsx",
+        "apps/web/app/delete-account/delete-account.test.tsx",
+        "apps/web/app/(designed)/more/feature-menu-screen.tsx",
+        "apps/web/app/(designed)/more/practice-pilot-more.test.tsx",
+        "docs/operations/account-deletion.md",
+        "tools/v2/account-deletion.integration.test.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

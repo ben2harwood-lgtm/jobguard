@@ -23,3 +23,10 @@ it("More lists the practice job unless it is switched off, and keeps every other
   expect(off).not.toContain("Try it with a practice job");
   expect(off.match(/<strong>/gu)?.length).toBe((on.match(/<strong>/gu)?.length ?? 0) - 1);
 });
+
+it("More opens account deletion, in the pilot too", () => {
+  for (const html of [renderToStaticMarkup(<DesignedMore v2/>), renderToStaticMarkup(<DesignedMore v2 practice={false}/>)]) {
+    expect(html).toContain('href="/delete-account"');
+    expect(html).toContain("Delete my account");
+  }
+});

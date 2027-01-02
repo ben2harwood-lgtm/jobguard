@@ -1,0 +1,6 @@
+{
+  "migration": "2398_v2_account_deletion.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}
