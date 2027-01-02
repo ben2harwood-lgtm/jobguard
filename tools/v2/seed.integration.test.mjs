@@ -13,6 +13,7 @@ import { FactReplyRepository, openFactAnswerFor, openFactCommandV1 } from "../..
 import { readV2WalkPhoto, saveV2WalkPhoto, WALK_PHOTO_LIMITS, WALK_PHOTO_PILOT_LIMITS, walkPhotoLimits } from "../../packages/db/dist/index.js";
 // V2-G3
 import { HandoverReleaseRepository, authorizePracticeJob } from "../../packages/db/dist/index.js";
+import { ReviewRequestRepository, AftercareRepository } from "../../packages/db/dist/index.js";
 // V2-C3C
 import { CrewAvailabilityRepository, CrewContactRepository } from "../../packages/db/dist/index.js";
 // V2-DF-11
@@ -3284,6 +3285,133 @@ test("a copy of a generate command that loses the receipt race to an unchanged-i
   await verifyTenantChain(context.tenantId);
 });
 
+const snagTables = ["app.snag_command", "app.snag", "app.snag_revision", "app.snag_event", "app.snag_photo", "app.snag_photo_upload"];
+const visibleRows = async (scope, table) => withTenant(runtime, scope, async db =>
+  (await db.$client.query(`SELECT 1 FROM ${table} WHERE job_id=$1`, [jobId])).rowCount);
+
+test("a snag is recorded, revised and marked fixed on the V2 practice job, and the second firm sees none of them", async () => {
+  const owner = await signIn("builder");
+  const snagId = randomUUID();
+  const path = `/api/jobs/${jobId}/snags`;
+  const added = await json(await request(path, { cookies: owner.cookies, csrf: owner.csrfToken,
+    body: { version: "snag.v1", action: "add", commandId: randomUUID(), snagId, title: "Fictional loose hall skirting" } }));
+  assert.equal(added.jobId, jobId);
+  assert.ok(added.snags.some(snag => snag.id === snagId && snag.state === "open"));
+  // Snag photos need open work, and the Switch live test above has closed this job's work (reopening is
+  // refused by capacity admission in practice), so this proof covers the snag, its revision and its events.
+  await json(await request(path, { cookies: owner.cookies, csrf: owner.csrfToken,
+    body: { version: "snag.v1", action: "revise", commandId: randomUUID(), snagId, expectedRevision: 1,
+      title: "Fictional loose hall skirting by the door", location: null, assigneeLabel: null, dueOn: null } }));
+  await json(await request(`${path}/${snagId}/events`, { cookies: owner.cookies, csrf: owner.csrfToken,
+    body: { version: "snag-event.v1", commandId: randomUUID(), action: "mark_fixed" } }));
+  const listed = await json(await request(path, { cookies: owner.cookies }));
+  assert.equal(listed.snags.find(snag => snag.id === snagId).state, "fixed");
+
+  const { context: ownerContext } = await authenticatePracticeSession(runtime, owner.sessionId);
+  for (const table of ["app.snag_command", "app.snag", "app.snag_revision", "app.snag_event"]) {
+    assert.ok(await visibleRows(ownerContext, table) > 0, `${table}: the owning firm reads its rows`);
+  }
+
+  const second = await signIn("second-builder");
+  assert.equal((await json(await request(path, { cookies: second.cookies }), 404)).code, "NOT_FOUND");
+  const refused = await request(path, { cookies: second.cookies, csrf: second.csrfToken,
+    body: { version: "snag.v1", action: "add", commandId: randomUUID(), snagId: randomUUID(), title: "Fictional intruding snag" } });
+  assert.equal((await json(refused, 404)).code, "NOT_FOUND");
+  const { context: secondContext } = await authenticatePracticeSession(runtime, second.sessionId);
+  for (const scope of [second.realContext, secondContext]) {
+    for (const table of snagTables) assert.equal(await visibleRows(scope, table), 0, `${table}: hidden from the second firm`);
+  }
+});
+
+// G1 also covers reopening a self-checked snag and rerunning the migrations against the original snag schema.
+test("G1 agreed outstanding reads back and clears; a checked snag cannot be agreed; owner refusals and fallback (reopen after a builder self-check)", async () => {
+  const jobId = await g1Job();
+  const owner = await signIn("builder"), second = await signIn("second-builder");
+  const snagId = await g1.add(owner, jobId, "Touch up the hall skirting", { assigneeLabel: "Dave (sparky)" });
+  let register = await g1.post(owner, jobId, { version: "v2-snag-agreed-command.v1", commandId: randomUUID(), snagId, agreed: true, note: "visit agreed with Alex" });
+  assert.equal(g1.snag(register, snagId).agreed.note, "visit agreed with Alex");
+  register = await g1.post(owner, jobId, { version: "v2-snag-agreed-command.v1", commandId: randomUUID(), snagId, agreed: false, note: null });
+  assert.equal(g1.snag(register, snagId).agreed, null);
+  // Owner: another firm's crew record and an unknown id are refused; clearing falls back to main's label.
+  const foreign = await g1.crew(second, "Other Firm Crew", "tiler");
+  for (const crewId of [foreign.crewId, randomUUID()]) {
+    assert.equal((await g1.post(owner, jobId, { version: "v2-snag-owner-command.v1", commandId: randomUUID(), snagId, crewId }, 409)).code, "V2_SNAG_CREW_UNAVAILABLE");
+  }
+  const mine = await g1.crew(owner, "Riley Fictional", "painter");
+  register = await g1.post(owner, jobId, { version: "v2-snag-owner-command.v1", commandId: randomUUID(), snagId, crewId: mine.crewId });
+  assert.equal(g1.snag(register, snagId).owner.name, "Riley Fictional");
+  register = await g1.post(owner, jobId, { version: "v2-snag-owner-command.v1", commandId: randomUUID(), snagId, crewId: null });
+  assert.deepEqual([g1.snag(register, snagId).owner, g1.snag(register, snagId).assigneeLabel], [null, "Dave (sparky)"]);
+  // SN-01 (2260): a lone builder may check their own fix. Keep the crew-check path as well.
+  await g1.post(owner, jobId, g1.event(snagId, "mark_fixed", { kind: "builder" }));
+  const selfChecked = await g1.post(owner, jobId, g1.event(snagId, "mark_checked", { kind: "builder" }));
+  assert.equal(g1.snag(selfChecked, snagId).state, "checked");
+  assert.deepEqual(await g1.mainEvents(snagId), [{ sequence: 1, kind: "fixed" }, { sequence: 2, kind: "checked" }]);
+  await g1.post(owner, jobId, g1.event(snagId, "reopen", { kind: "builder" }));
+  await g1.post(owner, jobId, g1.event(snagId, "mark_fixed", { kind: "builder" }));
+  await g1.post(owner, jobId, g1.event(snagId, "mark_checked", { kind: "crew", crewId: mine.crewId }));
+  assert.equal((await g1.post(owner, jobId, { version: "v2-snag-agreed-command.v1", commandId: randomUUID(), snagId, agreed: true, note: "late" }, 409)).code,
+    "V2_SNAG_NOTHING_OUTSTANDING");
+  // Plan check condition 2: a mark made before a later reopen does not carry over.
+  const later = await g1.add(owner, jobId, "Fictional loose tile in the hall");
+  register = await g1.post(owner, jobId, { version: "v2-snag-agreed-command.v1", commandId: randomUUID(), snagId: later, agreed: true, note: "agreed at walk-round" });
+  assert.equal(g1.snag(register, later).agreed.note, "agreed at walk-round");
+  await g1.post(owner, jobId, g1.event(later, "mark_fixed", { kind: "builder" }));
+  await g1.post(owner, jobId, g1.event(later, "reopen", { kind: "builder" }));
+  register = await json(await request(g1.path(jobId), { cookies: owner.cookies }));
+  assert.equal(g1.snag(register, later).agreed, null, "the reopen clears the earlier agreement");
+});
+
+test("G1 tables are forced, append only, firm-locked; person rows bind their own snag; main's snag schema is unchanged", async () => {
+  const jobId = await g1Job();
+  const owner = await signIn("builder"), second = await signIn("second-builder");
+  const snagId = await g1.add(owner, jobId, "Fictional loose tile");
+  const other = await g1.add(owner, jobId, "Fictional cracked tile");
+  await g1.post(owner, jobId, { version: "v2-snag-agreed-command.v1", commandId: randomUUID(), snagId, agreed: true, note: "agreed" });
+  await g1.post(owner, jobId, { version: "v2-snag-owner-command.v1", commandId: randomUUID(), snagId, crewId: null });
+  await g1.post(owner, jobId, g1.event(snagId, "mark_fixed", { kind: "builder" }));
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  const { context: shared } = await authenticatePracticeSession(runtime, second.sessionId);
+  const query = (scope, sql, args) => withTenant(runtime, scope, db => db.$client.query(sql, args));
+  for (const table of g1Tables) {
+    const { rows: [acl] } = await admin.query(`SELECT relrowsecurity AND relforcerowsecurity AS forced, relowner::regrole::text AS owner,
+      has_table_privilege('jobguard_runtime',oid,'SELECT,INSERT') AS can_write,
+      has_table_privilege('jobguard_runtime',oid,'UPDATE,DELETE,TRUNCATE') AS can_mutate FROM pg_class WHERE oid=$1::regclass`, [table]);
+    assert.deepEqual(acl, { forced: true, owner: "jobguard_migration", can_write: true, can_mutate: false });
+    assert.ok(await g1Seen(context, table, jobId) > 0, `${table}: the owning firm reads its rows`);
+    for (const scope of [shared, second.realContext]) assert.equal(await g1Seen(scope, table, jobId), 0, `${table}: hidden from the second firm`);
+    for (const sql of [`UPDATE ${table} SET job_id=job_id WHERE job_id=$1`, `DELETE FROM ${table} WHERE job_id=$1`]) {
+      await assert.rejects(query(context, sql, [jobId]), { code: "42501" });
+      await assert.rejects(admin.query(sql, [jobId]));
+    }
+  }
+  // A person row for another snag's event (no such event on that snag) is refused.
+  await assert.rejects(admin.query(`INSERT INTO app.v2_snag_event_person (tenant_id, job_id, snag_id, event_sequence, person_kind, firm_key, command_id)
+    SELECT tenant_id, job_id, $2, event_sequence, person_kind, firm_key, $3 FROM app.v2_snag_event_person WHERE snag_id = $1`,
+  [snagId, other, randomUUID()]));
+  // Preserve main's current snag routines and columns across the full ordered migration rerun (SN-01).
+  const catalog = async () => (await admin.query(`SELECT
+    (SELECT jsonb_agg(pg_get_functiondef(p.oid) ORDER BY p.proname) FROM pg_proc p WHERE p.pronamespace='app'::regnamespace AND p.proname LIKE 'snag\\_%') functions,
+    (SELECT jsonb_agg(c.relname || '.' || a.attname || ':' || format_type(a.atttypid, a.atttypmod) ORDER BY c.relname, a.attnum)
+      FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid WHERE c.relnamespace='app'::regnamespace AND c.relname LIKE 'snag%'
+      AND a.attnum > 0 AND NOT a.attisdropped) columns,
+    (SELECT count(*)::int FROM pg_policy WHERE polname LIKE 'v2_snag_%') policies,
+    (SELECT count(*)::int FROM pg_trigger WHERE tgname LIKE 'v2_snag_%') triggers`)).rows[0];
+  const before = await catalog();
+  assert.ok(before.functions.length >= 4, "main snag routines are present");
+  for (const file of ["2193_v2_snag_list.sql", "2194_v2_snag_register.sql", "2260_v2_snag_register_check.sql"])
+    await admin.query(readFileSync(new URL(`../../packages/db/migrations/${file}`, import.meta.url), "utf8"));
+  assert.deepEqual(await catalog(), before, "the ordered rerun preserves main's current snag schema");
+  assert.ok(!before.columns.some(column => column.startsWith("v2_")), "no V2 column on main's snag tables");
+  // Rule 29: GET refuses no session, an invalid session and the second firm.
+  const typed = async cookies => { const response = await request(g1.path(jobId), cookies ? { cookies } : {});
+    return [response.status, (await response.json()).code]; };
+  assert.deepEqual(await typed(), [401, "UNAUTHENTICATED"]);
+  const invalid = await typed(`jg_session=${randomUUID()}`);
+  assert.ok(["UNAUTHENTICATED", "NOT_FOUND"].includes(invalid[1]) && invalid[0] >= 401 && invalid[0] <= 404, String(invalid));
+  assert.equal((await json(await request(g1.path(jobId), { cookies: second.cookies }), 404)).code, "NOT_FOUND");
+});
+
 // V2-D4B · appended packet proofs. Uses the suite's cached builder and second-firm sessions.
 import { CREW_BRIEF_CONTENT_VERSION, CrewBriefTranslationRepository, briefTextsForTranslation } from "../../packages/db/dist/index.js";
 
@@ -4606,6 +4734,501 @@ test("D4: no quote-line wording reaches the brief or its export, and only a site
     const now = await workPlan.read(jobId, planQuery);
     await workPlan.edit(jobId, planEdit(now, now.tasks.find(task => task.scopeItemId === tilingId), { assignee: assigneeBefore }));
   }
+});
+
+// V2-G4 (Q63, migration 2084): who can read the handover pack. The builder can stop a link, a changed customer
+// stops the old one, "newer version available" ignores stopped releases, and another firm sees nothing.
+// Reapply 2084 before each case so the link routines include G4's stop and customer checks.
+const g4Migration = readFileSync(new URL("../../packages/db/migrations/2084_v2_handover_release_stop.sql", import.meta.url), "utf8");
+const g4 = {
+  async ready() { await admin.query(g4Migration); return g3.ready(); },
+  stop: (releaseId, reason = "Sent by mistake", commandId = randomUUID()) => ({ version: "v2-handover-stop-command.v1", commandId, releaseId, reason }),
+  // The ordinary customer-and-site path: a correction on a live job, with a reason. A null customerRef is a new customer.
+  async customer(f, email, { same = false } = {}) {
+    const app = createWorkspaceApplication({ pool: runtime, sessionId: f.sessionId });
+    const view = await app.parties.view({ sessionId: f.sessionId }, f.job);
+    const known = view.customers.find(row => row.id === view.currentIds.customerId);
+    return app.parties.command({ sessionId: f.sessionId }, f.job, {
+      version: "job-parties-command.v1", action: "save_form", commandId: randomUUID(),
+      expectedJobRevision: view.jobRevision, expectedBindingId: view.currentIds.bindingId,
+      customer: { ...view.current.customer, ...(same ? {} : { name: "Fictional Replacement Customer" }), email },
+      customerRef: same ? { id: known.id, revisionId: known.revisionId, expectedRevision: known.revision } : null,
+      site: view.current.site, savedSiteRevisionId: view.current.siteRevisionId, reuseSiteId: null, expectedReuseRevisionId: null,
+      confirmSamePlace: false, payingPartyRevisionId: null, expectedPayerRevisionId: null, correct: true, reason: "Customer contact changed",
+    });
+  },
+  refused: async (token, cookies) => {
+    assert.deepEqual(await g3.acknowledge(token, 404, cookies), { code: "HANDOVER_LINK_REFUSED" });
+    const page = await (await g3.open(token)).text();
+    assert.match(page, /This link can’t be opened|This link can&#x27;t be opened|This link can’t/u);
+    assert.doesNotMatch(page, /Refit the hall door stop|£|pence/u);
+  },
+};
+
+test("G4 stop: a stopped link is refused like an unknown one, history shows it, and a new release opens", async () => {
+  const f = await g4.ready();
+  const first = await g3.direct(f, g3.release(1));
+  const stopped = await g3.post(f, g4.stop(first.result.release.releaseId));
+  assert.equal(stopped.replayed, false);
+  assert.ok(stopped.release.stoppedAt);
+  await g4.refused(first.result.token);
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_handover_acknowledgement WHERE job_id=$1", [f.job])).rows[0].n, 0);
+  const history = (await g3.releases(f)).releases;
+  assert.deepEqual(history.map(row => [row.version, row.stoppedAt !== null, row.recipientCurrent]), [[1, true, true]]);
+  const again = await g3.direct(f, g3.release(1));
+  assert.equal(again.captured.length, 1, "one more catcher delivery");
+  assert.equal((await g3.open(again.result.token)).status, 200);
+  assert.match(await (await g3.open(again.result.token)).text(), /Refit the hall door stop/u);
+  const events = (await admin.query(`SELECT payload FROM app.audit_event WHERE subject_ref=$1 AND event_type='v2.handover.link_stopped'`, [f.job])).rows;
+  assert.equal(events.length, 1);
+  // The audit layer adds its own auditActor*/auditTrust keys; the stop itself references only these three.
+  assert.deepEqual(Object.keys(events[0].payload.references).filter(key => !key.startsWith("audit")).sort(),
+    ["commandId", "handoverVersion", "releaseId"]);
+  assert.doesNotMatch(JSON.stringify(events), /Sent by mistake|customer@|jobguard-v2\.invalid/u, "no reason text and no email");
+  await verifyTenantChain(f.context.tenantId);
+});
+
+test("G4 changed customer: the old link is refused, a cosmetic edit keeps it, and a release to the new customer opens", async () => {
+  const f = await g4.ready();
+  const first = await g3.direct(f, g3.release(1));
+  await g4.customer(f, "CUSTOMER@jobguard-v2.invalid", { same: true });
+  assert.equal((await g3.open(first.result.token)).status, 200, "a change of case keeps the link");
+  assert.equal((await g3.releases(f)).releases[0].recipientCurrent, true);
+  await g4.customer(f, "replacement@jobguard-v2.invalid");
+  await g4.refused(first.result.token);
+  assert.deepEqual((await g3.releases(f)).releases.map(row => [row.recipientCurrent, row.stoppedAt]), [[false, null]]);
+  const next = await g3.direct(f, g3.release(1));
+  assert.equal(next.captured.length, 1, "one delivery, to the new address");
+  assert.equal((await admin.query("SELECT recipient_email FROM app.v2_handover_release WHERE id=$1", [next.result.release.releaseId])).rows[0].recipient_email,
+    "replacement@jobguard-v2.invalid");
+  assert.match(await (await g3.open(next.result.token)).text(), /Refit the hall door stop/u);
+  await g4.refused(first.result.token);
+});
+
+test("G4 newer-version ignores a stopped release", async () => {
+  const f = await g4.ready();
+  const first = await g3.direct(f, g3.release(1));
+  const v2 = (await f.post(g2.save({ sections: ["done", "contacts"], lineIds: [f.line], variationIds: [], photoIds: [], snagIds: [], certificates: [] }, 1))).saved;
+  const second = await g3.direct(f, g3.release(v2.version));
+  assert.match(await (await g3.open(first.result.token)).text(), /Newer version available/u);
+  await g3.post(f, g4.stop(second.result.release.releaseId, "Released too early"));
+  assert.doesNotMatch(await (await g3.open(first.result.token)).text(), /Newer version available/u);
+  assert.deepEqual((await g3.releases(f)).releases.map(row => [row.version, row.superseded, row.stoppedAt !== null]), [[1, false, false], [2, false, true]]);
+});
+
+test("G4 other firm: 404 on read, release and stop; a stopped first-firm token with second-firm cookies is refused; no stop rows", async () => {
+  const f = await g4.ready();
+  const { result } = await g3.direct(f, g3.release(1));
+  const second = await signIn("second-builder");
+  await json(await request(`${f.path}/releases`, { cookies: second.cookies }), 404);
+  await json(await request(`${f.path}/releases`, { cookies: second.cookies, csrf: second.csrfToken, body: g3.release(1) }), 404);
+  await json(await request(`${f.path}/releases`, { cookies: second.cookies, csrf: second.csrfToken, body: g4.stop(result.release.releaseId) }), 404);
+  await g3.post(f, g4.stop(result.release.releaseId));
+  await g4.refused(result.token, second.cookies);
+  // Rule 30 firm A/B read check: the second firm's runtime sees no stop rows.
+  const { context: secondContext } = await authenticatePracticeSession(runtime, second.sessionId);
+  for (const scope of [second.realContext, secondContext]) await withTenant(runtime, scope, async db =>
+    assert.equal((await db.$client.query("SELECT 1 FROM app.v2_handover_release_stop WHERE job_id=$1", [f.job])).rowCount, 0));
+});
+
+test("G4 stop replay and conflict; an unknown release; UPDATE and DELETE refused", async () => {
+  const f = await g4.ready();
+  const { result } = await g3.direct(f, g3.release(1));
+  const body = g4.stop(result.release.releaseId);
+  const first = await g3.post(f, body), replay = await g3.post(f, body);
+  assert.deepEqual([replay.replayed, replay.release.stoppedAt], [true, first.release.stoppedAt]);
+  assert.equal((await g3.post(f, { ...body, reason: "Another reason" }, 409)).code, "HANDOVER_RELEASE_COMMAND_CONFLICT");
+  assert.equal((await g3.post(f, g4.stop(result.release.releaseId), 409)).code, "HANDOVER_LINK_ALREADY_STOPPED");
+  assert.equal((await g3.post(f, g4.stop(randomUUID()), 404)).code, "HANDOVER_RELEASE_NOT_FOUND");
+  assert.equal((await g3.post(f, { ...g4.stop(result.release.releaseId), reason: " " }, 400)).code, "HANDOVER_RELEASE_INVALID_COMMAND");
+  assert.equal((await admin.query("SELECT count(*)::int AS n FROM app.v2_handover_release_stop WHERE job_id=$1", [f.job])).rows[0].n, 1);
+  assert.equal((await admin.query(`SELECT count(*)::int AS n FROM app.audit_event WHERE subject_ref=$1 AND event_type='v2.handover.link_stopped'`, [f.job])).rows[0].n, 1);
+  for (const sql of ["UPDATE app.v2_handover_release_stop SET reason=reason WHERE job_id=$1", "DELETE FROM app.v2_handover_release_stop WHERE job_id=$1"]) {
+    await assert.rejects(withTenant(runtime, f.context, db => db.$client.query(sql, [f.job])), { code: "42501" });
+    await assert.rejects(admin.query(sql, [f.job]));
+  }
+  const { rows: [catalog] } = await admin.query(`SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid='app.v2_handover_release_stop'::regclass`);
+  assert.deepEqual([catalog.relrowsecurity, catalog.relforcerowsecurity], [true, true]);
+});
+
+test("G4 migration 2084 reruns without changing policies, triggers, function bodies or rows", async () => {
+  const f = await g4.ready();
+  const { result } = await g3.direct(f, g3.release(1));
+  await g3.post(f, g4.stop(result.release.releaseId));
+  const catalog = async () => (await admin.query(`SELECT
+    (SELECT string_agg(polrelid::regclass::text || ':' || polname, ',' ORDER BY polrelid::regclass::text, polname) FROM pg_policy WHERE polname LIKE 'v2_handover_%') AS policies,
+    (SELECT string_agg(tgname, ',' ORDER BY tgname) FROM pg_trigger WHERE tgrelid='app.v2_handover_release_stop'::regclass AND NOT tgisinternal) AS triggers,
+    (SELECT relacl::text FROM pg_class WHERE oid='app.v2_handover_release_stop'::regclass) AS acl,
+    (SELECT string_agg(md5(prosrc), ',' ORDER BY proname) FROM pg_proc WHERE proname IN ('v2_handover_link_scope_open', 'v2_handover_link_view')) AS bodies,
+    (SELECT count(*)::int FROM app.v2_handover_release_stop) AS rows`)).rows[0];
+  const before = await catalog();
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2084_v2_handover_release_stop.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await catalog(), before);
+});
+
+// V2-G8 (migration 2085): one polite review request a week after the handover release, only with the
+// builder's switch on, never repeated, none while the final invoice is unpaid or a recovery case is open.
+// Practice only: the send reaches the local catcher. A release eight days ago comes from G3's past clock.
+const g8 = {
+  get: f => request(`${f.path}/review-request`, { cookies: f.owner.cookies }).then(response => json(response)),
+  post: (f, body, status = 200) => request(`${f.path}/review-request`, { cookies: f.owner.cookies, csrf: f.owner.csrfToken, body })
+    .then(response => json(response, status)),
+  turn: (enabled, commandId = randomUUID()) => ({ version: "v2-review-request-switch.v1", commandId, enabled }),
+  send: (commandId = randomUUID()) => ({ version: "v2-review-request-send.v1", commandId }),
+  async ready({ daysAgo = 8 } = {}) {
+    const f = await g4.ready();
+    const { result } = await g3.direct(f, g3.release(1), () => Date.now() - daysAgo * 86_400_000);
+    return { ...f, releaseId: result.release.releaseId };
+  },
+  // In process, for the catcher count. The catcher logs metadata only, under local V2.
+  async direct(f, body) {
+    const auth = await authorizePracticeJob(runtime, f.sessionId, f.job);
+    const repository = new ReviewRequestRepository(practiceMaterialPool(runtime, auth.digest));
+    const captured = [], info = console.info, local = process.env.JOBGUARD_LOCAL_V2;
+    console.info = line => captured.push(JSON.parse(line));
+    process.env.JOBGUARD_LOCAL_V2 = "1";
+    try { return { result: await repository.command(auth.context, f.job, f.sessionId, body).catch(error => error), captured }; }
+    finally { console.info = info; if (local === undefined) delete process.env.JOBGUARD_LOCAL_V2; else process.env.JOBGUARD_LOCAL_V2 = local; }
+  },
+  // Money and recovery rows are written only by main's money paths, never in practice mode, so they are
+  // placed directly with triggers off and removed afterwards. Only the review rule is under test.
+  async placed(sql, values = []) {
+    const fixture = await admin.connect();
+    try { await fixture.query("BEGIN"); await fixture.query("SET LOCAL session_replication_role=replica");
+      await fixture.query(sql, values); await fixture.query("COMMIT"); }
+    catch (error) { await fixture.query("ROLLBACK"); throw error; }
+    finally { fixture.release(); }
+  },
+  rows: async f => (await admin.query("SELECT count(*)::int AS n FROM app.v2_review_request WHERE job_id=$1", [f.job])).rows[0].n,
+};
+
+test("G8 done when: off sends nothing, on a week after release sends one to the catcher, and it is never repeated", async () => {
+  const f = await g8.ready();
+  assert.deepEqual([(await g8.get(f)).state, (await g8.get(f)).enabled], ["off", false]);
+  const off = await g8.direct(f, g8.send());
+  assert.deepEqual([off.result.code, off.result.state, off.captured], ["REVIEW_REQUEST_NOT_DUE", "off", []]);
+  // The database refuses a request without the switch, whoever writes it.
+  const { rows: [actor] } = await admin.query("SELECT actor_membership_id AS id FROM app.v2_handover_release WHERE id=$1", [f.releaseId]);
+  await assert.rejects(admin.query(`INSERT INTO app.v2_review_request (tenant_id, job_id, release_id, recipient_email, command_id, request_hash,
+    actor_membership_id) VALUES ($1, $2, $3, 'customer@jobguard-v2.invalid', $4, $5, $6)`,
+  [f.context.tenantId, f.job, f.releaseId, randomUUID(), "a".repeat(64), actor.id]), /V2_REVIEW_REQUEST_NOT_DUE/u);
+  assert.equal((await g8.post(f, g8.turn(true))).state, "due");
+  const body = g8.send();
+  const sent = await g8.direct(f, body);
+  assert.equal(sent.result.state, "sent");
+  assert.deepEqual(sent.captured, [{ event: "v2.delivery.captured", kind: "v2_review_request" }], "one catcher delivery, metadata only");
+  assert.equal((await admin.query("SELECT recipient_email FROM app.v2_review_request WHERE job_id=$1", [f.job])).rows[0].recipient_email,
+    "customer@jobguard-v2.invalid");
+  const replay = await g8.direct(f, body);
+  assert.deepEqual([replay.result.replayed, replay.captured], [true, []]);
+  assert.equal((await g8.post(f, body)).replayed, true, "the route replays too");
+  assert.equal((await g8.post(f, g8.send(), 409)).code, "REVIEW_REQUEST_ALREADY_SENT");
+  // Off and on again changes nothing: it is never sent twice.
+  await g8.post(f, g8.turn(false)); await g8.post(f, g8.turn(true));
+  const again = await g8.direct(f, g8.send());
+  assert.deepEqual([again.result.code, again.captured], ["REVIEW_REQUEST_ALREADY_SENT", []]);
+  assert.equal(await g8.rows(f), 1);
+  const events = (await admin.query(`SELECT event_type, payload FROM app.audit_event WHERE subject_ref=$1 AND event_type LIKE 'v2.review_request.%'
+    ORDER BY occurred_at`, [f.job])).rows;
+  assert.deepEqual(events.map(row => row.event_type).sort(), ["v2.review_request.sent", "v2.review_request.switched",
+    "v2.review_request.switched", "v2.review_request.switched"]);
+  assert.doesNotMatch(JSON.stringify(events), /customer@|jobguard-v2\.invalid|review would help/u, "no email and no message text");
+  await verifyTenantChain(f.context.tenantId);
+});
+
+test("G8 waits: too soon after release, a stopped link, and a changed customer send none", async () => {
+  const f = await g8.ready({ daysAgo: 2 });
+  await g8.post(f, g8.turn(true));
+  const soon = await g8.get(f);
+  assert.equal(soon.state, "too_soon");
+  assert.ok(Math.abs(Date.parse(soon.dueAt) - (Date.now() + 5 * 86_400_000)) < 3_600_000, "due a week after the release");
+  assert.deepEqual(await g8.post(f, g8.send(), 409), { code: "REVIEW_REQUEST_NOT_DUE", state: "too_soon", environment: "synthetic_demo" });
+  const old = await g8.ready();
+  await g8.post(old, g8.turn(true));
+  await g3.post(old, g4.stop(old.releaseId));
+  assert.equal((await g8.get(old)).state, "no_release");
+  const changed = await g8.ready();
+  await g8.post(changed, g8.turn(true));
+  await g4.customer(changed, "replacement@jobguard-v2.invalid");
+  assert.equal((await g8.get(changed)).state, "recipient_changed");
+  for (const job of [f, old, changed]) {
+    const { captured } = await g8.direct(job, g8.send());
+    assert.deepEqual(captured, []);
+    assert.equal(await g8.rows(job), 0);
+  }
+});
+
+test("G8 an unpaid final invoice or an open recovery case sends none", async () => {
+  const f = await g8.ready();
+  await g8.post(f, g8.turn(true));
+  assert.equal((await g8.get(f)).state, "due");
+  const [invoice, payment, recovery, supplier] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  const t = f.context.tenantId;
+  try {
+    await g8.placed(`INSERT INTO app.customer_invoice(id,tenant_id,job_id,final_account_revision_id,authorization_id,invoice_number,issued_on,
+      issuer_details,tax_policy_version,currency,net_pence,tax_pence,total_pence,source_hash,pdf_sha256,pdf_bytes,synthetic,watermark)
+      VALUES($1,$2,$3,$4,$5,$6,'2026-12-01','{}','candidate_m1_standard_v1','GBP',10000,2000,12000,$7,$7,'\\x00',true,'SYNTHETIC - NOT A REAL INVOICE')`,
+    [invoice, t, f.job, randomUUID(), randomUUID(), `G8-${invoice.slice(0, 8)}`, "b".repeat(64)]);
+    assert.equal((await g8.get(f)).state, "unpaid_invoice");
+    assert.equal((await g8.post(f, g8.send(), 409)).state, "unpaid_invoice");
+    await g8.placed(`INSERT INTO app.customer_payment(id,tenant_id,job_id,invoice_id,authorization_id,paid_on,amount_pence,currency,method,reference,
+      builder_attested,provenance) VALUES($1,$2,$3,$4,$5,'2026-12-02',12000,'GBP','bank_transfer','G8 fixture',true,'manual_builder_attestation')`,
+    [payment, t, f.job, invoice, randomUUID()]);
+    assert.equal((await g8.get(f)).state, "due", "paid in full");
+    await g8.placed(`INSERT INTO app.customer_payment_reversal(id,tenant_id,job_id,payment_id,authorization_id,reason)
+      VALUES($1,$2,$3,$4,$5,'G8 fixture')`, [randomUUID(), t, f.job, payment, randomUUID()]);
+    assert.equal((await g8.get(f)).state, "unpaid_invoice", "a reversed payment leaves it unpaid");
+    await g8.placed("DELETE FROM app.customer_payment_reversal WHERE payment_id=$1", [payment]);
+    // A supplier overcharge case is between the builder and a merchant: it does not hold the request.
+    await g8.placed(`INSERT INTO app.recovery_case(id,tenant_id,job_id,claim_pence,currency,state,revision,synthetic)
+      VALUES($1,$2,$3,5000,'GBP','active',0,true)`, [supplier, t, f.job]);
+    assert.equal((await g8.get(f)).state, "due", "a supplier case is not a customer dispute");
+    await g8.placed(`INSERT INTO app.recovery_case(id,tenant_id,job_id,claim_pence,currency,state,revision,synthetic,case_type,book,source_type)
+      VALUES($1,$2,$3,5000,'GBP','active',0,true,'withheld_customer_payment','builder_customer','customer_invoice')`, [recovery, t, f.job]);
+    assert.equal((await g8.get(f)).state, "open_dispute");
+    const { result, captured } = await g8.direct(f, g8.send());
+    assert.deepEqual([result.code, result.state, captured], ["REVIEW_REQUEST_NOT_DUE", "open_dispute", []]);
+    // The workbench keeps the snapshot and appends events: the current state, not the snapshot, decides.
+    await g8.placed(`INSERT INTO app.recovery_claim_revision(id,tenant_id,job_id,case_id,revision,claimed_net_pence,currency,reviewer_ref,subject_hash)
+      VALUES($1,$2,$3,$4,1,5000,'GBP','G8 fixture',$5)`, [randomUUID(), t, f.job, recovery, "c".repeat(64)]);
+    const event = (sequence, type, from, to) => g8.placed(`INSERT INTO app.recovery_case_event(id,tenant_id,job_id,case_id,sequence,
+      event_type,from_state,to_state,reviewer_ref,command_id,payload_hash) VALUES($1,$2,$3,$4,$5,$6,$7,$8,'G8 fixture',$9,$10)`,
+    [randomUUID(), t, f.job, recovery, sequence, type, from, to, randomUUID(), "d".repeat(64)]);
+    await event(1, "assemble_evidence", "identified", "evidence_assembled");
+    assert.equal((await g8.get(f)).state, "open_dispute", "a case still being pursued holds the request");
+    await event(2, "close_no_recovery", "evidence_assembled", "closed_no_recovery");
+    assert.equal((await g8.get(f)).state, "due", "a closed case no longer holds it, though its snapshot still says active");
+    assert.equal(await g8.rows(f), 0);
+  } finally {
+    await g8.placed("DELETE FROM app.recovery_case_event WHERE case_id=$1", [recovery]);
+    await g8.placed("DELETE FROM app.recovery_claim_revision WHERE case_id=$1", [recovery]);
+    await g8.placed("DELETE FROM app.recovery_case WHERE id IN ($1, $2)", [recovery, supplier]);
+    await g8.placed("DELETE FROM app.customer_payment_reversal WHERE payment_id=$1", [payment]);
+    await g8.placed("DELETE FROM app.customer_payment WHERE id=$1", [payment]);
+    await g8.placed("DELETE FROM app.customer_invoice WHERE id=$1", [invoice]);
+  }
+});
+
+test("G8 other firm: 404 on read, switch and send; no review rows seen; UPDATE and DELETE refused", async () => {
+  const f = await g8.ready();
+  await g8.post(f, g8.turn(true));
+  await g8.direct(f, g8.send());
+  const second = await signIn("second-builder");
+  await json(await request(`${f.path}/review-request`, { cookies: second.cookies }), 404);
+  for (const body of [g8.turn(false), g8.send()])
+    await json(await request(`${f.path}/review-request`, { cookies: second.cookies, csrf: second.csrfToken, body }), 404);
+  // Rule 30 firm A/B read check: the second firm's runtime sees no switch or request rows.
+  const { context: secondContext } = await authenticatePracticeSession(runtime, second.sessionId);
+  for (const scope of [second.realContext, secondContext]) await withTenant(runtime, scope, async db => {
+    for (const table of ["app.v2_review_request", "app.v2_review_request_switch"])
+      assert.equal((await db.$client.query(`SELECT 1 FROM ${table} WHERE job_id=$1`, [f.job])).rowCount, 0);
+  });
+  for (const table of ["app.v2_review_request", "app.v2_review_request_switch"]) {
+    for (const sql of [`UPDATE ${table} SET command_id=command_id WHERE job_id=$1`, `DELETE FROM ${table} WHERE job_id=$1`]) {
+      await assert.rejects(withTenant(runtime, f.context, db => db.$client.query(sql, [f.job])), { code: "42501" });
+      await assert.rejects(admin.query(sql, [f.job]));
+    }
+    const { rows: [catalog] } = await admin.query(`SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid=$1::regclass`, [table]);
+    assert.deepEqual([catalog.relrowsecurity, catalog.relforcerowsecurity], [true, true]);
+  }
+  assert.equal((await g8.post(f, { ...g8.send(), recipient: "someone@example.com" }, 400)).code, "REVIEW_REQUEST_INVALID_COMMAND");
+});
+
+test("G8 migration 2085 reruns without changing policies, triggers, function bodies or rows", async () => {
+  const f = await g8.ready();
+  await g8.post(f, g8.turn(true));
+  await g8.direct(f, g8.send());
+  const catalog = async () => (await admin.query(`SELECT
+    (SELECT string_agg(polrelid::regclass::text || ':' || polname, ',' ORDER BY polrelid::regclass::text, polname) FROM pg_policy
+      WHERE polrelid IN ('app.v2_review_request'::regclass, 'app.v2_review_request_switch'::regclass)) AS policies,
+    (SELECT string_agg(tgname, ',' ORDER BY tgname) FROM pg_trigger WHERE tgrelid IN ('app.v2_review_request'::regclass,
+      'app.v2_review_request_switch'::regclass) AND NOT tgisinternal) AS triggers,
+    (SELECT string_agg(md5(prosrc), ',' ORDER BY proname) FROM pg_proc WHERE proname IN ('v2_review_request_due', 'v2_review_request_guard')) AS bodies,
+    (SELECT count(*)::int FROM app.v2_review_request) + (SELECT count(*)::int FROM app.v2_review_request_switch) AS rows`)).rows[0];
+  const before = await catalog();
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2085_v2_review_request.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await catalog(), before);
+});
+
+// V2-G9 (migration 2086): after the handover release, one check-up offer at 6 months and one at 12, only
+// with the builder's aftercare switch on, each sent once. Practice only: the send reaches the local catcher.
+// Releases in the past come from G3's past clock, through G8's ready().
+const g9 = {
+  get: f => request(`${f.path}/aftercare`, { cookies: f.owner.cookies }).then(response => json(response)),
+  post: (f, body, status = 200) => request(`${f.path}/aftercare`, { cookies: f.owner.cookies, csrf: f.owner.csrfToken, body })
+    .then(response => json(response, status)),
+  turn: (enabled, commandId = randomUUID()) => ({ version: "v2-aftercare-switch.v1", commandId, enabled }),
+  send: (commandId = randomUUID()) => ({ version: "v2-aftercare-send.v1", commandId }),
+  async direct(f, body) {
+    const auth = await authorizePracticeJob(runtime, f.sessionId, f.job);
+    const repository = new AftercareRepository(practiceMaterialPool(runtime, auth.digest));
+    const captured = [], info = console.info, local = process.env.JOBGUARD_LOCAL_V2;
+    console.info = line => captured.push(JSON.parse(line));
+    process.env.JOBGUARD_LOCAL_V2 = "1";
+    try { return { result: await repository.command(auth.context, f.job, f.sessionId, body).catch(error => error), captured }; }
+    finally { console.info = info; if (local === undefined) delete process.env.JOBGUARD_LOCAL_V2; else process.env.JOBGUARD_LOCAL_V2 = local; }
+  },
+  insert: async (f, months) => {
+    const { rows: [actor] } = await admin.query("SELECT actor_membership_id AS id FROM app.v2_handover_release WHERE id=$1", [f.releaseId]);
+    return admin.query(`INSERT INTO app.v2_aftercare_offer (tenant_id, job_id, at_months, release_id, recipient_email, command_id, request_hash,
+      actor_membership_id) VALUES ($1, $2, $3, $4, 'customer@jobguard-v2.invalid', $5, $6, $7)`,
+    [f.context.tenantId, f.job, months, f.releaseId, randomUUID(), "a".repeat(64), actor.id]);
+  },
+  months: async f => (await admin.query("SELECT at_months FROM app.v2_aftercare_offer WHERE job_id=$1 ORDER BY at_months", [f.job])).rows
+    .map(row => row.at_months),
+};
+
+test("G9 done when: off sends nothing, the 6-month offer goes once to the catcher, then the 12-month one waits", async () => {
+  const f = await g8.ready({ daysAgo: 200 });
+  assert.equal((await g9.get(f)).state, "off");
+  const off = await g9.direct(f, g9.send());
+  assert.deepEqual([off.result.code, off.result.state, off.captured], ["AFTERCARE_NOT_DUE", "off", []]);
+  await assert.rejects(g9.insert(f, 6), /V2_AFTERCARE_NOT_DUE/u, "the database refuses an offer without the switch");
+  await g9.post(f, g9.turn(true));
+  assert.deepEqual([(await g9.get(f)).state, (await g9.get(f)).months], ["due", 6]);
+  await assert.rejects(g9.insert(f, 12), /V2_AFTERCARE_NOT_DUE/u, "the 12-month offer is not due yet");
+  const body = g9.send();
+  const sent = await g9.direct(f, body);
+  assert.deepEqual(sent.captured, [{ event: "v2.delivery.captured", kind: "v2_aftercare_offer" }], "one catcher delivery, metadata only");
+  assert.equal(sent.result.state, "too_soon");
+  const { rows: [release] } = await admin.query("SELECT released_at + interval '12 months' AS at FROM app.v2_handover_release WHERE id=$1", [f.releaseId]);
+  assert.equal(sent.result.nextAt, release.at.toISOString(), "next is the 12-month point");
+  const replay = await g9.direct(f, body);
+  assert.deepEqual([replay.result.replayed, replay.captured], [true, []]);
+  assert.equal((await g9.post(f, g9.send(), 409)).state, "too_soon");
+  assert.deepEqual(await g9.months(f), [6]);
+  const events = (await admin.query(`SELECT event_type, payload FROM app.audit_event WHERE subject_ref=$1 AND event_type LIKE 'v2.aftercare.%'`, [f.job])).rows;
+  assert.deepEqual(events.map(row => row.event_type).sort(), ["v2.aftercare.offered", "v2.aftercare.switched"]);
+  assert.equal(events.find(row => row.event_type === "v2.aftercare.offered").payload.references.months, "6");
+  assert.doesNotMatch(JSON.stringify(events), /customer@|jobguard-v2\.invalid|check-up visit/u, "no email and no message text");
+  await verifyTenantChain(f.context.tenantId);
+});
+
+test("G9 after 12 months only the 12-month offer goes, once; the late 6-month one is skipped", async () => {
+  const f = await g8.ready({ daysAgo: 380 });
+  await g9.post(f, g9.turn(true));
+  assert.deepEqual([(await g9.get(f)).state, (await g9.get(f)).months], ["due", 12]);
+  await assert.rejects(g9.insert(f, 6), /V2_AFTERCARE_NOT_DUE/u, "too late for the 6-month offer");
+  const sent = await g9.direct(f, g9.send());
+  assert.deepEqual([sent.result.state, sent.captured.length], ["done", 1]);
+  const again = await g9.direct(f, g9.send());
+  assert.deepEqual([again.result.code, again.result.state, again.captured], ["AFTERCARE_NOT_DUE", "done", []]);
+  // Off and on again changes nothing.
+  await g9.post(f, g9.turn(false)); await g9.post(f, g9.turn(true));
+  assert.equal((await g9.get(f)).state, "done");
+  assert.deepEqual(await g9.months(f), [12]);
+});
+
+test("G9 waits: before 6 months, after a stopped link, and after a changed customer, nothing is sent", async () => {
+  const f = await g8.ready({ daysAgo: 30 });
+  await g9.post(f, g9.turn(true));
+  const soon = await g9.get(f);
+  const { rows: [release] } = await admin.query("SELECT released_at + interval '6 months' AS at FROM app.v2_handover_release WHERE id=$1", [f.releaseId]);
+  assert.deepEqual([soon.state, soon.nextAt], ["too_soon", release.at.toISOString()]);
+  const stopped = await g8.ready({ daysAgo: 200 });
+  await g9.post(stopped, g9.turn(true));
+  await g3.post(stopped, g4.stop(stopped.releaseId));
+  assert.equal((await g9.get(stopped)).state, "no_release");
+  const changed = await g8.ready({ daysAgo: 200 });
+  await g9.post(changed, g9.turn(true));
+  await g4.customer(changed, "replacement@jobguard-v2.invalid");
+  assert.equal((await g9.get(changed)).state, "recipient_changed");
+  for (const job of [f, stopped, changed]) {
+    const { captured } = await g9.direct(job, g9.send());
+    assert.deepEqual(captured, []);
+    assert.deepEqual(await g9.months(job), []);
+  }
+});
+
+test("G9 a re-release does not move the clocks: the months count from the first release", async () => {
+  const f = await g8.ready({ daysAgo: 200 });
+  await g9.post(f, g9.turn(true));
+  await g3.post(f, g4.stop(f.releaseId));
+  const again = await g3.direct(f, g3.release(1));
+  const view = await g9.get(f);
+  assert.deepEqual([view.state, view.months], ["due", 6], "200 days after the first release, though the new one is from today");
+  const sent = await g9.direct(f, g9.send());
+  assert.deepEqual([sent.result.state, sent.captured.length], ["too_soon", 1]);
+  const { rows: [first] } = await admin.query("SELECT released_at + interval '12 months' AS at FROM app.v2_handover_release WHERE id=$1", [f.releaseId]);
+  assert.equal(sent.result.nextAt, first.at.toISOString(), "the 12-month point is a year after the first release");
+  const { rows: [offer] } = await admin.query("SELECT release_id FROM app.v2_aftercare_offer WHERE job_id=$1", [f.job]);
+  assert.equal(offer.release_id, again.result.release.releaseId, "the offer follows the live release");
+});
+
+test("G9 holds like G8 while an invoice is unpaid or a recovery case is open; a hold past 12 months skips the 6-month offer", async () => {
+  const f = await g8.ready({ daysAgo: 200 });
+  const late = await g8.ready({ daysAgo: 380 });
+  await g9.post(f, g9.turn(true));
+  await g9.post(late, g9.turn(true));
+  const [invoice, lateInvoice, recovery] = [randomUUID(), randomUUID(), randomUUID()];
+  const t = f.context.tenantId;
+  const unpaid = (id, job) => g8.placed(`INSERT INTO app.customer_invoice(id,tenant_id,job_id,final_account_revision_id,authorization_id,invoice_number,
+    issued_on,issuer_details,tax_policy_version,currency,net_pence,tax_pence,total_pence,source_hash,pdf_sha256,pdf_bytes,synthetic,watermark)
+    VALUES($1,$2,$3,$4,$5,$6,'2026-12-01','{}','candidate_m1_standard_v1','GBP',10000,2000,12000,$7,$7,'\\x00',true,'SYNTHETIC - NOT A REAL INVOICE')`,
+  [id, t, job, randomUUID(), randomUUID(), `G9-${id.slice(0, 8)}`, "b".repeat(64)]);
+  try {
+    await unpaid(invoice, f.job);
+    assert.equal((await g9.get(f)).state, "unpaid_invoice");
+    const held = await g9.direct(f, g9.send());
+    assert.deepEqual([held.result.code, held.result.state, held.captured], ["AFTERCARE_NOT_DUE", "unpaid_invoice", []]);
+    await assert.rejects(g9.insert(f, 6), /V2_AFTERCARE_NOT_DUE/u, "the database holds it too");
+    await g8.placed(`INSERT INTO app.recovery_case(id,tenant_id,job_id,claim_pence,currency,state,revision,synthetic,case_type,book,source_type)
+      VALUES($1,$2,$3,5000,'GBP','active',0,true,'withheld_customer_payment','builder_customer','customer_invoice')`, [recovery, t, f.job]);
+    assert.equal((await g9.get(f)).state, "open_dispute");
+    assert.equal((await g9.post(f, g9.send(), 409)).state, "open_dispute");
+    await g8.placed("DELETE FROM app.recovery_case WHERE id=$1", [recovery]);
+    await g8.placed("DELETE FROM app.customer_invoice WHERE id=$1", [invoice]);
+    assert.deepEqual([(await g9.get(f)).state, (await g9.get(f)).months], ["due", 6], "released when the hold ends");
+    await unpaid(lateInvoice, late.job);
+    assert.equal((await g9.get(late)).state, "unpaid_invoice");
+    await g8.placed("DELETE FROM app.customer_invoice WHERE id=$1", [lateInvoice]);
+    assert.deepEqual([(await g9.get(late)).state, (await g9.get(late)).months], ["due", 12], "the held 6-month offer is now too late");
+    assert.deepEqual([await g9.months(f), await g9.months(late)], [[], []]);
+  } finally {
+    await g8.placed("DELETE FROM app.recovery_case WHERE id=$1", [recovery]);
+    await g8.placed("DELETE FROM app.customer_invoice WHERE id IN ($1, $2)", [invoice, lateInvoice]);
+  }
+});
+
+test("G9 other firm: 404 on read, switch and send; no aftercare rows seen; UPDATE and DELETE refused", async () => {
+  const f = await g8.ready({ daysAgo: 200 });
+  await g9.post(f, g9.turn(true));
+  await g9.direct(f, g9.send());
+  const second = await signIn("second-builder");
+  await json(await request(`${f.path}/aftercare`, { cookies: second.cookies }), 404);
+  for (const body of [g9.turn(false), g9.send()])
+    await json(await request(`${f.path}/aftercare`, { cookies: second.cookies, csrf: second.csrfToken, body }), 404);
+  // Rule 30 firm A/B read check: the second firm's runtime sees no switch or offer rows.
+  const { context: secondContext } = await authenticatePracticeSession(runtime, second.sessionId);
+  for (const scope of [second.realContext, secondContext]) await withTenant(runtime, scope, async db => {
+    for (const table of ["app.v2_aftercare_offer", "app.v2_aftercare_switch"])
+      assert.equal((await db.$client.query(`SELECT 1 FROM ${table} WHERE job_id=$1`, [f.job])).rowCount, 0);
+  });
+  for (const table of ["app.v2_aftercare_offer", "app.v2_aftercare_switch"]) {
+    for (const sql of [`UPDATE ${table} SET command_id=command_id WHERE job_id=$1`, `DELETE FROM ${table} WHERE job_id=$1`]) {
+      await assert.rejects(withTenant(runtime, f.context, db => db.$client.query(sql, [f.job])), { code: "42501" });
+      await assert.rejects(admin.query(sql, [f.job]));
+    }
+    const { rows: [catalog] } = await admin.query(`SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid=$1::regclass`, [table]);
+    assert.deepEqual([catalog.relrowsecurity, catalog.relforcerowsecurity], [true, true]);
+  }
+  assert.equal((await g9.post(f, { ...g9.send(), months: 12 }, 400)).code, "AFTERCARE_INVALID_COMMAND");
+});
+
+test("G9 migration 2086 reruns without changing policies, triggers, function bodies or rows", async () => {
+  const f = await g8.ready({ daysAgo: 200 });
+  await g9.post(f, g9.turn(true));
+  await g9.direct(f, g9.send());
+  const catalog = async () => (await admin.query(`SELECT
+    (SELECT string_agg(polrelid::regclass::text || ':' || polname, ',' ORDER BY polrelid::regclass::text, polname) FROM pg_policy
+      WHERE polrelid IN ('app.v2_aftercare_offer'::regclass, 'app.v2_aftercare_switch'::regclass)) AS policies,
+    (SELECT string_agg(tgname, ',' ORDER BY tgname) FROM pg_trigger WHERE tgrelid IN ('app.v2_aftercare_offer'::regclass,
+      'app.v2_aftercare_switch'::regclass) AND NOT tgisinternal) AS triggers,
+    (SELECT string_agg(md5(prosrc), ',' ORDER BY proname) FROM pg_proc WHERE proname IN ('v2_aftercare_due', 'v2_aftercare_offer_guard')) AS bodies,
+    (SELECT count(*)::int FROM app.v2_aftercare_offer) + (SELECT count(*)::int FROM app.v2_aftercare_switch) AS rows`)).rows[0];
+  const before = await catalog();
+  await admin.query(readFileSync(new URL("../../packages/db/migrations/2086_v2_aftercare_offer.sql", import.meta.url), "utf8"));
+  assert.deepEqual(await catalog(), before);
 });
 
 // V2-F8 (Q10, migration 2061): who was on site today. The builder taps each person; no location is stored.
@@ -10861,6 +11484,34 @@ test("P1a rehearsal keeps linked practice; pilot returns no linked authority", a
   await checkRehearsalGuard(admin, createHash("sha256").update(sessionId).digest("hex"), DEMO_TENANT_ID);
 });
 
+// CW-43: real application commands, same-transaction audit, no-op replay, changed intent and audit failure.
+for (const action of ["switch", "send"]) {
+  test(`CW-43 aftercare ${action} appends once; audit failure rolls back its data and event`, async () => {
+    const f = await g8.ready({ daysAgo: 200 });
+    if (action === "send") await g9.post(f, g9.turn(true));
+    const command = action === "switch" ? g9.turn(true) : g9.send();
+    const table = action === "switch" ? "app.v2_aftercare_switch" : "app.v2_aftercare_offer";
+    const eventType = action === "switch" ? "v2.aftercare.switched" : "v2.aftercare.offered";
+    const events = async id => (await admin.query(`SELECT payload FROM app.audit_event
+      WHERE event_type=$1 AND payload->'references'->>'commandId'=$2`, [eventType, id])).rows;
+    const auth = await authorizePracticeJob(runtime, f.sessionId, f.job);
+    // Fail the audit on the raw connection, under the practice proxy: patching query on the proxied client loops forever.
+    const failing = new AftercareRepository(practiceMaterialPool(failingAuditPool(runtime), auth.digest));
+    await assert.rejects(failing.command(auth.context, f.job, f.sessionId, command), { code: "FORCED" });
+    assert.equal((await admin.query(`SELECT 1 FROM ${table} WHERE command_id=$1`, [command.commandId])).rowCount, 0);
+    assert.deepEqual(await events(command.commandId), []);
+    const first = await g9.post(f, command);
+    assert.equal(first.replayed, false);
+    const appended = await events(command.commandId);
+    assert.equal(appended.length, 1);
+    assert.equal((await g9.post(f, command)).replayed, true);
+    assert.deepEqual(await events(command.commandId), appended);
+    if (action === "switch") await g9.post(f, { ...command, enabled: false }, 409);
+    assert.equal((await admin.query(`SELECT 1 FROM ${table} WHERE command_id=$1`, [command.commandId])).rowCount, 1);
+    await verifyTenantChain(f.context.tenantId);
+  });
+}
+
 // P1b: the seeded rehearsal keeps 0111's fictional-only identity rules and refuses the pilot operator.
 test("P1b rehearsal refuses real addresses, pilot sessions and the first-owner operator", async () => {
   assert.equal((await admin.query("SELECT app.v2_is_pilot() AS pilot")).rows[0].pilot, false);
@@ -16351,7 +17002,9 @@ test("G3 firm A/B read check, and migration 2296 reruns without changing policie
       'app.v2_handover_acknowledgement'::regclass)) AS acl,
     (SELECT count(*)::int FROM app.v2_handover_release) + (SELECT count(*)::int FROM app.v2_handover_acknowledgement) AS rows`)).rows[0];
   const before = await catalog();
-  await admin.query(readFileSync(new URL("../../packages/db/migrations/2296_v2_handover_release.sql", import.meta.url), "utf8"));
+  // G4 extends G3's link routines; restore that overlay in the same order as bootstrap.
+  for (const file of ["2296_v2_handover_release.sql", "2084_v2_handover_release_stop.sql"])
+    await admin.query(readFileSync(new URL(`../../packages/db/migrations/${file}`, import.meta.url), "utf8"));
   assert.deepEqual(await catalog(), before);
 });
 

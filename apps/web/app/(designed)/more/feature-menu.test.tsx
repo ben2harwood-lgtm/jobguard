@@ -63,6 +63,10 @@ describe("CW-27 everything on, in job order", () => {
     expect(new Set(labels).size).toBe(labels.length);
     expect(WEBSITE).toHaveLength(30);
     for (const [feature, label] of WEBSITE) expect(labels, feature).toContain(label);
+    expect(menu.find(stage => stage.stage === "close")!.items).toContainEqual({
+      label: "Aftercare visits", help: "Offer a check-up 6 and 12 months after handover.",
+      href: `/jobs/${jobId}/handover#aftercare`, onJob: true,
+    });
     // CW-40a: the set-up screens the website sells are listed too.
     for (const label of ["Your firm details", "Forwarded merchant mail"]) expect(labels).toContain(label);
   });

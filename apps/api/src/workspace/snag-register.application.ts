@@ -19,7 +19,6 @@ export class SnagRegisterApplication {
   constructor(private readonly pool: Pool, sessionId?: string, private readonly clock: () => Date = () => new Date()) {
     this.assertMode(); this.access = new PracticeAccess(pool, sessionId);
   }
-  /** JobGuard Ultimate local practice only (the V2 database is the only one whose snag routines answer). */
   private assertMode() {
     if (process.env.JOBGUARD_ENV !== "synthetic_demo" || process.env.JOBGUARD_LOCAL_V2 !== "1") throw new JobSourceError("SYNTHETIC_MODE_REQUIRED");
   }
