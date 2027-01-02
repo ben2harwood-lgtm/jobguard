@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-qd07-draft-line-total": {
+      "branches": [
+        "claude/project-thread-dhtmmg-qd07"
+      ],
+      "note": "QD-07 (pre-pilot LATER, #1132 sixth review P2-9): the first draft showed a unit rate as the row's only price (six doors at £50 read £50.00). It now shows the line total from the quote's own line rule, with the rate labelled each when a quantity multiplies it. Display only; no stored figure, route or table changes.",
+      "allow": [
+        "apps/web/app/ui/draft-rooms.ts",
+        "apps/web/app/ui/draft-rooms.test.ts",
+        "apps/web/app/ui/jobguard-app.tsx"
+      ]
+    }
+  }
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byRoom, draftTotal, reviewRows, type DraftRow } from "./draft-rooms";
+import { byRoom, draftPriceLabel, draftTotal, reviewRows, type DraftRow } from "./draft-rooms";
 import type { ReviewCaptureResult } from "./review-proposal";
 
 const row = (id: string, room: string, unitPricePence: number | null, disposition = "proposed", quantity: string | null = "1"): DraftRow =>
@@ -35,5 +35,14 @@ describe("V2-SQ-N draft rows by room", () => {
       { id: "b", description: "Named room", quantity: "1", unitPricePence: 100, room: "Practice job", category: "Tiling", disposition: "accepted" },
     ] } } as unknown as ReviewCaptureResult;
     expect(reviewRows(saved).map(row => row.room)).toEqual(["Whole job", "Practice job"]);
+  });
+  it("QD-07: shows the line total and labels the rate 'each' when a quantity multiplies it", () => {
+    expect(draftPriceLabel({ quantity: "6", unitPricePence: 5000 })).toBe("£300.00 (6 × £50.00 each)");
+    expect(draftPriceLabel({ quantity: "1", unitPricePence: 20000 })).toBe("£200.00");
+    expect(draftPriceLabel({ quantity: "2.5", unitPricePence: 1000 })).toBe("£25.00 (2.5 × £10.00 each)");
+    expect(draftPriceLabel({ quantity: null, unitPricePence: 5000 })).toBe("£50.00");
+    expect(draftPriceLabel({ quantity: "six", unitPricePence: 5000 })).toBe("£50.00 each");
+    expect(draftPriceLabel({ quantity: "6", unitPricePence: null })).toBe("Price needed");
+    expect(draftPriceLabel({ quantity: "1", unitPricePence: 123456 })).toBe("£1,234.56");
   });
 });
