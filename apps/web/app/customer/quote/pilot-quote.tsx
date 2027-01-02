@@ -1,8 +1,8 @@
 "use client";
 // CW-47 / CW-31: the page a real pilot customer sees when they open the link in their builder's email.
 // Firm first, then the job, each line with its price, one total, the legal cancellation text word for word,
-// and one large button. No ids, practice or sign-in wording. Nothing here takes a payment.
-import { useEffect, useState } from "react";
+// and a final check before acceptance. No ids, practice or sign-in wording. Nothing here takes a payment.
+import { useEffect, useRef, useState } from "react";
 import { SPOKEN_NOTES_LINE, roomTotals, type CustomerQuoteDocument, type QuoteDocument } from "@jobguard/core";
 import styles from "./pilot-quote.module.css";
 
@@ -26,11 +26,11 @@ export function pilotQuoteRooms(d: CustomerQuoteDocument): { name: string | null
   }));
 }
 
-/** The money rows: Subtotal and Discount only when there is a discount, VAT only when VAT is charged, then one total. */
-export function pilotQuoteTotals(d: Pick<CustomerQuoteDocument, "subtotalPence" | "discountPence" | "taxPence" | "totalPence">): { label: string; value: string; total?: true }[] {
+/** Show the stored net after any discount, just before VAT. */
+export function pilotQuoteTotals(d: Pick<CustomerQuoteDocument, "subtotalPence" | "discountPence" | "netPence" | "taxPence" | "totalPence">): { label: string; value: string; total?: true }[] {
   return [
     ...(d.discountPence > 0 ? [{ label: "Subtotal", value: gbp(d.subtotalPence) }, { label: "Discount", value: `−${gbp(d.discountPence)}` }] : []),
-    ...(d.taxPence > 0 ? [{ label: "VAT", value: gbp(d.taxPence) }] : []),
+    ...(d.taxPence > 0 ? [{ label: "Job subtotal before VAT", value: gbp(d.netPence) }, { label: "VAT", value: gbp(d.taxPence) }] : []),
     { label: d.taxPence > 0 ? "Total including VAT" : "Total (no VAT charged)", value: gbp(d.totalPence), total: true as const },
   ];
 }
@@ -40,6 +40,8 @@ export function pilotLinkEnded(status: number): boolean { return status >= 400 &
 
 export default function PilotCustomerQuote() {
   const [view, setView] = useState<View>(), [problem, setProblem] = useState<string>(), [busy, setBusy] = useState(false), [commandId, setCommandId] = useState<string>(), [justAccepted, setJustAccepted] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const submitting = useRef(false);
   /** Outside review P2: only a refusal means the link has ended; a server or connection failure can be retried. */
   async function read(): Promise<View | null> {
     const jobId = new URLSearchParams(window.location.search).get("job");
@@ -52,10 +54,11 @@ export default function PilotCustomerQuote() {
     void read().then(next => { if (next) setView(next); }).catch(() => setProblem(UNAVAILABLE));
   }, []);
   async function accept() {
-    if (!view?.quote || busy) return;
+    if (!confirming || !view?.quote || submitting.current) return;
+    submitting.current = true;
     setBusy(true); setProblem(undefined);
-    const id = commandId ?? crypto.randomUUID(); setCommandId(id);
     try {
+      const id = commandId ?? crypto.randomUUID(); setCommandId(id);
       const response = await fetch("/api/customer-portal/quote-accept", { method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", body: JSON.stringify({ version: "customer-quote-acceptance.v1", commandId: id, jobId: view.jobId, expectedJobRevision: view.jobRevision, target: { kind: "quote", id: view.quote.id, revision: view.quote.revision, hash: view.quote.hash } }) });
       // Outside review P2: show the acceptance the server stored (its time, not this phone's clock).
       if (response.ok) {
@@ -66,8 +69,8 @@ export default function PilotCustomerQuote() {
           : { ...view, status: "accepted", pilot: { jobTitle: view.pilot?.jobTitle ?? "", acceptedAt: null } });
       }
       else setProblem("We couldn't record your acceptance. Reload this page to see the latest quote, or ask your builder to send a new link.");
-    } catch { setProblem("We couldn't confirm your acceptance. Check your connection and tap Accept again."); }
-    finally { setBusy(false); }
+    } catch { setProblem("We couldn't confirm your acceptance. Check your connection and tap Confirm and accept again."); }
+    finally { submitting.current = false; setBusy(false); }
   }
   const d = view?.quote?.document, firm = d?.issuer.name;
   const site = d?.jobParties ? [d.jobParties.site.unit, ...d.jobParties.site.addressLines, d.jobParties.site.town, d.jobParties.site.postcode].filter(Boolean).join(", ") : d?.customer.address.join(", ");
@@ -106,7 +109,13 @@ export default function PilotCustomerQuote() {
       {problem && <p className={styles.problem} role="alert">{problem}</p>}
       {accepted && <div className={styles.accepted} role="status"><strong>{acceptedAt ? `You accepted this quote on ${day(acceptedAt)}.` : "You accepted this quote."}</strong><p>{firm} will be in touch about a start date.</p></div>}
       {!accepted && view.status !== "quoting" && <p className={styles.notice} role="status">This quote can no longer be accepted online. Contact {firm} about it.</p>}
-      {view.status === "quoting" && <button type="button" className={styles.accept} disabled={busy} onClick={() => void accept()}>{busy ? "Accepting…" : "Accept this quote"}</button>}
+      {view.status === "quoting" && (confirming
+        ? <section aria-labelledby="pq-check" className={styles.check}>
+            <h2 id="pq-check" className={styles.h2}>Accept this quote from {firm} for {gbp(d.totalPence)}?</h2>
+            <button type="button" autoFocus aria-describedby="pq-check" disabled={busy} onClick={() => setConfirming(false)}>Go back</button>
+            <button type="button" className={styles.accept} disabled={busy} onClick={() => void accept()}>{busy ? "Accepting…" : "Confirm and accept"}</button>
+          </section>
+        : <button type="button" className={styles.accept} onClick={() => setConfirming(true)}>Accept this quote</button>)}
     </article>}
   </main>;
 }

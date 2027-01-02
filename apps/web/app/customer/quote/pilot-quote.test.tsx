@@ -11,6 +11,10 @@ const hooks = vi.hoisted(() => ({
     if (!(index in hooks.cells)) hooks.cells[index] = initial;
     return [hooks.cells[index], (value: unknown) => { hooks.cells[index] = value; }];
   },
+  useRef(initial: unknown) {
+    const index = hooks.cursor++;
+    return hooks.cells[index] ??= { current: initial };
+  },
   useEffect(effect: () => void) {
     const index = hooks.cursor++;
     if (!(index in hooks.cells)) { hooks.cells[index] = true; hooks.effects.push(effect); }
@@ -54,6 +58,7 @@ it("puts the firm first, then the job, each line with its price and one total in
   expect(html.indexOf("Bramble Builders")).toBeLessThan(html.indexOf("Kitchen refit"));
   expect(html).toContain("2 Home Road, Leeds, LS1 1AA");
   expect(html).toContain("Strip out kitchen"); expect(html).toContain("£400.00"); expect(html).toContain("£600.00");
+  expect(html).toMatch(/<dt>Job subtotal before VAT<\/dt><dd>£1,000.00<\/dd><\/div><div[^>]*><dt>VAT<\/dt>/u);
   expect(html).toContain("Total including VAT"); expect(html).toContain("£1,200.00");
   expect(html).not.toContain("Subtotal"); expect(html).not.toContain("Discount");
   expect(html).toContain("What this price includes and doesn&#x27;t");
@@ -81,7 +86,17 @@ it("accepts the exact quote once and then shows the accepted state", async () =>
   const sent: Record<string, unknown>[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, options: RequestInit) => { if (url.endsWith("quote-accept")) { sent.push(JSON.parse(options.body as string)); return ok({}); } return ok(view()); }));
   vi.stubGlobal("crypto", { randomUUID: () => "11111111-2222-4333-8444-555555555555" });
-  buttons(await mount())[0]!.props.onClick!(); await settle();
+  buttons(await mount())[0]!.props.onClick!();
+  expect(sent).toEqual([]);
+  expect(renderToStaticMarkup(render())).toContain("Accept this quote from Bramble Builders for £1,200.00?");
+  const [back, confirm] = buttons(render());
+  expect([back!.props.children, confirm!.props.children]).toEqual(["Go back", "Confirm and accept"]);
+  back!.props.onClick!();
+  expect(buttons(render()).map(button => button.props.children)).toEqual(["Accept this quote"]);
+  expect(sent).toEqual([]);
+  buttons(render())[0]!.props.onClick!();
+  const submit = buttons(render()).at(-1)!.props.onClick!;
+  submit(); submit(); await settle();
   expect(sent).toEqual([expect.objectContaining({ version: "customer-quote-acceptance.v1", jobId: "fictional-job", expectedJobRevision: 3, target: { kind: "quote", id: "d1", revision: 2, hash: "f".repeat(64) } })]);
   // The stale re-read still says quoting, so it shows the acceptance with no date (outside review A9.4).
   expect(renderToStaticMarkup(render())).toContain("You accepted this quote.");
@@ -92,8 +107,14 @@ it("says the link has expired when the quote can't be read", async () => {
   expect(renderToStaticMarkup(await mount())).toContain(EXPIRED);
 });
 
-it("shows Subtotal and Discount only with a discount, and no VAT for a firm that charges none", () => {
-  expect(pilotQuoteTotals({ subtotalPence: 100000, discountPence: 5000, taxPence: 0, totalPence: 95000 })).toEqual([
+it("shows the discounted net before VAT and omits the net row without VAT", () => {
+  expect(pilotQuoteTotals({ ...document, discountPence: 5000, netPence: 95000, taxPence: 19000, totalPence: 114000 })).toEqual([
+    { label: "Subtotal", value: "£1,000.00" }, { label: "Discount", value: "−£50.00" },
+    { label: "Job subtotal before VAT", value: "£950.00" }, { label: "VAT", value: "£190.00" },
+    { label: "Total including VAT", value: "£1,140.00", total: true }]);
+  expect(pilotQuoteTotals({ ...document, taxPence: 0, totalPence: 100000 })).toEqual([
+    { label: "Total (no VAT charged)", value: "£1,000.00", total: true }]);
+  expect(pilotQuoteTotals({ subtotalPence: 100000, discountPence: 5000, netPence: 95000, taxPence: 0, totalPence: 95000 })).toEqual([
     { label: "Subtotal", value: "£1,000.00" }, { label: "Discount", value: "−£50.00" }, { label: "Total (no VAT charged)", value: "£950.00", total: true }]);
 });
 
@@ -109,7 +130,8 @@ it("outside review P2: after accepting, the date shown is the one the server sto
     return ok(accepted ? view({ status: "accepted", pilot: { jobTitle: "Kitchen refit", acceptedAt: "2026-12-19T10:00:00Z" } }) : view());
   }));
   vi.stubGlobal("crypto", { randomUUID: () => "11111111-2222-4333-8444-555555555555" });
-  buttons(await mount())[0]!.props.onClick!(); await settle(); await settle();
+  buttons(await mount())[0]!.props.onClick!();
+  buttons(render()).at(-1)!.props.onClick!(); await settle(); await settle();
   expect(renderToStaticMarkup(render())).toContain("19 December 2026");
 });
 
@@ -128,7 +150,8 @@ it("outside review A9.4: if the re-read after accepting fails, it says accepted 
     return ok(view());
   }));
   vi.stubGlobal("crypto", { randomUUID: () => "11111111-2222-4333-8444-555555555555" });
-  buttons(await mount())[0]!.props.onClick!(); await settle(); await settle();
+  buttons(await mount())[0]!.props.onClick!();
+  buttons(render()).at(-1)!.props.onClick!(); await settle(); await settle();
   const html = renderToStaticMarkup(render());
   expect(html).toContain("You accepted this quote.");
   expect(html).not.toMatch(/accepted this quote on/u);
