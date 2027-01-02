@@ -64,3 +64,24 @@ test("CW-09 Work at 360px: one stage open, the rest one-line headers, every sect
     await expect(page.locator("#practice-tools")).toBeVisible({ timeout: 90_000 });
   } finally { await context.close(); }
 });
+
+test("a draft Work page loads saved progress without reading Final Check", { timeout: 600_000 }, async () => {
+  const context = await v2Context(browser, storageState, 360);
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(120_000);
+    await page.goto(`${origin}/jobs/new`);
+    await page.getByLabel("Work details").fill("JOB: Early read practice\nITEM: Paint the hall | £250");
+    await page.getByRole("button", { name: "Make my draft", exact: true }).click();
+    await page.getByRole("button", { name: "Check and edit my draft", exact: true }).click();
+    await page.waitForURL(url => /\/jobs\/[0-9a-f-]{36}\/review$/u.test(url.pathname));
+    const draft = new URL(page.url()).pathname.split("/")[2];
+    const checks = [];
+    page.on("request", request => {
+      if (new URL(request.url()).pathname === `/api/jobs/${draft}/final-check`) checks.push(request.method());
+    });
+    await page.goto(`${origin}/jobs/${draft}/work`);
+    await expect(page.locator("main#captured-job-workspace").getByTestId("uiwire15-continue")).toBeAttached({ timeout: 120_000 });
+    assert.deepEqual(checks, []);
+  } finally { await context.close(); }
+});

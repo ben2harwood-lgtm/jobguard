@@ -267,3 +267,24 @@ it("Q153: on a V2 job page the final account and lock come from one close-out re
     expect(paths.filter(path => path.includes("/final-account"))).toEqual([]);
   } finally { closeOut.v2 = false; }
 });
+
+it.each(["draft", "quoting", "accepted", "lost"])("V2 skips Final Check for a %s job", async status => {
+  closeOut.v2 = true;
+  try {
+    const { html, fetch } = await journey(status);
+    expect(html).toContain("Continue this job");
+    expect(fetch).not.toHaveBeenCalledWith(`/api/jobs/${jobId}/final-check`, expect.anything());
+  } finally { closeOut.v2 = false; }
+});
+
+it.each(["live", "invoiced", "paid"])("V2 reads Final Check for a %s job", async status => {
+  closeOut.v2 = true;
+  try {
+    const { fetch } = await journey(status, 200, "", jobId, {
+      variations: { status: 200, body: { version: 1, environment: "synthetic_demo", jobId,
+        baselinePence: 90000, capPence: 0, parentScopeItemId: jobId,
+        approvedAdditionsPence: 0, approvedOmissionsPence: 0, pendingExtrasPence: 0, variations: [] } },
+    });
+    expect(fetch).toHaveBeenCalledWith(`/api/jobs/${jobId}/final-check`, expect.objectContaining({ cache: "no-store" }));
+  } finally { closeOut.v2 = false; }
+});
