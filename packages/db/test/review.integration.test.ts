@@ -78,6 +78,29 @@ it("refuses to confirm two accepted rows that overlap through a retired ancestor
     expect((await db.$client.query(`SELECT status FROM app.job WHERE id=$1`, [review.jobId])).rows[0].status).toBe("draft");
   });
 });
+// QD-05 (#1132 review #10): combine two rows, then split the combined row. Confirmation keeps the combined row's own
+// edges, so each accepted part traces through it to both rows the customer first described.
+it("QD-05: a combined row that is later split keeps its lineage to both originals on confirmation", async () => {
+  const { review } = await fixture();
+  const a = review.lines[0]!, human = (description: string, parents: string[], disposition: ProposalReview["lines"][number]["disposition"] = "accepted") =>
+    ({ ...a, id: randomUUID(), scopeItemId: randomUUID(), origin: "human" as const, description, sourceExcerpt: null, disposition, parentScopeItemIds: parents });
+  const b = human("Protect the floor", [], "merged");
+  const combined = human("Fit cabinets + Protect the floor", [a.scopeItemId, b.scopeItemId], "split");
+  const part1 = human("Fit cabinets + Protect the floor — part A", [combined.scopeItemId]);
+  const part2 = human("Fit cabinets + Protect the floor — part B", [combined.scopeItemId]);
+  const repository = new ProposalReviewRepository(runtime);
+  const saved = await repository.save(context, { ...review, lines: [{ ...a, disposition: "merged" }, b, combined, part1, part2] }, 0);
+  await new UserCommandDispatcher(runtime).dispatch(context, command(saved), new ConfirmProposalReview(saved));
+  await withTenant(runtime, context, async db => {
+    const edges = (await db.$client.query(`SELECT parent_scope_item_id parent, child_scope_item_id child, kind FROM app.scope_lineage WHERE job_id=$1`, [review.jobId])).rows;
+    expect(edges).toEqual(expect.arrayContaining([
+      { parent: a.scopeItemId, child: combined.scopeItemId, kind: "merge" }, { parent: b.scopeItemId, child: combined.scopeItemId, kind: "merge" },
+      { parent: combined.scopeItemId, child: part1.scopeItemId, kind: "split" }, { parent: combined.scopeItemId, child: part2.scopeItemId, kind: "split" },
+    ]));
+    expect(edges).toHaveLength(4);
+    expect((await db.$client.query(`SELECT state FROM app.scope_identity WHERE id=$1`, [combined.scopeItemId])).rows[0].state).toBe("retired");
+  });
+});
 // #1148 desktop review 7313784585: a direct save where a merged A+B row is accepted while A's split parts are also
 // accepted is refused at confirmation (packages/core overlappingCountedRows), with nothing confirmed.
 it("refuses to confirm a merged A+B row beside A's accepted split parts", async () => {

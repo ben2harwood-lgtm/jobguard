@@ -72,13 +72,16 @@ export function combineLabel(count: number, price: ReturnType<typeof combinedPri
 
 export function splitBeforeLabel(parentTotal: number | null, quantity: string | null = null, unit: string | null = null): string {
   const before = parentTotal === null ? "Before the split: this row had no price" : `Before the split: ${pounds(parentTotal)} for the whole row`;
-  const share = splitChildQuantity(quantity) === null ? ` · ${[quantity!.trim(), unit?.trim()].filter(Boolean).join(" ")} to share between the parts` : "";
+  const share = splitChildQuantity(quantity, unit) === null ? ` · ${[quantity!.trim(), unit?.trim()].filter(Boolean).join(" ")} to share between the parts` : "";
   return before + share;
 }
 /** Second desktop review P2-7: a split part never inherits a measured quantity, or six doors split in two are quoted as twelve.
- * One item stays one item each; anything else is left for the builder to share out before the parts can be accepted. */
-export function splitChildQuantity(quantity: string | null): string | null {
-  return quantity === null || quantity.trim() === "1" ? "1" : null;
+ * One item stays one item each; anything else is left for the builder to share out before the parts can be accepted.
+ * QD-05 (#1132 review #8): one measured unit (1 day, 1 m²) is shared out too, or a day split into morning and afternoon
+ * is quoted as two days. */
+export function splitChildQuantity(quantity: string | null, unit: string | null = null): string | null {
+  const measured = unit !== null && unit.trim() !== "" && unit.trim() !== "item";
+  return quantity === null || (quantity.trim() === "1" && !measured) ? "1" : null;
 }
 
 const wholeJobQuestion = /^You said “(.+)”\. Add a price to each line, or put it on one line\.$/u;

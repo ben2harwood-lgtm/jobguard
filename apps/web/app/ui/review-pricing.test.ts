@@ -56,6 +56,13 @@ describe("combine and split never invent a figure", () => {
     expect(splitChildQuantity("6")).toBeNull();
     expect(splitChildQuantity("1")).toBe("1");
     expect(splitChildQuantity(null)).toBe("1");
+    // QD-05: one measured unit is shared out too, so a day split into morning and afternoon is not quoted as two days.
+    expect(splitChildQuantity("1", "day")).toBeNull();
+    expect(splitChildQuantity("1", "m²")).toBeNull();
+    expect(splitChildQuantity("1", "item")).toBe("1");
+    expect(splitChildQuantity("1", "")).toBe("1");
+    expect(splitBeforeLabel(18000, "1", "day")).toBe("Before the split: £180.00 for the whole row · 1 day to share between the parts");
+    expect(splitBeforeLabel(18000, "1", "item")).toBe("Before the split: £180.00 for the whole row");
     const parent = { ...row("p", "6", 5000, "split"), unit: "door" };
     const parts = [row("a", null, null, "proposed", ["p"]), row("b", null, null, "proposed", ["p"])];
     expect(originNote(parts[0]!, [parent, ...parts])).toBe("Before the split: £300.00 for the whole row · 6 door to share between the parts");
