@@ -1,13 +1,14 @@
 -- v2-after: 2274_v2_pilot_identity, 2275_v2_pilot_first_owner
 -- ACCOUNT-DELETE (RED, sign-in and personal data). A builder deletes their own account from the app or the web page.
--- identity.v2_delete_own_account(session digest), called only by the identity login for the signed-in person:
+-- identity.v2_delete_own_account(session digest, address on the page), called only by the identity login for the signed-in person:
 --  1. ends their membership of each firm; if they were a firm's last owner, every membership of that firm ends;
 --  2. ends every sign-in they have open;
 --  3. erases their email address: the sign-in record and its codes are deleted, and each invitation keeps its row
 --     with the address replaced by its own 'deleted-<invitation id>@deleted.invalid';
 --  4. writes one append-only row with ids only, so a restored backup can have the deletion applied again.
--- The sign-in must be at most 10 minutes old, so a phone left signed in can't be used to delete the account.
--- A closed firm stays closed: control_plane.v2_closed_firm_guard refuses any new or revived membership of it.
+-- The sign-in must be at most 10 minutes old, so a phone left signed in can't be used to delete the account, and the
+-- address the person was shown must be the signed-in person's own.
+-- A closed firm stays closed: control_plane.v2_closed_firm_guard refuses any new, revived or moved membership of it.
 -- Job, quote and accounting records are NOT deleted here (docs/operations/account-deletion.md says when they go).
 BEGIN;
 
@@ -37,6 +38,10 @@ BEGIN
     LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
   BEGIN
     IF NEW.revoked_at IS NOT NULL THEN RETURN NEW; END IF;
+    -- Under any other isolation the check after the wait would still read the time before it.
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+      RAISE EXCEPTION 'MEMBERSHIP_NEEDS_READ_COMMITTED' USING ERRCODE = '25000';
+    END IF;
     PERFORM pg_advisory_xact_lock(hashtextextended(NEW.tenant_id::text, 54));
     IF EXISTS (SELECT FROM control_plane.v2_account_deletion d WHERE NEW.tenant_id = ANY (d.closed_tenant_ids)) THEN
       RAISE EXCEPTION 'FIRM_CLOSED' USING ERRCODE = '42501';
@@ -48,8 +53,8 @@ BEGIN
   CREATE TRIGGER v2_closed_firm_guard BEFORE INSERT ON app.membership
     FOR EACH ROW EXECUTE FUNCTION control_plane.v2_closed_firm_guard();
   DROP TRIGGER IF EXISTS v2_closed_firm_revive_guard ON app.membership;
-  CREATE TRIGGER v2_closed_firm_revive_guard BEFORE UPDATE OF revoked_at ON app.membership
-    FOR EACH ROW WHEN (OLD.revoked_at IS NOT NULL AND NEW.revoked_at IS NULL) EXECUTE FUNCTION control_plane.v2_closed_firm_guard();
+  CREATE TRIGGER v2_closed_firm_revive_guard BEFORE UPDATE OF revoked_at, tenant_id ON app.membership
+    FOR EACH ROW WHEN (NEW.revoked_at IS NULL AND (OLD.revoked_at IS NOT NULL OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id)) EXECUTE FUNCTION control_plane.v2_closed_firm_guard();
 
   -- 0111's rule stays: an invitation is immutable except for its one acceptance. The one addition: its address may
   -- be replaced by that invitation's own tombstone, with every other column unchanged. A tombstone is never accepted.
@@ -67,7 +72,7 @@ BEGIN
     RETURN NEW;
   END $fn$;
 
-  CREATE OR REPLACE FUNCTION identity.v2_delete_own_account(p_session_digest char(64)) RETURNS jsonb
+  CREATE OR REPLACE FUNCTION identity.v2_delete_own_account(p_session_digest char(64), p_address text) RETURNS jsonb
     LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
   DECLARE
     s identity.session;
@@ -80,6 +85,7 @@ BEGIN
     closed uuid[] := '{}';
     gone uuid;
     receipt uuid := gen_random_uuid();
+    checked_at timestamptz;
   BEGIN
     IF current_setting('transaction_isolation') <> 'read committed' THEN
       RAISE EXCEPTION 'ACCOUNT_DELETE_REFUSED' USING ERRCODE = '42501';
@@ -104,9 +110,14 @@ BEGIN
     IF NOT EXISTS (SELECT FROM identity.user_email e WHERE e.user_id = s.user_id AND e.email = address) THEN
       RAISE EXCEPTION 'UNAUTHENTICATED' USING ERRCODE = '28000';
     END IF;
+    -- The page showed one address. If another account has signed in on this browser since, nobody confirmed deleting it.
+    IF p_address IS DISTINCT FROM address THEN
+      RAISE EXCEPTION 'ACCOUNT_DELETE_SIGN_IN_AGAIN' USING ERRCODE = '42501';
+    END IF;
     -- The time the code was accepted, from the sign-in's own log row.
+    checked_at := clock_timestamp();
     IF NOT EXISTS (SELECT FROM identity.security_event e WHERE e.subject_id = s.id AND e.event_type = 'session.issued'
-      AND e.created_at > clock_timestamp() - interval '10 minutes') THEN
+      AND e.created_at BETWEEN checked_at - interval '10 minutes' AND checked_at) THEN
       RAISE EXCEPTION 'ACCOUNT_DELETE_SIGN_IN_AGAIN' USING ERRCODE = '42501';
     END IF;
     -- Removed from the firm meanwhile: there is no membership left to end. Anything else new needs a person.
@@ -131,9 +142,16 @@ BEGIN
       PERFORM set_config('app.tenant_id', t::text, true);
       -- Lock every live membership first, then decide who is the last owner. Key 54 keeps new ones out.
       PERFORM 1 FROM app.membership m WHERE m.tenant_id = t AND m.revoked_at IS NULL ORDER BY m.id FOR UPDATE;
+      -- Removed or run out while waiting: nothing is decided on a membership that is no longer live.
+      checked_at := clock_timestamp();
+      IF NOT EXISTS (SELECT FROM app.membership m WHERE m.tenant_id = t AND m.id = actor AND m.identity_user_id = s.user_id
+        AND m.revoked_at IS NULL AND (m.expires_at IS NULL OR m.expires_at > checked_at)
+        AND NOT EXISTS (SELECT FROM app.contractor_membership_revocation r WHERE (r.tenant_id, r.membership_id) = (m.tenant_id, m.id))) THEN
+        RAISE EXCEPTION 'ACCOUNT_DELETE_SIGN_IN_AGAIN' USING ERRCODE = '42501';
+      END IF;
       last_owner := EXISTS (SELECT FROM app.membership m WHERE m.tenant_id = t AND m.id = actor AND m.role = 'owner')
         AND NOT EXISTS (SELECT FROM app.membership m WHERE m.tenant_id = t AND m.id <> actor AND m.role = 'owner'
-          AND m.revoked_at IS NULL AND (m.expires_at IS NULL OR m.expires_at > clock_timestamp())
+          AND m.revoked_at IS NULL AND (m.expires_at IS NULL OR m.expires_at > checked_at)
           AND NOT EXISTS (SELECT FROM app.contractor_membership_revocation r WHERE (r.tenant_id, r.membership_id) = (m.tenant_id, m.id)));
       IF last_owner THEN closed := ARRAY[t]; END IF;
       -- Every change to the firm's own rows is made before its one audit entry, whose lock is the firm's audit head.
@@ -168,8 +186,8 @@ BEGIN
     INSERT INTO control_plane.v2_account_deletion(id, identity_user_id, closed_tenant_ids) VALUES (receipt, s.user_id, closed);
     RETURN jsonb_build_object('version', 'identity-account-deleted.v1', 'receipt', receipt);
   END $fn$;
-  REVOKE ALL ON FUNCTION identity.v2_delete_own_account(char) FROM PUBLIC, jobguard_runtime, jobguard_infrastructure, jobguard_worker;
-  GRANT EXECUTE ON FUNCTION identity.v2_delete_own_account(char) TO jobguard_identity;
+  REVOKE ALL ON FUNCTION identity.v2_delete_own_account(char, text) FROM PUBLIC, jobguard_runtime, jobguard_infrastructure, jobguard_worker;
+  GRANT EXECUTE ON FUNCTION identity.v2_delete_own_account(char, text) TO jobguard_identity;
 END $v2$;
 
 COMMIT;

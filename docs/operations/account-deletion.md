@@ -2,7 +2,7 @@
 
 The page is `/delete-account`. It opens from More in the app, and the same web address goes on the Google Play and
 App Store forms. Everyone proves their address with a new code first, even if they're signed in: the database refuses a
-sign-in more than 10 minutes old. Someone who can't get a code emails hello@completeworkshq.co.uk from the address on their account.
+sign-in more than 10 minutes old, and refuses if the address on the page isn't the signed-in person's. Someone who can't get a code emails hello@completeworkshq.co.uk from the address on their account.
 
 ## What goes and what stays
 
@@ -11,7 +11,7 @@ sign-in more than 10 minutes old. Someone who can't get a code emails hello@comp
 | The email address on the sign-in records, its codes and its invitations | Job records: deleted 90 days after the firm closes. If another owner is left, they stay with the firm |
 | Every open sign-in, on every device | Invoices and payments: under the firm's accounting rules |
 | The person's firm membership. If they were the last owner, everyone's, and the firm can never be joined again | Backups: every copy is deleted after 35 days |
-| Certificate drafts, and anything filed under their firm, on the device they used | Which account (by id) was deleted, when, and which firm closed |
+| Certificate drafts on the device they used, if they were already signed in there | Which account (by id) was deleted, when, and which firm closed |
 
 The 90 days and the 35 days are Ben's decisions of 2 January 2027.
 
@@ -34,4 +34,8 @@ The 90 days and the 35 days are Ben's decisions of 2 January 2027.
   one of the two and nothing is half done.
 - `identity.invite_member` takes no lock on the address, so an invitation written at the same moment can keep it until
   the invitation runs out.
+- Any sign-in from the last 10 minutes is enough for the database. The page always asks for a new code, but a code made
+  only for deleting would be stronger.
+- More tests: a sign-in exactly 10 minutes old, an invitation or code check at the same moment as a deletion, a firm
+  that requires single sign-on, and a second firm added while the deletion waits.
 - Prove the migration on a database that already holds firms, not only on a new one.

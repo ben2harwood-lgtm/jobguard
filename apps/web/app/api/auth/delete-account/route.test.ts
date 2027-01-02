@@ -4,7 +4,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("../../../lib/identity-server", () => ({ identityApplication: () => ({ deleteAccount: f.deleteAccount }),
   identityCredentials: async () => ({ sessionToken: "identity", csrfToken: "csrf", origin: "https://practice.invalid" }) }));
 import { POST } from "./route";
-const body = { version: "identity-delete-account.v1", confirm: "DELETE" };
+const body = { version: "identity-delete-account.v1", email: "anna@first.example", confirm: "DELETE" };
 const call = () => POST(new Request("https://practice.invalid/api/auth/delete-account", { method: "POST", body: JSON.stringify(body) }));
 beforeEach(() => { vi.stubEnv("JOBGUARD_LOCAL_V2", "1"); f.deleteAccount.mockReset(); f.deleteAccount.mockResolvedValue({ version: "identity-account-deleted.v1", receipt: "r" }); });
 afterEach(() => vi.unstubAllEnvs());

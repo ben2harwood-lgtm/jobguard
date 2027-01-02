@@ -12,7 +12,7 @@ vi.mock("react", async original => ({
 beforeEach(() => vi.stubGlobal("React", React));
 afterEach(() => vi.unstubAllGlobals());
 // Order of the page's own state: stage, session, email, code, fixture code, typed word, busy, error.
-const firm = { csrfToken: "x", memberships: [{ tenantId: "firm-a", name: "First Builders" }] };
+const firm = { principal: { id: "anna" }, csrfToken: "x", memberships: [{ tenantId: "firm-a", name: "First Builders" }] };
 const show = (stage: string, typed = "") => { state.values = [stage, stage === "confirm" ? firm : null, "anna@first.example", "", "", typed, false, ""]; return renderToStaticMarkup(<DeleteAccount/>); };
 const button = (html: string) => /<button[^>]*>Delete my account<\/button>/u.exec(html)![0];
 
@@ -28,17 +28,18 @@ it("starts with a code, and says whose account it is before the last step", () =
   expect(html).toContain("anna@first.example");
   expect(html).toContain("First Builders");
 });
-it("clears this account's things from the device and leaves another account's alone", () => {
+it("clears certificate drafts only for someone already signed in here, and never touches anything else", () => {
   const memory = (entries: Record<string, string>) => {
     const map = new Map(Object.entries(entries));
     return { map, get length() { return map.size; }, key: (i: number) => [...map.keys()][i] ?? null, getItem: (k: string) => map.get(k) ?? null, removeItem: (k: string) => { map.delete(k); } };
   };
-  const local = memory({ "jobguard-designed-workspace": "firm-a", "jobguard:v2-certificates:job:t": "{}", "cw22.guide.v2:jobs": "{}", "other:firm-b": "kept" });
-  const session = memory({ "walk-3.progress:firm-a": "{}", "walk-3.progress:firm-b": "{}", "interim-draft-command:job-b": "{}" });
-  forgetOnThisDevice(["firm-a"], () => [local, session] as unknown as Storage[]);
-  expect([...local.map.keys()]).toEqual(["cw22.guide.v2:jobs", "other:firm-b"]);
-  expect([...session.map.keys()]).toEqual(["walk-3.progress:firm-b", "interim-draft-command:job-b"]);
-  expect(() => forgetOnThisDevice(["firm-a"], () => { throw new Error("blocked"); })).not.toThrow();
+  const entries = { "jobguard-designed-workspace": "firm-a", "jobguard:v2-certificates:job:t": "{}", "cw22.guide.v2:jobs": "{}", "other": "mentions firm-a and firm-b" };
+  const shared = memory(entries), own = memory(entries);
+  forgetOnThisDevice(false, () => shared as unknown as Storage);
+  expect([...shared.map.keys()]).toEqual(Object.keys(entries));
+  forgetOnThisDevice(true, () => own as unknown as Storage);
+  expect([...own.map.keys()]).toEqual(["jobguard-designed-workspace", "cw22.guide.v2:jobs", "other"]);
+  expect(() => forgetOnThisDevice(true, () => { throw new Error("blocked"); })).not.toThrow();
 });
 it("keeps the button off until DELETE is typed", () => {
   expect(button(show("confirm"))).toContain("disabled");
