@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-attendance-live-guard": {
+      "branches": ["codex/sandbox/cdx-l10-attendance-live-guard"],
+      "allow": [
+        "apps/web/app/api/v2-backend/jobs/[id]/attendance/route.test.ts",
+        "apps/web/app/api/v2-backend/jobs/[id]/attendance/route.ts",
+        "packages/db/src/v2-site-attendance-repository.test.ts",
+        "packages/db/src/v2-site-attendance-repository.ts",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

@@ -4661,11 +4661,11 @@ test("F8: a replayed tap counts once, an edit is the next revision, and the day 
   assert.equal(await count(), 1, "a replayed tap counts once");
   await assert.rejects(attendance.record(jobId, { ...first, onSite: false }), { code: "SITE_ATTENDANCE_COMMAND_CONFLICT" });
   // One command id names one tap: reused on another of the firm's jobs, even concurrently, only one saves.
-  const { draftJob } = await draftForPlan();
-  await assert.rejects(attendance.record(draftJob, first), { code: "SITE_ATTENDANCE_COMMAND_CONFLICT" });
+  const { jobId: otherJob } = await pxLiveJob();
+  await assert.rejects(attendance.record(otherJob, first), { code: "SITE_ATTENDANCE_COMMAND_CONFLICT" });
   const shared = tapCommand(today);
-  const raced = await Promise.allSettled([attendance.record(jobId, shared), attendance.record(draftJob, shared),
-    attendance.record(draftJob, { ...shared, note: "Changed" })]);
+  const raced = await Promise.allSettled([attendance.record(jobId, shared), attendance.record(otherJob, shared),
+    attendance.record(otherJob, { ...shared, note: "Changed" })]);
   assert.equal(raced.filter(result => result.status === "fulfilled").length, 1);
   for (const result of raced.filter(result => result.status === "rejected")) {
     assert.equal(result.reason.code, "SITE_ATTENDANCE_COMMAND_CONFLICT");
@@ -4807,6 +4807,41 @@ test("F8: the attendance route answers the signed-in builder and refuses typed c
   assert.equal((await json(await request(path, { cookies: outsider.cookies, body: tapCommand(view.today) }), 404)).code,
     "NOT_FOUND");
   assert.equal((await request(`/jobs/${jobId}/records`, { cookies })).status, 200);
+});
+
+// cdx-l10-attendance-live-guard
+test("F8: non-live jobs refuse attendance through the application and HTTP without a tap or audit event", async () => {
+  const { sessionId, cookies } = await signIn("builder");
+  const today = await londonToday();
+  const { draftJob } = await draftForPlan();
+  const { draftJob: accepted } = await pxAcceptedJob();
+  for (const id of [draftJob, accepted]) {
+    const command = tapCommand(today);
+    await assert.rejects(attendanceApp(sessionId).record(id, command), { code: "SITE_ATTENDANCE_JOB_NOT_LIVE" });
+    const response = await request(`/api/v2-backend/jobs/${id}/attendance`, { cookies, body: command });
+    assert.deepEqual(await json(response, 409), { code: "SITE_ATTENDANCE_JOB_NOT_LIVE" });
+    assert.equal((await admin.query(`SELECT 1 FROM ${attendanceTable} WHERE job_id = $1`, [id])).rowCount, 0);
+    assert.deepEqual(await attendanceEvents(id), []);
+  }
+});
+
+test("F8: an exact attendance replay after invoicing is refused without another tap or audit event", async () => {
+  const { jobId, sessionId } = await pxLiveJob();
+  const attendance = attendanceApp(sessionId);
+  const command = tapCommand(await londonToday());
+  const counts = async () => ({
+    taps: (await admin.query(`SELECT 1 FROM ${attendanceTable} WHERE job_id = $1`, [jobId])).rowCount,
+    events: (await attendanceEvents(jobId)).length,
+  });
+  assert.equal((await attendance.record(jobId, command)).revision, 1);
+  const before = await counts();
+  assert.deepEqual(before, { taps: 1, events: 1 });
+
+  const { rows: [job] } = await admin.query(`SELECT (app.transition_job(tenant_id, id, revision,
+    'invoiced', 'issue_invoice')).status FROM app.job WHERE tenant_id = $1 AND id = $2`, [DEMO_TENANT_ID, jobId]);
+  assert.equal(job.status, "invoiced");
+  await assert.rejects(attendance.record(jobId, command), { code: "SITE_ATTENDANCE_JOB_NOT_LIVE" });
+  assert.deepEqual(await counts(), before);
 });
 
 // V2-C6 (Q70): the builder adds a line to a priced quote before it is sent. The line is a new confirmed
