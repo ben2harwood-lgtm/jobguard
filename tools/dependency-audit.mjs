@@ -66,6 +66,22 @@ const forgeException = ([advisory, severity, patched]) => Object.freeze({
   expires: "2027-01-11",
 });
 
+// The two glob advisories below reach only the glob 14.0.9 copy under apps/api's @nestjs/cli (build tooling). Their one
+// fix, 15.0.14, was published on 25 Dec 2026, so it is inside the 14-day minimumReleaseAge until 8 Jan.
+const GLOB_ADVISORIES = [
+  ["GHSA-ph72-6qx5-m2gq", "moderate", ">=15.0.5"],
+  ["GHSA-w4g8-mp59-hhc3", "low", ">=15.0.14"]
+];
+const globException = ([advisory, severity, patched]) => Object.freeze({
+  advisory,
+  module: "glob",
+  severity,
+  patched,
+  pathPrefix: "apps__api>@nestjs/cli>",
+  reason: "the one fix, glob 15.0.14 (published 25 Dec 2026), is inside the 14-day release-age rule until 8 Jan; build tooling only (the one glob 14.0.9 copy under apps/api's @nestjs/cli, never shipped at runtime); any other path reported fails the scan; bump glob for @nestjs/cli by 9 Jan 2027; Ben chose a dated exception to 9 Jan, 2 Jan 2027",
+  expires: "2027-01-09",
+});
+
 export const AUDIT_EXCEPTIONS = Object.freeze([Object.freeze({
   advisory: "GHSA-fc5q-39xc-vjpf",
   module: "picomatch",
@@ -93,7 +109,7 @@ export const AUDIT_EXCEPTIONS = Object.freeze([Object.freeze({
   pathPrefix: "apps__api>@nestjs/cli>",
   reason: "fix 11.0.10 is inside the 14-day release-age rule until 14 Dec; build/dev tooling only: the audit reports the apps/api @nestjs/cli path, and the same minimatch 11.0.9 copy is also reached through glob under react-native and OpenNext, which are dev/build tooling too and never shipped at runtime; any other path reported fails the scan; bump due 14 Dec 2026; Ben full-autonomy 30 Nov 2026",
   expires: "2026-12-16",
-}), ...FORGE_ADVISORIES.map(forgeException), ...TAR_ADVISORIES.map(tarException)]);
+}), ...FORGE_ADVISORIES.map(forgeException), ...TAR_ADVISORIES.map(tarException), ...GLOB_ADVISORIES.map(globException)]);
 
 function applicableExceptions(report, counts, now) {
   if (!Number.isFinite(now.getTime())) return;
