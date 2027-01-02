@@ -33,6 +33,8 @@ const tourSteps = [
 
 async function responseJson(response: Response) { if (!response.ok) { const body = await response.json().catch(() => ({})) as { code?: string }; const code = ["UNAUTHENTICATED", "TENANT_FORBIDDEN", "NOT_FOUND"].includes(body.code ?? "") ? body.code as "UNAUTHENTICATED" | "TENANT_FORBIDDEN" | "NOT_FOUND" : "UNAVAILABLE"; throw new UiRequestError(code); } return response.json() as Promise<unknown>; }
 
+/** CW-01 (UX-1): the draft's heading counts its questions; none shows no heading. */
+export const checksHeading = (count: number) => count === 1 ? "One thing to check" : count > 1 ? `${count} things to check` : null;
 export function JobGuardApp({ hasCompanySession = false, blankPractice = false, linkedPractice = false, practiceFirmLabel = "Builder's practice firm" }: { hasCompanySession?: boolean; blankPractice?: boolean; linkedPractice?: boolean; practiceFirmLabel?: string }) {
   const [session,setSession]=useState<SessionView|null>(null), [checking,setChecking]=useState(true), [tenantId,setTenantId]=useState(""), [jobs,setJobs]=useState<JobSummary[]>([]), [decisionCounts,setDecisionCounts]=useState({mandatory:0,advisory:0,pending:0}), [loading,setLoading]=useState(false), [error,setError]=useState<UiRequestError|null>(null), [search,setSearch]=useState(""), [walking,setWalking]=useState(false), [showDecisions,setShowDecisions]=useState(false), [showAccount,setShowAccount]=useState(false), [showVariation,setShowVariation]=useState(false), [showProof,setShowProof]=useState(false), [showFinalAccount,setShowFinalAccount]=useState(false), [showFeeStatement,setShowFeeStatement]=useState(false), [tourStep,setTourStep]=useState<number|null>(null);
   const requestId=useRef(0);
@@ -169,7 +171,7 @@ export function WalkIt({tenantId,close,initialText,mode="example",reviewHref=(id
         <p>Check every line. You can change, remove or add work on the next screen.</p>
         {/* V2-SQ-N: lines under their room headings, in the review screen's order, price on the right. */}
         <div data-testid="draft-rooms">{byRoom(reviewRows(result)).map(group=><section key={group.room} aria-label={group.room}><h3>{group.room}</h3><ol>{group.rows.map(line=><li key={line.id} style={{display:"flex",justifyContent:"space-between",gap:12}}><strong>{line.description}</strong><span style={{marginInlineStart:"auto",textAlign:"right",whiteSpace:"nowrap"}}>{line.unitPricePence===null?"Price needed":`£${(line.unitPricePence/100).toFixed(2)}`}</span></li>)}</ol></section>)}</div>
-        <h3>One thing to check</h3>{result.proposal.questions.map(({question})=><p key={question.value}>? {question.value}</p>)}
+        {checksHeading(result.proposal.questions.length)&&<h3>{checksHeading(result.proposal.questions.length)}</h3>}{result.proposal.questions.map(({question})=><p key={question.value}>? {question.value}</p>)}
         <details><summary>See the original words saved with this draft</summary><pre>{result.source.text}</pre></details>
         <button className={designed?"btn primary wide":"primary wide"} type="button" onClick={()=>location.assign(reviewHref(result.jobId))}>Check and edit my draft</button>
         <p className="helper">Next, approve each line and answer anything Complete Works was unsure about.</p>
