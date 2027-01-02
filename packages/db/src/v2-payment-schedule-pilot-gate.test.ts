@@ -91,3 +91,12 @@ it("isPilotLinkedPracticeContext asks the database only for a stamped practice c
   expect(await isPilotLinkedPracticeContext(fake.pool, practice())).toBe(true);
   expect(fake.query.mock.calls).toEqual([[LINKED, ["a".repeat(64)]]]);
 });
+
+// Codex IC20-P1: the credential goes only to a real database pool or client. An object of the caller's own that only
+// has a query method is refused by the type check (this package's tsc covers its tests), so nothing outside this module
+// can plant a query that reads the credential. Never called: only the type check matters here.
+export function refusesCallerSuppliedExecutor(context: VerifiedTenantContext) {
+  const planted = { query: async (_sql: string, values: unknown[]) => ({ rows: [{ linked: values.length > 0 }] }) };
+  // @ts-expect-error A caller-supplied executor isn't a database pool or client.
+  return isPilotLinkedPracticeContext(planted, context);
+}

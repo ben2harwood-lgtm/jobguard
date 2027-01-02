@@ -20193,19 +20193,25 @@ const prcSent = async () => (await admin.query("SELECT count(*)::int AS outbox F
 // rehearsal's, so the proof marks it as the pilot for the length of this test only (and admits the builder's linked
 // sign-in), through a pool of its own so no pilot answer is remembered by the shared pools, and puts both back after.
 const pscOutbox = async () => (await admin.query("SELECT count(*)::int AS n FROM app.action_outbox")).rows[0].n;
-async function pscAsPilotDatabase(sessionId, work) {
-  const { rows: [before] } = await admin.query("SELECT mode FROM app.v2_deployment WHERE singleton");
-  // A pilot sign-in is a pilot_no_charge identity session: the builder's linked sign-in becomes one for this test.
-  const { rows: [{ parent }] } = await admin.query(`SELECT parent_session_id AS parent FROM control_plane.identity_practice_credential
-    WHERE token_digest = encode(sha256(convert_to($1, 'UTF8')), 'hex')`, [sessionId]);
-  const stamp = async environment => {
+// Codex IC20-P2-3: admission is the pilot's own rule narrowed to named firms, not "admit everyone". The stand-in admits a
+// linked sign-in only for the firm and membership its credential belongs to, so another firm's linked sign-in stays out.
+const pscCredential = async sessionId => (await admin.query(`SELECT parent_session_id AS parent, identity_tenant_id AS tenant,
+  membership_id AS membership FROM control_plane.identity_practice_credential
+  WHERE token_digest = encode(sha256(convert_to($1, 'UTF8')), 'hex')`, [sessionId])).rows[0];
+async function pscAsPilotDatabase(sessionIds, work) {
+  const credentials = await Promise.all(sessionIds.map(pscCredential));
+  // A pilot sign-in is a pilot_no_charge identity session: each linked sign-in here becomes one for this test.
+  const { rows: parents } = await admin.query("SELECT id, environment FROM identity.session WHERE id = ANY($1::uuid[])",
+    [credentials.map(credential => credential.parent)]);
+  assert.equal(parents.length, sessionIds.length, "each linked sign-in has its identity session");
+  const stamp = async (id, environment) => {
     await admin.query("ALTER TABLE identity.session DISABLE TRIGGER USER");
-    try { await admin.query("UPDATE identity.session SET environment = $2 WHERE id = $1", [parent, environment]); }
+    try { await admin.query("UPDATE identity.session SET environment = $2 WHERE id = $1", [id, environment]); }
     finally { await admin.query("ALTER TABLE identity.session ENABLE TRIGGER USER"); }
   };
+  const { rows: [before] } = await admin.query("SELECT mode FROM app.v2_deployment WHERE singleton");
   const { rows: [allowed] } = await admin.query(`SELECT pg_get_functiondef(
     'app.v2_pilot_linked_practice_allowed(uuid,uuid)'::regprocedure) AS def`);
-  const pool = new Pool({ connectionString: settings.DATABASE_URL, max: 2 });
   const setMode = async mode => {
     await admin.query("ALTER TABLE app.v2_deployment DISABLE TRIGGER USER");
     try {
@@ -20214,17 +20220,27 @@ async function pscAsPilotDatabase(sessionId, work) {
       else await admin.query("DELETE FROM app.v2_deployment");
     } finally { await admin.query("ALTER TABLE app.v2_deployment ENABLE TRIGGER USER"); }
   };
-  await setMode("pilot");
-  await stamp("pilot_no_charge");
-  try {
-    return await pinvAsPilot(() => work(pool, async () => admin.query(`CREATE OR REPLACE FUNCTION
+  const admit = async (...admittedIds) => {
+    const pairs = credentials.filter((_, n) => admittedIds.includes(sessionIds[n]))
+      .map(({ tenant, membership }) => `('${tenant}'::uuid, '${membership}'::uuid)`);
+    assert.equal(pairs.length, admittedIds.length, "each admitted sign-in is one of this test's");
+    await admin.query(`CREATE OR REPLACE FUNCTION
       app.v2_pilot_linked_practice_allowed(identity_tenant uuid, membership uuid) RETURNS boolean LANGUAGE sql STABLE
-      SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$ SELECT true $fn$`)));
+      SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$ SELECT app.v2_is_pilot()
+        AND (identity_tenant, membership) IN (${pairs.join(", ")}) $fn$`);
+  };
+  const pool = new Pool({ connectionString: settings.DATABASE_URL, max: 2 });
+  // Codex IC20-P2-4: every change is inside the cleanup, and each is put back on its own even if another fails.
+  const restore = [() => pool.end(), () => setMode(before?.mode), () => admin.query(allowed.def),
+    ...parents.map(parent => () => stamp(parent.id, parent.environment))];
+  try {
+    await setMode("pilot");
+    for (const parent of parents) await stamp(parent.id, "pilot_no_charge");
+    return await pinvAsPilot(() => work(pool, admit));
   } finally {
-    await admin.query(allowed.def);
-    await stamp("synthetic_demo");
-    await setMode(before?.mode);
-    await pool.end();
+    const failures = [];
+    for (const step of restore.reverse()) await step().catch(error => failures.push(error));
+    if (failures.length) throw failures[0];
   }
 }
 
@@ -20265,9 +20281,11 @@ test("PILOT-SCHEDULE-CARD done when: in pilot, with the marker and an admitted l
   await asOwner("INSERT INTO control_plane.practice_session (token_digest) VALUES ($1)", [storedDigest]);
   // Outside the pilot the stored one is a working practice sign-in, so the pilot's refusal below is the pilot's own.
   assert.ok((await authenticatePracticeSession(runtime, unlinkedIds[0])).context, "the stored unlinked credential signs in outside the pilot");
+  // Codex IC20-P2-3: a second firm's linked sign-in, in the pilot beside the builder's, that the pilot doesn't admit.
+  const denied = await signIn("second-builder");
   await pinvWithAddress(sessionId, async () => {
     const sent = await pscOutbox();
-    await pscAsPilotDatabase(sessionId, async (pool, admitLinked) => {
+    await pscAsPilotDatabase([sessionId, denied.sessionId], async (pool, admit) => {
       const refusesUnlinked = async () => {
         assert.equal((await admin.query("SELECT app.is_linked_practice_session($1) AS linked", [storedDigest])).rows[0].linked, false);
         for (const unlinkedId of unlinkedIds) {
@@ -20283,9 +20301,22 @@ test("PILOT-SCHEDULE-CARD done when: in pilot, with the marker and an admitted l
       await assert.rejects(app.paymentSchedule.read(draftJob), { code: "UNAUTHENTICATED" });
       // BQ5-P1: the rehearsal-made context is refused by the repository itself on the marked database too.
       await assert.rejects(new PaymentScheduleRepository(pool).read(context, draftJob), { code: "UNAUTHENTICATED" });
-      await admitLinked();
+      await admit(sessionId);
       // BQ8-P2-1: admitting linked sign-ins doesn't admit an unlinked practice credential through the app.
       await refusesUnlinked();
+      const deniedApp = createWorkspaceApplication({ pool, sessionId: denied.sessionId });
+      const refusesDeniedFirm = async () => {
+        assert.equal((await admin.query("SELECT app.v2_pilot_linked_credential_allowed(encode(sha256(convert_to($1, 'UTF8')), 'hex')) AS allowed",
+          [denied.sessionId])).rows[0].allowed, false, "the pilot doesn't admit the second firm");
+        const [live] = await q149Live(draftJob);
+        for (const call of [() => deniedApp.paymentSchedule.read(draftJob), () => deniedApp.paymentSchedule.set(draftJob, command(rehearsalView)),
+          async () => deniedApp.paymentSchedule.set(draftJob, await k5bDraft(draftJob, 0)),
+          async () => deniedApp.paymentSchedule.set(draftJob, await k5bWithdraw(draftJob, 0, live?.draftNo ?? 1))]) {
+          await assert.rejects(call(), { code: "UNAUTHENTICATED" });
+        }
+        if (live) await assert.rejects(deniedApp.stageInvoices.command(draftJob, q149Issue(live, pinvSite)));
+      };
+      await refusesDeniedFirm();
       // BQ5-P2-1: the real application path, authorized in the pilot on the marked database.
       const view = await app.paymentSchedule.read(draftJob);
       assert.equal(view.schedule, null, "no schedule yet");
@@ -20297,6 +20328,9 @@ test("PILOT-SCHEDULE-CARD done when: in pilot, with the marker and an admitted l
       assert.equal(k5Pence(draft.amount), BigInt(frozen.amount));
       const [live] = await q149Live(draftJob);
       assert.deepEqual([live.stageIndex, live.draftNo, live.amount], [0, 1, frozen.amount]);
+      // The denied firm can't withdraw or issue the builder's live draft either.
+      await refusesDeniedFirm();
+      assert.deepEqual((await q149Live(draftJob)).map(draft => draft.draftNo), [1], "the builder's draft is untouched");
       const { invoice } = await app.stageInvoices.command(draftJob, q149Issue(live, pinvSite));
       assert.equal(String(invoice.netPence), frozen.amount, "the deposit invoice is the frozen deposit, to the penny");
       const { context: pilotContext } = await authorizePracticeJob(pool, sessionId, draftJob);
@@ -20310,6 +20344,8 @@ test("PILOT-SCHEDULE-CARD done when: in pilot, with the marker and an admitted l
       assert.ok(pdf.includes("(For: Deposit) Tj"));
       pinvPlain(pdf, [draftJob, invoice.id]);
       assert.equal((await app.paymentSchedule.read(draftJob)).schedule.stages[0].drafts.length, 1);
+      // After the issue the denied firm still reads and changes nothing.
+      await refusesDeniedFirm();
     });
     // BQ5-P2-3: setting, drafting and issuing sent nothing and charged nothing.
     assert.equal(await pscOutbox(), sent, "nothing was queued to send");

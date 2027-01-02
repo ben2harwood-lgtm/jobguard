@@ -59,15 +59,14 @@ export function verifiedTenantContextFromMembership(
 /**
  * PILOT-SCHEDULE-CARD (Codex BQ5-P1): whether this context came from a linked practice session that the pilot admits
  * (2343/2347's own answer). A repository opened to the pilot asks this itself, after the pilot database marker, so a
- * context made outside the pilot or on another database can't reach it. The credential stays inside this module.
+ * context made outside the pilot or on another database can't reach it.
+ * Codex IC20-P1: the credential goes only to a real database pool or client, as with bindIssuedCredential's refusal
+ * helpers. A caller can't hand in an object of its own that only looks like one to read the credential.
  */
-export async function isPilotLinkedPracticeContext(
-  pool: { query: (sql: string, values: unknown[]) => Promise<{ rows: Array<{ linked?: unknown }> }> },
-  context: VerifiedTenantContext,
-): Promise<boolean> {
+export async function isPilotLinkedPracticeContext(pool: Pool | PoolClient, context: VerifiedTenantContext): Promise<boolean> {
   const session = sessionReferences.get(context);
   if (session?.kind !== "practice") return false;
-  const { rows: [row] } = await pool.query(
+  const { rows: [row] } = await pool.query<{ linked: boolean | null }>(
     "SELECT app.is_linked_practice_session($1) AND app.v2_pilot_linked_credential_allowed($1) AS linked", [session.credential]);
   return row?.linked === true;
 }
