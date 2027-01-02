@@ -88,7 +88,7 @@ it.each(["draft", "accepted", "live"] as const)("adds the agreed line without ch
   expect(html).toContain("Agreed with the customer");
   expect(html).toContain("Agreed total unavailable");
   expect(html).not.toContain("£");
-  for (const text of ["Approved extras", "Not automatically invoiced.", "Invoiced", "Including VAT.", "Recorded as paid", "Entered by hand, not bank-confirmed.", "Still owed", "Invoiced but not yet recorded as paid.", "Priced extras waiting for a customer decision", "Not included in the approved amounts above.", "An extra being approved does not mean it has been invoiced. An invoice being issued does not mean the customer has paid. A manually entered receipt does not prove bank settlement."]) expect(html).toContain(text);
+  for (const text of ["Approved extras", "Before VAT. Not automatically invoiced.", "Invoiced", "Including VAT.", "Recorded as paid", "Entered by hand, not bank-confirmed.", "Still owed", "Invoiced but not yet recorded as paid.", "Priced extras waiting for a customer decision", "Not included in the approved amounts above.", "An extra being approved does not mean it has been invoiced. An invoice being issued does not mean the customer has paid. A manually entered receipt does not prove bank settlement."]) expect(html).toContain(text);
 });
 it("offers the blank practice firm first and keeps example sign-in as the secondary action", () => {
   const html = renderToStaticMarkup(<StateScreen load={{ state: "signed-out" }} retry={() => {}} title="Today"/>);
@@ -200,7 +200,7 @@ it("shows the active accepted gross on every designed card and Money without inv
   state.jobs = [{ ...job, status: "live" }]; state.facts = { [job.id]: facts }; state.decisions = emptyDecisions;
   for (const screen of [<JobsList workspace={workspace}/>, <Today workspace={workspace}/>, <Overview site="Site" detail={{ job: detailJob, summary: job, value: null, checks: 0, photo: "", facts, attentionComplete: true }}/>, <MoneyTab value={null} status="live" facts={facts}/>]) {
     const html = renderToStaticMarkup(screen);
-    expect(html).toContain("Agreed £1,080.00");
+    expect(html).toContain("Agreed £1,080.00 including any VAT");
     expect(html).not.toContain("total not available here");
     expect(html).toContain("No invoice issued");
     expect(html.toLowerCase()).toContain("not bank-confirmed");
@@ -230,7 +230,7 @@ it("only reports no immediate action when every required check succeeded", () =>
   expect(renderToStaticMarkup(<Today workspace={workspace}/>)).not.toContain("No immediate action");
 });
 it.each([null, undefined, 0, 480000])("keeps absent, unavailable and saved acceptance distinct (%s)", agreed => {
-  expect(agreedLine({ ...facts, agreed })).toBe(agreed === null ? "Nothing currently agreed" : agreed === undefined ? "Agreed total unavailable" : `Agreed £${agreed === 0 ? "0.00" : "4,800.00"}`);
+  expect(agreedLine({ ...facts, agreed })).toBe(agreed === null ? "Nothing currently agreed" : agreed === undefined ? "Agreed total unavailable" : `Agreed £${agreed === 0 ? "0.00" : "4,800.00"} including any VAT`);
 });
 const lock = (status: "pending" | "failed" | "completed" | null, guard: "FINAL_CHECK_NOT_COMPLETE" | "FINAL_CHECK_FAILED" | null) => ({
   version: "final-account-lock.view.v1", jobId: job.id, lock: { id: job.id, tenantId: job.tenantId, jobId: job.id }, checkStatus: status, invoiceGuard: guard,

@@ -147,6 +147,22 @@ it("zero/negative prices open no case; later positive pricing opens one case and
   expect(await claims(a.tenantId, a.jobId)).toEqual([]);
 });
 
+it("a find's first price can't take money off the job, and nothing is saved when it is refused", async () => {
+  const { job: a, app, commands, variations } = await revealedCatches(), found = commands[0]!.commandId;
+  await app.confirmCatch(a.jobId, commands[0]!);
+  await expect(variations.command(a.jobId, price(found, 15_000, "omission")))
+    .rejects.toMatchObject({ name: "VariationRevisionConflict", code: "CATCH_IS_EXTRA_WORK" });
+  expect((await variations.get(a.jobId)).variations.find(v => v.id === found)!.revisions).toEqual([]);
+  await variations.command(a.jobId, price(found, 15_000));
+  expect((await variations.get(a.jobId)).variations.find(v => v.id === found)!.revisions).toMatchObject([{ signedDeltaPence: 15_000 }]);
+  // An extra the builder logged can still take money off at its first price.
+  const other = await seedFinalCheckJob(f), theirs = new VariationApplication(f.runtime, other.sessionId), logged = randomUUID();
+  await theirs.command(other.jobId, { version: "variation-command.v1", action: "propose", proposalId: logged, scopeItemId: randomUUID(),
+    existingScopeItemId: null, lineageParentScopeItemId: other.scopeItemId, captureText: "Fictional shelf left out", description: "Fictional shelf left out", price: null });
+  await theirs.command(other.jobId, price(logged, 15_000, "omission"));
+  expect((await theirs.get(other.jobId)).variations.find(v => v.id === logged)!.revisions).toMatchObject([{ signedDeltaPence: -15_000 }]);
+});
+
 it("another tenant cannot confirm, replay or price this job's catch", async () => {
   const { job: a, app, commands, variations } = await revealedCatches(), repo = new FinalCheckRepository(f.runtime);
   const foreign = testTenantContext(randomUUID());

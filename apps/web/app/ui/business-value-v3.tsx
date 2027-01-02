@@ -66,7 +66,7 @@ export function BusinessValueV3({showFees=true}:{showFees?:boolean}={}) {
      case "SYNTHETIC_MODE_REQUIRED": setState("This page is available in synthetic practice only."); break;
      case "INVALID_BUSINESS_VALUE_SELECTION": setState("This value selection is unsupported."); break;
      case "BUSINESS_VALUE_SELECTION_HELD": setState("The selected period or value window is unavailable."); break;
-     case "BUSINESS_VALUE_BINDING_HELD": setState("Business value is unavailable while source and billing-period access are being connected."); break;
+     case "BUSINESS_VALUE_BINDING_HELD": setState("Firm-wide value figures aren’t ready yet. Each job’s agreed, invoiced and paid amounts are on its Money page."); break;
      default: setState("Value is unavailable. Refresh to try again.");
     }
    } catch { if (!abort.signal.aborted) setState("Value is unavailable. Refresh to try again."); }

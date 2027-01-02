@@ -96,6 +96,7 @@ for (const scenario of [ordinary, fiveItems]) test(scenario === ordinary ? "walk
   expect(capture).toMatchObject({ state: "priced", origin: "final_review", netPence: 0 });
   const extra = page.getByTestId(`variation-${capture.id}`);
   await extra.getByRole("button", { name: "Reject revision", exact: true }).click();
+  await extra.getByRole("button", { name: "Yes, reject it", exact: true }).click();
   await expect(extra).toContainText("Rejected — retained in history");
   expect((await saved(page, jobId, "final-account/lock")).captures).toContainEqual(expect.objectContaining({ id: capture.id, state: "rejected", netPence: 0 }));
   const rebuilt = page.waitForResponse(response => response.url().endsWith(`/api/jobs/${jobId}/final-account`) && response.request().method() === "POST");

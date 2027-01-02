@@ -238,7 +238,7 @@ test("step 6: invalid extra prices and overlong text leave saved work intact", a
   for (const value of ["-1", "999999999999999", "bananas"]) {
     await page.getByLabel("Variation price (£, optional)").fill(value);
     await button(page, "Add extra").click();
-    await expect(page.locator(".variation-workspace .quote-notice")).toHaveText("Enter pounds and pence, for example 125.00");
+    await expect(page.locator(".variation-workspace .quote-notice")).toContainText("Nothing was saved. Enter pounds and pence, for example 125.00");
     await expect(page.locator(".variation-list article")).toHaveCount(0);
     await expect(tour(page)).toContainText("Step 6 of 9");
   }

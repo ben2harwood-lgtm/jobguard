@@ -2,7 +2,7 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
 import { mapValueReceipt } from "@jobguard/core";
-import { MappedReceipt, mappedFeeShare } from "./mapped-value-receipt";
+import { MappedReceipt, mappedFeeShare, noReceiptYet } from "./mapped-value-receipt";
 const id=(n:number)=>`30000000-0000-4000-8000-${String(n).padStart(12,"0")}`;
 it("renders counts without money, mapped source details, fee-free captures and honest unavailable categories",()=>{
  const receipt=mapValueReceipt({tenantId:id(1),jobId:id(2),lockId:id(3),lockedRevisionId:id(4),lockedAt:"2026-10-01T00:00:00Z",foundComplete:true,checkId:id(5),checkedAt:"2026-10-02T00:00:00Z",checked:[id(6)],tracked:[{id:id(7),sourceId:id(8),revisionId:id(4),netPence:360000,invoiceId:id(9),checkId:id(13),at:"2026-10-03T00:00:00Z"}],assessments:[]});
@@ -34,4 +34,13 @@ it("renders v2 recovery money, sources and one explicit reversal with qualified 
  expect(html).toContain('withheld-recovered">£320.00');expect(html).toContain('withheld-fee">£32.00');expect(html).toContain('withheld-yours-before-tax">£288.00');
  expect(html.match(/reversal ·/gu)).toHaveLength(1);expect(html).toContain(id(7));
  expect(html).toContain("No supplier derivation");expect(html).not.toMatch(/saved you|would have forgotten|you kept/i);
+});
+
+it("says there is no receipt only when the server says so for this job, never after a failed read",()=>{
+ expect(noReceiptYet(true,{jobId:id(2),status:"incomplete"},id(2))).toBe(true);
+ // The server's own failure answers also say "incomplete", with no job and a refused status.
+ expect(noReceiptYet(false,{status:"incomplete"},id(2))).toBe(false);
+ expect(noReceiptYet(true,{jobId:id(3),status:"incomplete"},id(2))).toBe(false);
+ expect(noReceiptYet(true,{jobId:id(2),status:"mapped"},id(2))).toBe(false);
+ expect(noReceiptYet(true,null,id(2))).toBe(false);
 });

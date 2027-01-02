@@ -33,7 +33,7 @@ async function add(page:Page,description:string,amount:string,direction:"additio
 await expect(form).toBeVisible();
 await form.getByLabel("Description",{exact:true}).fill(description);
 await form.getByLabel("Change type").selectOption(direction);
-await form.getByLabel("Variation price (£, optional)").fill(amount);const button=form.getByRole("button",{name:"Add extra",exact:true});for(let attempt=0;attempt<4;attempt++){await expect(button).toBeEnabled({timeout:45_000});
+await form.getByLabel(/^(?:Variation price|Amount to take off)/u).fill(amount);const button=form.getByRole("button",{name:"Add extra",exact:true});for(let attempt=0;attempt<4;attempt++){await expect(button).toBeEnabled({timeout:45_000});
 await button.click();try{await expect(form.getByLabel("Description",{exact:true})).toHaveValue("",{timeout:5_000});return}catch{if(attempt===3)throw new Error("variation proposal did not persist after poll-retry")}}}
 import type { Route } from "@playwright/test";
 import { openLineMore } from "./helpers/line-more";

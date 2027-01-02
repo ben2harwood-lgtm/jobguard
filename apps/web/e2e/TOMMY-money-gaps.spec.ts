@@ -189,7 +189,7 @@ async function addVariation(page: Page, description: string, price: string, dire
     const changeType = form.getByLabel(/^Change type/u);
     await changeType.selectOption(direction);
     await expect(changeType).toHaveValue(direction);
-    await form.getByLabel("Variation price (£, optional)", { exact: true }).fill(price);
+    await form.getByLabel(/^(?:Variation price|Amount to take off)/u).fill(price);
     await click(page, "Add extra");
     await expect(form.getByLabel("Description", { exact: true })).toHaveValue("");
   });

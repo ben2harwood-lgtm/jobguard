@@ -17,6 +17,7 @@ test("captured extras can be priced, and stale edits and rejections preserve app
   const captured = before.variations.find(v => v.description === "Fictional audit extra")!;
   await extra.getByRole("button", { name: "Change price", exact: true }).click();
   await extra.getByLabel("New price Fictional audit extra").fill("125.00");
+  await extra.getByLabel("Extra work or omission Fictional audit extra").selectOption("addition");
   await extra.getByRole("button", { name: "Save new proposed revision", exact: true }).click();
   await expect(extra.getByText("Price revision 1 · £125.00", { exact: true })).toBeVisible();
   await extra.getByRole("button", { name: "Approve this price", exact: true }).click();

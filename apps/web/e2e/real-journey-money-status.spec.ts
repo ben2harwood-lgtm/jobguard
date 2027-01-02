@@ -177,7 +177,7 @@ test("walk 2: two locked bills need attention and accepted money stays separate"
   await test.info().attach("saved-final-check-states", { contentType: "application/json", body: JSON.stringify({ first, firstCheck, second, secondCheck }) });
   for (const [id, gross] of [[first, "£4,800.00"], [second, "£1,080.00"]]) {
     await page.goto(`/jobs/${id}/overview`);
-    await expect(page.getByText(`Agreed ${gross}`, { exact: true })).toBeVisible();
+    await expect(page.getByText(`Agreed ${gross} including any VAT`, { exact: true })).toBeVisible();
     if (firstCheck === "failed") {
       await expect(page.getByText(/Final Check failed/u).first()).toBeVisible();
       await expect(page.getByRole("link", { name: "Open Work / Final Check →", exact: true }).first()).toHaveAttribute("href", `/jobs/${id}/work#final-account-title`);
@@ -214,7 +214,7 @@ test("walk 2: paid example job has saved amounts on every designed screen", asyn
   await page.goto(`/jobs/${jobId}/money`);
   // Card headings sit inside .card-head; read the whole card that owns this heading.
   const savedMoney = page.locator("section.card").filter({ has: page.getByRole("heading", { name: "Where the money stands", exact: true }) });
-  await expect(savedMoney.getByText("Agreed £1,080.00", { exact: true })).toBeVisible();
+  await expect(savedMoney.getByText("Agreed £1,080.00 including any VAT", { exact: true })).toBeVisible();
   await expect(savedMoney.getByText("No invoice issued", { exact: false })).toBeVisible();
   // V2-SQ-I-3: invoices and receipts live on the designed Money tab.
   await page.goto(`/jobs/${jobId}/money#customer-invoices`);
@@ -248,6 +248,6 @@ test("walk 2: paid example job has saved amounts on every designed screen", asyn
     for (const read of ["quotes/acceptance", "customer-invoices", "final-account/lock"]) expect((await visitor.request.get(`/api/jobs/${jobId}/${read}`)).status()).toBe(404);
     await visitor.goto(`/jobs/${jobId}/money`);
     await expect(visitor.getByText("You cannot open this job", { exact: true })).toBeVisible();
-    await expect(visitor.getByText("Agreed £1,080.00", { exact: true })).toHaveCount(0);
+    await expect(visitor.getByText("Agreed £1,080.00 including any VAT", { exact: true })).toHaveCount(0);
   } finally { await other.close(); }
 });
