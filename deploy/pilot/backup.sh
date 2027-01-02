@@ -27,6 +27,7 @@ export RCLONE_CONFIG_R2_TYPE=s3 RCLONE_CONFIG_R2_PROVIDER=Cloudflare \
   RCLONE_CONFIG_R2_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" RCLONE_CONFIG_R2_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" \
   RCLONE_CONFIG_R2_ENDPOINT="https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com"
 rclone copy "$work" "r2:$R2_BUCKET/nightly/" --s3-no-check-bucket
-# Monthly copy kept for a year (R2 lifecycle: nightly/ deleted after 35 days, monthly/ after 400).
+# Monthly copy on the 1st, kept 35 days like the nightly ones (Ben, 2 Jan 2027). R2 lifecycle: nightly/ and monthly/
+# are both deleted after 35 days; the rules are set by hand in Cloudflare (docs/operations/pilot-hosting.md section 3).
 if [ "$(date -u +%d)" = "01" ]; then rclone copy "$work" "r2:$R2_BUCKET/monthly/" --s3-no-check-bucket; fi
 echo "backup ok $stamp $(du -sh "$work" | cut -f1)"

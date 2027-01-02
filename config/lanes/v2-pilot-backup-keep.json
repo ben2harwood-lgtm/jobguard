@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-pilot-backup-keep": {
+      "branches": [
+        "claude/pilot-monthly-35d"
+      ],
+      "note": "T2 (Ben, 2 Jan 2027): the pilot's monthly off-site backup copy is kept 35 days, like the nightly ones (was 400). Comment in deploy/pilot/backup.sh and the runbook's backup section, with Ben's click steps for the Cloudflare R2 lifecycle rule. No code path changes.",
+      "test": "bash -n deploy/pilot/backup.sh",
+      "allow": [
+        "deploy/pilot/backup.sh",
+        "docs/operations/pilot-hosting.md"
+      ]
+    }
+  }
+}
