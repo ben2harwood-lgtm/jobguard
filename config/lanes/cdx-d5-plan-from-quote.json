@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-d5-plan-from-quote": {
+      "branches": ["codex/sandbox/cdx-d5-plan-from-quote"],
+      "note": "D5: suggest days for new work plans, add hire and clean-up tasks and match extras to their trade.",
+      "allow": [
+        "apps/api/src/workspace/work-plan-suggest-days.application.test.ts",
+        "apps/api/src/workspace/work-plan.application.ts",
+        "apps/web/app/(designed)/jobs/[id]/work/work-plan.tsx",
+        "packages/db/src/v2-work-plan-repository.ts",
+        "packages/db/src/v2-work-plan-templates.test.ts",
+        "packages/db/src/v2-work-plan-templates.ts",
+        "tools/v2/quote-to-paid.browser.test.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

@@ -28,6 +28,22 @@ export type WorkPlanSuggestDays = z.input<typeof workPlanSuggestDaysV1>;
 const londonDate = (now: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric",
   month: "2-digit", day: "2-digit" }).format(now);
 
+function dayEdits(plan: WorkPlan, startDate: string, holidays: readonly string[]): WorkPlanEdit[] {
+  const id = (scopeItemId: string, key: string) => `${scopeItemId}/${key}`;
+  const days = suggestDays({ startDate, holidays,
+    tasks: plan.tasks.map(task => ({ id: id(task.scopeItemId, task.key), position: task.position,
+      durationMinutes: task.durationMinutes, scheduledDate: task.scheduledDate ?? null })) });
+  const byId = new Map(plan.tasks.map(task => [id(task.scopeItemId, task.key), task]));
+  const variations = new Map(plan.scopeItems.flatMap(item => item.variationRevisionId ? [[item.scopeItemId, item.variationRevisionId]] : []));
+  return days.map((day, index) => {
+    const task = byId.get(day.id)!;
+    const variationRevisionId = variations.get(task.scopeItemId);
+    return { version: "work-plan-edit.v1", commandId: randomUUID(), quoteRevisionId: plan.quoteRevisionId,
+      expectedVersion: plan.version + index, scopeItemId: task.scopeItemId, taskKey: task.key,
+      ...(variationRevisionId && { variationRevisionId }), changes: { scheduledDate: day.date } };
+  });
+}
+
 export class WorkPlanApplication {
   private readonly access: PracticeAccess;
   private readonly plans: WorkPlanRepository;
@@ -53,11 +69,17 @@ export class WorkPlanApplication {
 
   // V2-C9: makes the current revision's plan. Idempotent and safe under concurrency: generation takes the
   // draft lock and inserts at most once, so two presses give one plan and the same answer.
-  async make(jobId: string, input: WorkPlanMake): Promise<WorkPlan> {
+  async make(jobId: string, input: WorkPlanMake, now: Date = new Date()): Promise<WorkPlan> {
     const { context } = await this.authorize(jobId);
     if (!workPlanMakeV1.safeParse(input).success) throw new WorkPlanError("WORK_PLAN_INVALID_EDIT");
     if (!this.sessionId) throw new PracticeAccessError("UNAUTHENTICATED");
-    return this.plans.open(context, jobId);
+    // Same starting point as the manual picker: tomorrow in London, then skip non-working days.
+    const tomorrow = new Date(`${londonDate(now)}T12:00:00Z`);
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+    const calendar = await readHolidays(this.adapters, "england-and-wales", now.toISOString());
+    const holidays = calendar.state === "known" ? calendar.value.holidays : [];
+    return this.plans.open(context, jobId, { sessionId: this.sessionId,
+      edits: plan => dayEdits(plan, tomorrow.toISOString().slice(0, 10), holidays) });
   }
 
   async exportInternal(jobId: string, query: WorkPlanQuery) {
@@ -94,24 +116,12 @@ export class WorkPlanApplication {
       throw new WorkPlanError("WORK_PLAN_VERSION_CONFLICT");
     }
     const calendar = await readHolidays(this.adapters, "england-and-wales", now.toISOString());
-    const id = (scopeItemId: string, key: string) => `${scopeItemId}/${key}`;
-    const days = suggestDays({ startDate: command.startDate, holidays: calendar.state === "known" ? calendar.value.holidays : [],
-      tasks: plan.tasks.map(task => ({ id: id(task.scopeItemId, task.key), position: task.position,
-        durationMinutes: task.durationMinutes, scheduledDate: task.scheduledDate ?? null })) });
-    const byId = new Map(plan.tasks.map(task => [id(task.scopeItemId, task.key), task]));
-    const variations = new Map(plan.scopeItems.flatMap(item => item.variationRevisionId ? [[item.scopeItemId, item.variationRevisionId]] : []));
-    const edits: WorkPlanEdit[] = days.map((day, index) => {
-      const task = byId.get(day.id)!;
-      const variationRevisionId = variations.get(task.scopeItemId);
-      return { version: "work-plan-edit.v1", commandId: randomUUID(), quoteRevisionId: plan.quoteRevisionId,
-        expectedVersion: command.expectedVersion + index, scopeItemId: task.scopeItemId, taskKey: task.key,
-        ...(variationRevisionId && { variationRevisionId }), changes: { scheduledDate: day.date } };
-    });
+    const edits = dayEdits(plan, command.startDate, calendar.state === "known" ? calendar.value.holidays : []);
     if (edits.length) await this.plans.editTogether(context, jobId, this.sessionId, edits);
     // Codex P2 on #1622: the calendar covers a fixed range (and may be stale or unavailable). Bank holidays count as
     // checked only when every suggested day falls inside it; otherwise the answer says up to when they were checked.
     const covered = calendar.state === "known" ? calendar.value : null;
-    const bankHolidaysChecked = covered !== null && days.every(day => day.date >= covered.from && day.date <= covered.through);
+    const bankHolidaysChecked = covered !== null && edits.every(edit => edit.changes.scheduledDate! >= covered.from && edit.changes.scheduledDate! <= covered.through);
     return { suggested: edits.length, bankHolidaysChecked, bankHolidaysCheckedThrough: covered?.through ?? null };
   }
 

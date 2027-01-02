@@ -181,6 +181,11 @@ for (const width of [360, 1280]) {
       await click("Make the plan");
       await expect(plan.getByText("Accepted plan", { exact: true })).toBeVisible(slow);
       await expect(plan.getByRole("heading", { level: 3 })).not.toHaveCount(0);
+      // D5: one tap to make the plan, zero extra taps for days.
+      await expect(plan.getByText(/Check the suggested days/u)).toBeVisible(slow);
+      await expect(plan.getByText("Day to set", { exact: false })).toHaveCount(0);
+      await expect(plan.getByTestId("suggest-days")).toHaveCount(0);
+      await expect(plan.getByText("Scheduled", { exact: true }).first()).toBeVisible(slow);
       await click("Switch live", plan);
       await expect(plan.getByText("Live plan", { exact: true })).toBeVisible(slow);
       await shot(page, `q104b-plan-${width}.png`);

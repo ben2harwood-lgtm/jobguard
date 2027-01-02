@@ -345,6 +345,9 @@ export function WorkPlan({ jobId }: { jobId: string }) {
       const view = await requestPlan<PlanView>(`${path}/make`, { version: "work-plan-make-command.v1" });
       reads.current++;
       show(view);
+      if (view.tasks.some(task => task.scheduledDate)) {
+        setNotice("Check the suggested days, including bank holidays. Use Edit task to change a day. Nothing was sent.");
+      }
       // The crew briefs offer trades only once the plan exists, so tell them it now does.
       window.dispatchEvent(new CustomEvent(PLAN_SAVED_EVENT, { detail: { jobId } }));
     } catch {
