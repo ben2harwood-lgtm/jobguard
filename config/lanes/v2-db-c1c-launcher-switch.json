@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-db-c1c-launcher-switch": {
+      "branches": [
+        "claude/project-thread-pu6cq8-dbc1c"
+      ],
+      "note": "DB-C1c (test setup): the local V2 launcher passes JOBGUARD_NEW_DASHBOARD to its servers so the /next browser tests can run. One line; no product or CI change.",
+      "allow": [
+        "tools/v2/start.mjs"
+      ]
+    }
+  }
+}
