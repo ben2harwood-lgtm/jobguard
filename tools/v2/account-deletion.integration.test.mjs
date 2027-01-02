@@ -113,6 +113,69 @@ test("account deletion real PostgreSQL: the signed-in person only, everywhere at
       assert.equal(entries.length, 1);
       assert.match(JSON.stringify(entries[0].payload), /account_deleted_firm_closed/u);
       assert.ok(await one("SELECT 1 FROM app.account WHERE tenant_id=$1", [firmA]), "the firm's records are kept");
+      const siteAgain = await signIn("site@first.example");
+      assert.deepEqual((await app.session(siteAgain.sessionToken)).memberships, [], "a fresh sign-in doesn't reopen the firm");
+    });
+
+    await t.test("an invitation sent before the firm closed gives no access after it, however the membership is written", async () => {
+      const open = await join1("Fifth Builders", "fay@fifth.example"), fay = await userOf("fay@fifth.example");
+      const invite = async address => {
+        const id = randomUUID();
+        await admin.query(`INSERT INTO identity.invitation(id,environment,email,tenant_id,account_id,role,expires_at,issuer_user_id)
+          SELECT $1,'pilot_no_charge',$2,tenant_id,account_id,'admin',now()+interval '2 days',$3 FROM app.membership WHERE tenant_id=$4`, [id, address, fay, open]);
+        return id;
+      };
+      const redeem = async (address, id) => provider.verifyCode(address, "invitation", (await request(address, "invitation", id)) ?? "12345678", id);
+      const gus = await invite("gus@fifth.example"), hal = await invite("hal@fifth.example"), kit = await invite("kit@fifth.example");
+      await redeem("gus@fifth.example", gus);
+      assert.equal(await liveMembers(open), 2, "the same kind of invitation works while the firm is open");
+      // Hal signs in to another firm and deletes that account with this invitation still open.
+      await join1("Sixth Builders", "hal@fifth.example");
+      await app.deleteAccount(DELETE, await credentials(await signIn("hal@fifth.example")));
+      await assert.rejects(admin.query("UPDATE identity.invitation SET accepted_at=now() WHERE id=$1", [hal]), error => error.code === "55000");
+      await app.deleteAccount(DELETE, await credentials(await signIn("fay@fifth.example")));
+      assert.equal(await liveMembers(open), 0);
+      await assert.rejects(redeem("kit@fifth.example", kit), code("INVALID_CODE"));
+      assert.equal(await liveMembers(open), 0);
+      await assert.rejects(addMember(open, "lou@fifth.example", "owner"), error => error.message === "FIRM_CLOSED");
+      await assert.rejects(admin.query("UPDATE app.membership SET revoked_at=NULL WHERE tenant_id=$1", [open]));
+      const before = sent.length;
+      assert.deepEqual(await provider.requestCode({ email: `deleted-${hal}@deleted.invalid`, purpose: "signin", ip: "198.51.100.201" }), { accepted: true });
+      assert.equal(sent.length, before);
+    });
+
+    await t.test("two owners deleting at once: the second one closes the firm", async () => {
+      const M = "mia@seventh.example", N = "ned@seventh.example", firm = await join1("Seventh Builders", M);
+      await addMember(firm, N, "owner");
+      const held = [await credentials(await signIn(M)), await credentials(await signIn(N))];
+      const gate = await admin.connect();
+      try {
+        await gate.query("BEGIN");
+        await gate.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text,54))", [firm]);
+        const both = Promise.all(held.map(each => app.deleteAccount(DELETE, each)));
+        both.catch(() => undefined);
+        for (let tries = 0; (await one("SELECT count(*)::int n FROM pg_locks WHERE locktype='advisory' AND NOT granted")).n < 2; tries += 1) {
+          assert.ok(tries < 200, "both deletions wait for the firm");
+          await new Promise(resolve => setTimeout(resolve, 25));
+        }
+        await gate.query("COMMIT");
+        const receipts = (await both).map(result => result.receipt);
+        const closed = (await rows("SELECT closed_tenant_ids AS closed FROM control_plane.v2_account_deletion WHERE id=ANY($1)", [receipts])).map(row => row.closed.length);
+        assert.deepEqual(closed.sort(), [0, 1]);
+      } finally { gate.release(); }
+      assert.equal(await liveMembers(firm), 0);
+      assert.equal((await audits(firm)).length, 2);
+    });
+
+    await t.test("a sign-in more than ten minutes old has to be done again first", async () => {
+      const O = "ona@eighth.example", firm = await join1("Eighth Builders", O), old = await signIn(O), held = await credentials(old);
+      const { sessionId } = await provider.authenticate(old.sessionToken);
+      await admin.query("UPDATE identity.security_event SET created_at=now()-interval '11 minutes' WHERE subject_id=$1 AND event_type='session.issued'", [sessionId]);
+      await assert.rejects(app.deleteAccount(DELETE, held), code("ACCOUNT_DELETE_SIGN_IN_AGAIN"));
+      assert.equal(await liveMembers(firm), 1);
+      await app.deleteAccount(DELETE, await credentials(await signIn(O)));
+      assert.equal(await liveMembers(firm), 0);
+      await assert.rejects(app.session(old.sessionToken), code("UNAUTHENTICATED"));
     });
 
     await t.test("the address is gone from every sign-in table, and the invitation keeps its other details", async () => {
@@ -150,16 +213,21 @@ test("account deletion real PostgreSQL: the signed-in person only, everywhere at
       assert.equal(taps.find(tap => tap.status === "rejected").reason.code, "UNAUTHENTICATED");
       assert.equal(await liveMembers(firmB), 0);
       assert.equal((await audits(firmB)).length, 2);
-      assert.equal((await rows("SELECT 1 FROM control_plane.v2_account_deletion")).length, 3);
+      assert.equal((await rows("SELECT 1 FROM control_plane.v2_account_deletion WHERE $1=ANY(closed_tenant_ids)", [firmB])).length, 1);
     });
 
     await t.test("someone in two firms is asked to get in touch, and nothing changes", async () => {
       const D = "dee@third.example", firmD = await join1("Third Builders", D), firmE = await join1("Fourth Builders", "eve@fourth.example");
       const dee = await signIn(D), held = await credentials(dee);
-await addMember(firmE, D, "site");
+      await addMember(firmE, D, "site");
       await assert.rejects(app.deleteAccount(DELETE, held), code("ACCOUNT_DELETE_NEEDS_HELP"));
       assert.ok(await userOf(D));
       assert.equal(await liveMembers(firmD), 1);
+      // An old link to a firm they have since left doesn't count.
+      await admin.query("UPDATE app.membership SET revoked_at=now() WHERE tenant_id=$1 AND identity_user_id=$2", [firmE, await userOf(D)]);
+      await app.deleteAccount(DELETE, held);
+      assert.equal(await liveMembers(firmD), 0);
+      assert.equal(await liveMembers(firmE), 1);
     });
   } finally {
     client?.release();

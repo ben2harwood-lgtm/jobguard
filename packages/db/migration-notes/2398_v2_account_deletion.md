@@ -11,13 +11,22 @@ their live session, never from the caller. In one transaction it:
 - writes one audit entry for the firm, and one append-only `control_plane.v2_account_deletion` row with ids only.
 
 Locks are taken in the order signing in uses: the address, the firm (key 54), the session, the memberships, the audit
-head. A second request waits, then finds its session ended and gets 28000.
+head. A second request waits, then finds its session ended and gets 28000. Every live membership is locked before it
+decides who the last owner is.
 
-It refuses, changing nothing, when the person is linked to more than one firm or came in through a company's single
-sign-on (`ACCOUNT_DELETE_NEEDS_HELP`).
+It refuses, changing nothing:
+- a sign-in more than 10 minutes old, by its `session.issued` row (`ACCOUNT_DELETE_SIGN_IN_AGAIN`);
+- someone with more than one live firm, or whose firm requires or used single sign-on (`ACCOUNT_DELETE_NEEDS_HELP`).
+
+New triggers on `app.membership` (`v2_closed_firm_guard`, `v2_closed_firm_revive_guard`): a closed firm never gets a new
+or revived membership (`FIRM_CLOSED`). Each new membership now takes the firm's key 54, as accepting an invitation
+already does.
 
 Changed rule: `identity.guard_invitation()` (0111) lets an invitation's address become that invitation's own tombstone
-with every other column unchanged. No login has UPDATE on the table, so only this routine can do it.
+with every other column unchanged, and a tombstoned invitation can never be accepted. No login has UPDATE on the table, so only this routine can do it.
 
-Not deleted: job and accounting records, which keep the 8 December 2026 periods, and the SHA-256 of an invited address
+Undo: drop the two triggers and the function, and put back 0111's `guard_invitation`. Keep the log table: deletions can't
+be undone.
+
+Not deleted: job and accounting records, and the SHA-256 of an invited address
 in `control_plane.v2_pilot_audit`, which is append-only. See `docs/operations/account-deletion.md`.

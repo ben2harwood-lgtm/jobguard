@@ -13,6 +13,7 @@
         "packages/db/test/migration-proofs/2398_v2_account_deletion.proof.json",
         "apps/api/src/auth/auth-provider.ts",
         "apps/api/src/auth/identity.application.ts",
+        "apps/api/src/auth/persisted-auth-provider.ts",
         "apps/web/app/api/auth/delete-account/route.ts",
         "apps/web/app/api/auth/delete-account/route.test.ts",
         "apps/web/app/delete-account/page.tsx",

@@ -1,7 +1,7 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { DeleteAccount } from "./delete-account";
+import { DeleteAccount, forgetOnThisDevice } from "./delete-account";
 
 const state = vi.hoisted(() => ({ values: [] as unknown[] }));
 vi.mock("react", async original => ({
@@ -12,13 +12,33 @@ vi.mock("react", async original => ({
 beforeEach(() => vi.stubGlobal("React", React));
 afterEach(() => vi.unstubAllGlobals());
 // Order of the page's own state: stage, session, email, code, fixture code, typed word, busy, error.
-const show = (stage: string, typed = "") => { state.values = [stage, null, "", "", "", typed, false, ""]; return renderToStaticMarkup(<DeleteAccount/>); };
+const firm = { csrfToken: "x", memberships: [{ tenantId: "firm-a", name: "First Builders" }] };
+const show = (stage: string, typed = "") => { state.values = [stage, stage === "confirm" ? firm : null, "anna@first.example", "", "", typed, false, ""]; return renderToStaticMarkup(<DeleteAccount/>); };
 const button = (html: string) => /<button[^>]*>Delete my account<\/button>/u.exec(html)![0];
 
 it("says what goes, what stays and for how long before anyone signs in", () => {
   const html = show("email");
-  for (const words of ["email address is removed", "signed out on every device", "the firm closes", "6 years after the job ends", "35 days", "400 days", "up to 30 days", "can&#x27;t be undone", "hello@completeworkshq.co.uk"]) expect(html).toContain(words);
+  for (const words of ["email address is removed", "signed out on every device", "the firm closes", "90 days later", "after 35 days", "even if you&#x27;re signed in", "up to 30 days", "can&#x27;t be undone", "hello@completeworkshq.co.uk"]) expect(html).toContain(words);
   expect(html).not.toContain("Type DELETE");
+});
+it("starts with a code, and says whose account it is before the last step", () => {
+  state.values = [];
+  expect(renderToStaticMarkup(<DeleteAccount/>)).toContain("Send me a code");
+  const html = show("confirm");
+  expect(html).toContain("anna@first.example");
+  expect(html).toContain("First Builders");
+});
+it("clears this account's things from the device and leaves another account's alone", () => {
+  const memory = (entries: Record<string, string>) => {
+    const map = new Map(Object.entries(entries));
+    return { map, get length() { return map.size; }, key: (i: number) => [...map.keys()][i] ?? null, getItem: (k: string) => map.get(k) ?? null, removeItem: (k: string) => { map.delete(k); } };
+  };
+  const local = memory({ "jobguard-designed-workspace": "firm-a", "jobguard:v2-certificates:job:t": "{}", "cw22.guide.v2:jobs": "{}", "other:firm-b": "kept" });
+  const session = memory({ "walk-3.progress:firm-a": "{}", "walk-3.progress:firm-b": "{}", "interim-draft-command:job-b": "{}" });
+  forgetOnThisDevice(["firm-a"], () => [local, session] as unknown as Storage[]);
+  expect([...local.map.keys()]).toEqual(["cw22.guide.v2:jobs", "other:firm-b"]);
+  expect([...session.map.keys()]).toEqual(["walk-3.progress:firm-b", "interim-draft-command:job-b"]);
+  expect(() => forgetOnThisDevice(["firm-a"], () => { throw new Error("blocked"); })).not.toThrow();
 });
 it("keeps the button off until DELETE is typed", () => {
   expect(button(show("confirm"))).toContain("disabled");

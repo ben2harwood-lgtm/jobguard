@@ -53,7 +53,8 @@ export class IdentityApplication {
       return identityAccountDeletedV1.parse(result.rows[0]?.result);
     }catch(error){
       if((error as {code?:string})?.code==="28000")throw new AuthError("UNAUTHENTICATED");
-      if((error as Error)?.message==="ACCOUNT_DELETE_NEEDS_HELP")throw new AuthError("ACCOUNT_DELETE_NEEDS_HELP");
+      const reason=(error as Error)?.message;
+      if(reason==="ACCOUNT_DELETE_NEEDS_HELP"||reason==="ACCOUNT_DELETE_SIGN_IN_AGAIN")throw new AuthError(reason);
       throw error;
     }
   }

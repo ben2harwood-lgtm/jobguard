@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { clearCertificateDrafts } from "../ui/v2-certificates";
 
-type Session = { csrfToken: string };
-type Stage = "checking" | "email" | "code" | "confirm" | "done";
+type Session = { csrfToken: string; memberships: { tenantId: string; name: string }[] };
+type Stage = "email" | "code" | "confirm" | "done";
 const field = { display: "block", width: "100%", minHeight: 44, marginBottom: 16, boxSizing: "border-box" as const };
 const label = { display: "block", marginBottom: 10 };
 const HELP = "hello@completeworkshq.co.uk";
@@ -11,7 +12,8 @@ const MESSAGES: Record<string, string> = {
   RATE_LIMITED: "Please wait a minute before asking for another code.",
   INVALID_AUTH_INPUT: "Check what you typed, then try again.",
   IDENTITY_ROUTE_BLOCKED: "That address can't be used here. Check it, then try again.",
-  UNAUTHENTICATED: "You've been signed out. Sign in again below to delete your account.",
+  UNAUTHENTICATED: "You've been signed out. Ask for a new code below to delete your account.",
+  ACCOUNT_DELETE_SIGN_IN_AGAIN: "It's been more than 10 minutes since your code. Ask for a new one below. Nothing has been deleted.",
   ACCOUNT_DELETE_NEEDS_HELP: `Your account is linked to another company or to more than one firm, so we need to do this with you. Email ${HELP}. Nothing has been deleted.`,
 };
 
@@ -29,16 +31,26 @@ async function currentSession(): Promise<Session | null> {
   return await response.json() as Session;
 }
 
+/**
+ * What this device kept for the deleted account: the same certificate drafts signing out removes, and anything filed
+ * under its firm. Another account's saved choices on a shared device stay.
+ */
+export function forgetOnThisDevice(firmIds: readonly string[], stores: () => Storage[] = () => [localStorage, sessionStorage]) {
+  try {
+    for (const store of stores()) {
+      clearCertificateDrafts(store);
+      const keys = Array.from({ length: store.length }, (_, index) => store.key(index)).filter((key): key is string => key !== null);
+      for (const key of keys) if (firmIds.some(id => key.includes(id) || store.getItem(key)?.includes(id))) store.removeItem(key);
+    }
+  } catch { /* This browser doesn't let the page reach its storage. */ }
+}
+
 /** One page for the app (More) and the public web address the app stores ask for. */
 export function DeleteAccount() {
-  const [stage, setStage] = useState<Stage>("checking"), [session, setSession] = useState<Session | null>(null);
+  const [stage, setStage] = useState<Stage>("email"), [session, setSession] = useState<Session | null>(null);
   const [email, setEmail] = useState(""), [code, setCode] = useState(""), [fixtureCode, setFixtureCode] = useState(""), [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const errorRef = useRef<HTMLParagraphElement>(null), doneRef = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    void currentSession().then(found => { setSession(found); setStage(found ? "confirm" : "email"); })
-      .catch(() => { setError("We couldn't check if you're signed in. You can still sign in below."); setStage("email"); });
-  }, []);
   useEffect(() => { if (error) errorRef.current?.focus(); }, [error]);
   useEffect(() => { if (stage === "done") doneRef.current?.focus(); }, [stage]);
 
@@ -47,25 +59,25 @@ export function DeleteAccount() {
     try { await work(); }
     catch (caught) {
       const reason = (caught as Error).message;
-      if (reason === "UNAUTHENTICATED") { setSession(null); setStage("email"); }
+      // Back to the start: a word typed for one sign-in never counts for the next.
+      if (reason === "UNAUTHENTICATED" || reason === "ACCOUNT_DELETE_SIGN_IN_AGAIN") { setSession(null); setConfirm(""); setStage("email"); }
       setError(Object.hasOwn(MESSAGES, reason) ? MESSAGES[reason]! : otherwise);
     }
     finally { setBusy(false); }
   }
   const askForCode = async () => {
     const reply = await send("/api/auth/request", { version: "identity-request.v1", email, purpose: "signin" });
-    setFixtureCode(typeof reply.fixtureCode === "string" ? reply.fixtureCode : ""); setCode(""); setStage("code");
+    setFixtureCode(typeof reply.fixtureCode === "string" ? reply.fixtureCode : ""); setCode(""); setConfirm(""); setStage("code");
   };
   const checkCode = async () => {
     await send("/api/auth/verify", { version: "identity-verify.v1", email, purpose: "signin", code });
     const found = await currentSession();
     if (!found) throw new Error("UNAUTHENTICATED");
-    setSession(found); setCode(""); setFixtureCode(""); setStage("confirm");
+    setSession(found); setCode(""); setFixtureCode(""); setConfirm(""); setStage("confirm");
   };
   const remove = async () => {
     await send("/api/auth/delete-account", { version: "identity-delete-account.v1", confirm: "DELETE" }, session?.csrfToken);
-    // Drafts saved on this device go too.
-    try { localStorage.clear(); sessionStorage.clear(); } catch { /* storage unavailable: nothing was kept */ }
+    forgetOnThisDevice((session?.memberships ?? []).map(firm => firm.tenantId));
     setSession(null); setStage("done");
   };
 
@@ -80,20 +92,19 @@ export function DeleteAccount() {
       <ul>
         <li>Your email address is removed from our sign-in records.</li>
         <li>You&apos;re signed out on every device and can&apos;t sign back in.</li>
-        <li>If you&apos;re the firm&apos;s only owner, the firm closes and nobody else in it can sign in.</li>
+        <li>If you&apos;re the firm&apos;s only owner, the firm closes and nobody else in it can open it.</li>
       </ul>
       <h2>What we keep, and for how long</h2>
       <ul>
-        <li>Job records, such as quotes, photos and messages: 6 years after the job ends, or 12 if the contract was signed as a deed. This is in case there&apos;s a claim about the work.</li>
+        <li>Job records, such as quotes, photos and messages: if the firm closes, we delete them 90 days later. If it has another owner, they stay with the firm.</li>
         <li>Invoices and payments: for as long as the tax and company rules say they must be kept.</li>
-        <li>Backup copies, which are locked and only used to recover from a fault: daily ones for 35 days, and one a month for up to 400 days.</li>
+        <li>Backup copies, which are locked and only used to recover from a fault: each one is deleted after 35 days.</li>
       </ul>
       <p>Links you&apos;ve already sent to customers can keep working until they run out, up to 30 days.</p>
       <p><strong>This can&apos;t be undone.</strong> Download anything you need first: open a job and choose &quot;Download everything held about this job&quot;.</p>
       {error && <p role="alert" ref={errorRef} tabIndex={-1}>{error}</p>}
-      {stage === "checking" && <p role="status">Checking if you&apos;re signed in…</p>}
-      {(stage === "email" || stage === "code") && <section aria-label="Sign in to delete your account">
-        <h2>Sign in first</h2><p>We&apos;ll send a code to your email address, so nobody else can delete your account.</p>
+      {(stage === "email" || stage === "code") && <section aria-label="Check it's you">
+        <h2>Check it&apos;s you</h2><p>We&apos;ll send a code to your email address, even if you&apos;re signed in, so nobody else can delete your account.</p>
         <form onSubmit={event => void run(event, askForCode, "We couldn't send a code. Try again in a minute.")}>
           <label htmlFor="delete-email" style={label}>Your email address</label>
           <input id="delete-email" type="email" autoComplete="email" style={field} value={email} onChange={event => { setEmail(event.target.value); setStage("email"); setFixtureCode(""); }} required/>
@@ -110,6 +121,7 @@ export function DeleteAccount() {
       </section>}
       {stage === "confirm" && <section aria-label="Confirm">
         <h2>Delete my account</h2>
+        <p>You&apos;re deleting the account for <strong>{email.trim()}</strong>{session?.memberships.length ? <> at <strong>{session.memberships.map(firm => firm.name).join(", ")}</strong></> : null}.</p>
         <form onSubmit={event => void run(event, remove, "We couldn't confirm that your account was deleted. Reload this page: if you're still signed in, nothing has changed and you can try again.")}>
           <label htmlFor="delete-confirm" style={label}>Type DELETE to confirm</label>
           <input id="delete-confirm" style={field} autoComplete="off" autoCapitalize="characters" value={confirm} onChange={event => setConfirm(event.target.value)} required/>

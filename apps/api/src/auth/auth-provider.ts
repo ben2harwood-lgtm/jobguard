@@ -47,7 +47,7 @@ export interface AuthProvider {
 }
 
 export class AuthError extends Error {
-  constructor(readonly code: "INVALID_CODE" | "RATE_LIMITED" | "UNAUTHENTICATED" | "TENANT_FORBIDDEN" | "ORIGIN_FORBIDDEN" | "DELIVERY_UNAVAILABLE" | "ACCOUNT_DELETE_NEEDS_HELP") {
+  constructor(readonly code: "INVALID_CODE" | "RATE_LIMITED" | "UNAUTHENTICATED" | "TENANT_FORBIDDEN" | "ORIGIN_FORBIDDEN" | "DELIVERY_UNAVAILABLE" | "ACCOUNT_DELETE_NEEDS_HELP" | "ACCOUNT_DELETE_SIGN_IN_AGAIN") {
     super(code);
     this.name = "AuthError";
   }

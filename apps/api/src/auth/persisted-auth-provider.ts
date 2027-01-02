@@ -26,6 +26,8 @@ export class PersistedAuthProvider implements AuthProvider {
   async requestCode(raw: ChallengeRequest): Promise<{ accepted: true; fixtureCode?: string }> {
     const input = challengeRequestV1.parse(raw), email = input.email.trim().toLowerCase().normalize("NFC");
     this.assertRecipient(email);
+    // 2398: a deleted account's replacement address is nobody's mailbox. Answered like any other, and nothing is stored.
+    if (email.endsWith("@deleted.invalid")) return { accepted: true };
     const id = randomUUID(), code = this.makeCode();
     const stored = await this.repository.transaction(async client => {
       // Serialize the backstop across processes before the existing IP/email locks.
