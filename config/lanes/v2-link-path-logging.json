@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-link-path-logging": {
+      "branches": [
+        "codex/sandbox/cdx-l1-link-paths-out-of-logs"
+      ],
+      "allow": [
+        "apps/web/next.config.mjs",
+        "apps/web/test/link-path-logging.test.mjs"
+      ]
+    }
+  }
+}
