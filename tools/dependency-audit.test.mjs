@@ -92,6 +92,7 @@ const FORGE_IDS = [
   ["GHSA-q5xr-2c22-5qfr", "high", ">=1.4.6"],
   ["GHSA-cr65-7wx4-q5vw", "low", ">=1.4.6"]
 ];
+const GLOB_IDS = [["GHSA-ph72-6qx5-m2gq", "moderate", ">=15.0.5"], ["GHSA-w4g8-mp59-hhc3", "low", ">=15.0.14"]];
 test("allowlist contains exactly the approved, dated exceptions", () => {
   assert.deepEqual(AUDIT_EXCEPTIONS, [{
     advisory: "GHSA-fc5q-39xc-vjpf", module: "picomatch", severity: "high", patched: "<0.0.0", pathPrefix: undefined,
@@ -114,6 +115,10 @@ test("allowlist contains exactly the approved, dated exceptions", () => {
     advisory, module: "tar", severity, patched, pathPrefix: "apps__mobile>expo>@expo/cli>",
     reason: "the only fix, tar 8, breaks Expo CLI 54 prebuild (tar 8 extract needs input or file; mobile build failed on #1447, 15 Dec; re-checked 29 Dec on tar 8.2.3, and the newest Expo 54 CLI, 54.0.28, still needs tar ^7.5.2); Expo CLI mobile dev tooling only (the one reviewed copy under @expo/cli); renewed past the 3 Jan pilot start, re-check or move Expo to tar 8 by 14 Jan; coordinator 29 Dec 2026",
     expires: "2027-01-14",
+  })), ...GLOB_IDS.map(([advisory, severity, patched]) => ({
+    advisory, module: "glob", severity, patched, pathPrefix: "apps__api>@nestjs/cli>",
+    reason: "the one fix, glob 15.0.14 (published 25 Dec 2026), is inside the 14-day release-age rule until 8 Jan; build tooling only (the one glob 14.0.9 copy under apps/api's @nestjs/cli, never shipped at runtime); any other path reported fails the scan; bump glob for @nestjs/cli by 9 Jan 2027; Ben chose a dated exception to 9 Jan, 2 Jan 2027",
+    expires: "2027-01-09",
   }))]);
   assert.ok(Object.isFrozen(AUDIT_EXCEPTIONS) && AUDIT_EXCEPTIONS.every((e) => Object.isFrozen(e)));
 });
@@ -336,5 +341,29 @@ test("all seven node-forge advisories apply with every tar advisory, stay on @ex
   const critical = forgeAll(); critical[4] = { ...critical[4], severity: "critical" };
   assert.equal(assessFindings(critical, day).code, 1);
   const otherFix = forgeAll(); otherFix[5] = { ...otherFix[5], patched_versions: ">=1.5.0" };
+  assert.equal(assessFindings(otherFix, day).code, 1);
+});
+// 2 Jan 2027: two glob advisories on the @nestjs/cli copy (14.0.9) whose fix, 15.0.14, is inside the release age until
+// 8 Jan. Ben chose a dated exception to 9 Jan. Only the exact two, on that path, with those fixes, pass, and only until 9 Jan.
+const globAll = () => GLOB_IDS.map(([id, severity, patched]) => ({
+  github_advisory_id: id, module_name: "glob", severity, patched_versions: patched,
+  findings: [{ version: "14.0.9", paths: ["apps__api>@nestjs/cli>glob"] }],
+}));
+test("the two glob advisories apply alone and with every tar advisory, stay on @nestjs/cli and expire after 9 Jan", () => {
+  const day = new Date("2027-01-02T12:00:00Z");
+  const alone = assessFindings(globAll(), day);
+  assert.equal(alone.code, 0);
+  assert.match(alone.message, /2 named exceptions applied/u);
+  assert.match(alone.message, /GHSA-w4g8-mp59-hhc3 \(glob, low\)/u);
+  assert.equal(assessFindings([...globAll(), ...tarAll()], day).code, 0);
+  assert.equal(assessFindings(globAll(), new Date("2027-01-09T23:59:59Z")).code, 0);
+  assert.equal(assessFindings(globAll(), new Date("2027-01-10T00:00:00Z")).code, 1);
+  const extra = { ...globAll()[0], github_advisory_id: "GHSA-new-glob-0001" };
+  assert.equal(assessFindings([...globAll(), extra], day).code, 1);
+  const offPath = globAll(); offPath[1].findings[0].paths.push("apps__web>something>glob");
+  assert.equal(assessFindings(offPath, day).code, 1);
+  const high = globAll(); high[0] = { ...high[0], severity: "high" };
+  assert.equal(assessFindings(high, day).code, 1);
+  const otherFix = globAll(); otherFix[1] = { ...otherFix[1], patched_versions: ">=15.0.15" };
   assert.equal(assessFindings(otherFix, day).code, 1);
 });
