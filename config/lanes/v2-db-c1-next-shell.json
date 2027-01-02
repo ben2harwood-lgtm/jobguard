@@ -1,0 +1,25 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-db-c1-next-shell": {
+      "branches": [
+        "claude/project-thread-pu6cq8-dbc1"
+      ],
+      "note": "DB-C1 (new dashboards, Ben 21 Dec 2026): the new shell under /next behind JOBGUARD_NEW_DASHBOARD=1, with placeholders. No change to today's screens, ui/, APIs or data.",
+      "allow": [
+        "apps/web/app/(next)/next/layout.tsx",
+        "apps/web/app/(next)/next/frame.tsx",
+        "apps/web/app/(next)/next/frame.module.css",
+        "apps/web/app/(next)/next/frame.test.tsx",
+        "apps/web/app/(next)/next/screens.tsx",
+        "apps/web/app/(next)/next/today/page.tsx",
+        "apps/web/app/(next)/next/jobs/page.tsx",
+        "apps/web/app/(next)/next/money/page.tsx",
+        "apps/web/app/(next)/next/firm/page.tsx",
+        "apps/web/app/(next)/next/fonts/archivo.woff2",
+        "apps/web/app/(next)/next/fonts/inter.woff2",
+        "tools/v2/next-shell.browser.test.mjs"
+      ]
+    }
+  }
+}
