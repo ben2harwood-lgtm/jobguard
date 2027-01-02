@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-brief-language-save": {
+      "branches": ["codex/sandbox/cdx-q15-brief-language-save"],
+      "note": "Q15 keeps the saved crew brief language visible while a new language is pending or refused.",
+      "allow": [
+        "apps/web/app/(designed)/jobs/[id]/work/brief-language.tsx",
+        "apps/web/app/(designed)/jobs/[id]/work/brief-language.test.tsx",
+        "tools/v2/crew-brief-translation.browser.test.mjs"
+      ]
+    }
+  }
+}

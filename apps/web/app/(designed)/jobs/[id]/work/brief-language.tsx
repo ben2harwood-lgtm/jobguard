@@ -6,7 +6,7 @@ import { briefDisplayText, briefLanguages, type CrewBrief, type CrewBriefTransla
 
 // Shown only for a brief with content: one made under older brief rules (content null) has to be made again first.
 export function BriefLanguage({ path, brief }: { path: string; brief: CrewBrief & { current?: boolean; content: NonNullable<CrewBrief["content"]> } }) {
-  const [language, setLanguage] = useState<Lang | "">("");
+  const [retry, setRetry] = useState<Lang | null>(null);
   const [translation, setTranslation] = useState<CrewBriefTranslation | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -16,8 +16,8 @@ export function BriefLanguage({ path, brief }: { path: string; brief: CrewBrief 
 
   async function choose(lang: Lang | "") {
     if (inFlight.current) return;
-    setLanguage(lang); setProblem(""); setTranslation(null);
-    if (!lang) return;
+    setRetry(null); setProblem("");
+    if (!lang) { setTranslation(null); return; }
     // No client cache: every pick asks the server, which refuses a brief another session has since outdated.
     inFlight.current = true; setBusy(true);
     const query = new URLSearchParams({ trade: brief.trade, version: String(brief.version), lang });
@@ -25,7 +25,6 @@ export function BriefLanguage({ path, brief }: { path: string; brief: CrewBrief 
     try {
       let response = await read();
       // The server refuses to show a translation of a brief that is no longer the trade's current one.
-      if (response.status === 409) { setStale(true); throw new Error("STALE"); }
       if (response.status === 404) {
         if (replay.current?.lang !== lang) replay.current = { version: "v2-crew-brief-translation-command.v1",
           commandId: crypto.randomUUID(), trade: brief.trade, expectedVersion: brief.version, lang };
@@ -35,23 +34,28 @@ export function BriefLanguage({ path, brief }: { path: string; brief: CrewBrief 
         if (response.status === 409) {
           const conflict = await response.json();
           if (conflict.code === "CREW_BRIEF_TRANSLATION_EXISTS_CONFLICT") response = await read();
-          else { setStale(true); throw new Error("STALE"); }
         }
       }
+      if (response.status === 409) throw new Error("STALE");
       if (!response.ok) throw new Error("UNAVAILABLE");
       const saved: CrewBriefTranslation = await response.json();
       replay.current = null; setTranslation(saved);
     } catch (error) {
-      setProblem(error instanceof Error && error.message === "STALE"
-        ? "The brief changed. Reload the page and pick a language again."
-        : "We could not open that language. You can still read the brief in English.");
+      if (error instanceof Error && error.message === "STALE") {
+        setStale(true); setTranslation(null);
+        setProblem("The brief changed. Reload the page and pick a language again.");
+      } else {
+        setRetry(lang);
+        const name = briefLanguages.find(option => option.code === lang)!.name;
+        setProblem(`${name} is not saved yet. You can still read the brief in English.`);
+      }
     } finally { inFlight.current = false; setBusy(false); }
   }
 
   const translated = brief.current !== false && translation !== null;
   const content = briefDisplayText(brief.content, translated ? translation.content : null);
   return <div className="card-body form">
-    {brief.current !== false && <label>Language<select style={{ minHeight: 48 }} value={language} disabled={busy || stale}
+    {brief.current !== false && <label>Language<select style={{ minHeight: 48 }} value={translation?.lang ?? ""} disabled={busy || stale}
       onChange={event => void choose(event.target.value as Lang | "")}>
       <option value="">English</option>{briefLanguages.map(lang => <option key={lang.code} value={lang.code}>{lang.name}</option>)}
     </select></label>}
@@ -60,7 +64,7 @@ export function BriefLanguage({ path, brief }: { path: string; brief: CrewBrief 
       <p>Practice only. The words stay in English. The code in brackets shows the language you picked.</p>
       <p><strong>Trade</strong> · {content.trade}</p>
     </>}
-    {problem && <p role="alert">{problem} {!stale && <button type="button" className="btn" style={{ minHeight: 48 }} onClick={() => void choose(language)}>Try again</button>}</p>}
+    {problem && <p role="alert">{problem} {retry && <button type="button" className="btn" style={{ minHeight: 48 }} onClick={() => void choose(retry)}>Try again</button>}</p>}
     <p><strong>Access</strong> · {content.accessWindow}</p>
     <ol>{content.tasks.map(task => <li key={`${task.scopeItemId}/${task.taskKey}`}>
       <h4>{task.title}</h4>
@@ -72,6 +76,6 @@ export function BriefLanguage({ path, brief }: { path: string; brief: CrewBrief 
     </li>)}</ol>
     <p>Photos: {content.photos.length} attached</p>
     <p><strong>Proof needed</strong> · {content.proofNeeded.join("; ") || "None recorded"}</p>
-    {translated && <button type="button" className="btn" style={{ minHeight: 48 }} onClick={() => void choose("")}>Show the English original</button>}
+    {translated && <button disabled={busy} type="button" className="btn" style={{ minHeight: 48 }} onClick={() => void choose("")}>Show the English original</button>}
   </div>;
 }

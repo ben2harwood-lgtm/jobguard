@@ -130,6 +130,8 @@ for (const width of [360, 1280]) {
       await page.reload();
       await card.getByLabel("Language", { exact: true }).selectOption("pl");
       await expect(card.getByRole("alert")).toContainText("You can still read the brief in English.");
+      await expect(card.getByLabel("Language", { exact: true })).toHaveValue("");
+      await expect(card.getByRole("alert")).toContainText("Polish is not saved yet.");
       await expect(card).toContainText(source.content.accessWindow);
       await expect(card.getByRole("button", { name: "Show the English original", exact: true })).toHaveCount(0);
     } finally { await context.close(); }
