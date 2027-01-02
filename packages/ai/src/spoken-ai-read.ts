@@ -126,6 +126,10 @@ function countUnsure(note: string, span: Span): boolean {
   const after = note.slice(span.end, Math.min(sentence.end, span.end + 40)).split(/,/u)[0]!;
   return HEDGE.test(note.slice(span.start, span.end)) || HEDGE.test(before) || HEDGE.test(after);
 }
+/** Words asking the customer to pick ("let me know", "which one", "your choice"): a priced list may be options. */
+const CHOICE = /(?<![\p{L}])(?:let (?:me|us) know|which (?:one|ones|you want|you'?d (?:like|prefer)|they want|you prefer|is best)|whichever|your (?:choice|call|pick)|up to (?:you|them)|depending (?:on )?which|choose|pick one|one or the other|alternatively|either(?: one)? (?:is|will|would|works|suits|does|of them|way)|either one(?=\s*(?:[.!?,;]|$)))(?![\p{L}])/iu;
+/** Review A16 P1-2: a sentence that starts with "or" ("… £80. Or fit a mixer £120.") offers another option. */
+const OR_SENTENCE = /(?:^|[.!?;\n])\s*(?:(?:and|so|well|right|erm|um|uh)[,\s]+)?or(?![\p{L}])/iu;
 /** Words that say a figure again ("so the patio on its own is", "that comes to", "in total"), just before it. */
 const RESTATED = /(?<![\p{L}])(?:so|that['’]?s|that is|which is|on its own|comes? to|in total|altogether|total|making|makes|works? out)(?![\p{L}])/iu;
 
@@ -213,7 +217,7 @@ export function aiReadProposal(fallback: JobRecordProposal, sourceId: string, no
   const lines: JobRecordProposal["lines"] = [];
   const questions: string[] = [];
   let saved = 0, open = 0, savedTotal = 0, bareAsks = 0;
-  const meta: { total: number | null; rate: boolean; said?: string; restated?: boolean }[] = [];
+  const meta: { total: number | null; rate: boolean; said?: string; restated?: boolean; bareQuestion?: string }[] = [];
   const gross = allPricesGross.test(note);
   for (const entry of parsed.data.lines) {
     const workSpan = entry.work_words ? (findSaid(note, entry.work_words)[0] ?? null) : null;
@@ -273,7 +277,12 @@ export function aiReadProposal(fallback: JobRecordProposal, sourceId: string, no
     const lead = note.slice(Math.max(sentenceBounds(note, priceSpan).start, priceSpan.start - 60), priceSpan.start);
     meta.push({ total, rate: entry.per_unit === true, said: note.slice(priceSpan.start, priceSpan.end), restated: RESTATED.test(lead) });
     lines.push({ description, quantity, unit, unitPricePence: { value: entry.pence, provenance: at(priceSpan) } });
-    if (bare) { bareAsks++; questions.push(bareQuestion(note.slice(priceSpan.start, priceSpan.end), entry.pence, description.value)); }
+    if (bare) {
+      bareAsks++;
+      const ask = bareQuestion(note.slice(priceSpan.start, priceSpan.end), entry.pence, description.value);
+      questions.push(ask);
+      meta.at(-1)!.bareQuestion = ask;
+    }
   }
   // SQ-36: "22 square metres at £95 a metre. So the patio on its own is £2,090" restates the rate line's total. A single
   // price equal to a rate line's worked total is asked, never saved as a second line.
@@ -285,6 +294,22 @@ export function aiReadProposal(fallback: JobRecordProposal, sourceId: string, no
     questions.push(aiReadQuestion(line.description.value, "this looks like the total of another line said again", m.said ?? null));
     saved--; open++; savedTotal -= m.total; m.total = null;
   });
+  // Unseen set D (20 Dec): "Chrome tap eighty fitted brass tap one twenty fitted plus VAT let me know" offers a choice
+  // with no "or". Outside review (22 Dec): matching option lines by name misses "tap or mixer" and a choice whose other
+  // option is already open. So when the note asks the customer to choose and it has more than one line, no price is
+  // kept: every saved line is asked. No grammar decides which lines are the options.
+  if ((CHOICE.test(note) || OR_SENTENCE.test(note)) && lines.length > 1) {
+    meta.forEach((m, i) => {
+      if (m.total === null) return;
+      const line = lines[i]!;
+      lines[i] = unpricedLine(line.description);
+      questions.push(aiReadQuestion(line.description.value, "the note offered a choice between options", m.said ?? null));
+      // Review A16 P2-2: an "is that £…?" confirm no longer applies once the line is asked as a choice.
+      const at = m.bareQuestion ? questions.indexOf(m.bareQuestion) : -1;
+      if (at >= 0) { questions.splice(at, 1); bareAsks--; }
+      saved--; open++; savedTotal -= m.total; m.total = null;
+    });
+  }
   let wholeJobPrice: JobRecordProposal["wholeJobPrice"];
   const whole = parsed.data.whole_job;
   if (whole) {

@@ -281,6 +281,65 @@ describe("SQ-AIREAD proposal", () => {
     expect(saved(out.proposal)).toEqual([30000, 30000]);
   });
 
+  it("set D + outside review: a note that asks the customer to choose keeps no price when it has more than one line", async () => {
+    const asked = async (note: string, lines: Line[]) => saved(aiReadProposal(await fallback(note), ID, note, answer(lines)).proposal);
+    // Same item, no "or".
+    expect(await asked("Chrome tap eighty fitted brass tap one twenty fitted plus VAT let me know", [
+      L({ work: "chrome tap", work_words: "Chrome tap", price_words: "eighty", pence: 8000 }),
+      L({ work: "brass tap", work_words: "fitted brass tap", price_words: "one twenty", pence: 12000 })])).toEqual([null, null]);
+    // Different items as alternatives (review P1, mixed nouns).
+    expect(await asked("Chrome tap £80 fitted, or a mixer £120 fitted, let me know which.", [
+      L({ work: "chrome tap", work_words: "Chrome tap", price_words: "£80", pence: 8000 }),
+      L({ work: "mixer", work_words: "a mixer", price_words: "£120", pence: 12000 })])).toEqual([null, null]);
+    // One option already open (review P1, open sibling).
+    expect(await asked("Basic shower about £300, or the thermostatic one £450, let me know.", [
+      L({ work: "basic shower", work_words: "Basic shower", price_words: "£300", pence: 30000, open_reason: "about" }),
+      L({ work: "thermostatic shower", work_words: "the thermostatic one", price_words: "£450", pence: 45000 })])).toEqual([null, null]);
+    // A single priced line with a sign-off is kept.
+    expect(await asked("Fit new tap £80, let me know when suits.", [
+      L({ work: "tap", work_words: "Fit new tap", price_words: "£80", pence: 8000 })])).toEqual([8000]);
+    // No choice words: two taps stay two lines.
+    expect(await asked("Fit kitchen tap £80. Fit bathroom tap £120.", [
+      L({ work: "kitchen tap", work_words: "Fit kitchen tap", price_words: "£80", pence: 8000 }),
+      L({ work: "bathroom tap", work_words: "Fit bathroom tap", price_words: "£120", pence: 12000 })])).toEqual([8000, 12000]);
+  });
+
+  it("Codex A16: choices across sentences and 'either one' keep no price; the choice question replaces a bare confirm", async () => {
+    const read = async (note: string, lines: Line[], whole: AiReadAnswer["whole_job"] = null) => aiReadProposal(await fallback(note), ID, note, answer(lines, whole));
+    const qs = (p: JobRecordProposal) => p.questions.map(q => q.question.value);
+    // P1-1: "either one" as an instruction.
+    const a = await read("Chrome tap £80. Brass tap £120. Either one is fine.", [
+      L({ work: "chrome tap", work_words: "Chrome tap", price_words: "£80", pence: 8000 }),
+      L({ work: "brass tap", work_words: "Brass tap", price_words: "£120", pence: 12000 })]);
+    expect(saved(a.proposal)).toEqual([null, null]);
+    expect(a.savedLines).toBe(0); expect(a.openLines).toBe(2);
+    expect(qs(a.proposal).filter(q => q.includes("choice between options"))).toHaveLength(2);
+    // "either one thousand…" is a figure, not a choice.
+    const b = await read("Fit the kitchen, either one thousand eight hundred quid. Tile the hall £300.", [
+      L({ work: "kitchen", work_words: "Fit the kitchen", price_words: "one thousand eight hundred quid", pence: 180000 }),
+      L({ work: "hall", work_words: "Tile the hall", price_words: "£300", pence: 30000 })]);
+    expect(qs(b.proposal).some(q => q.includes("choice between options"))).toBe(false);
+    // P1-2: the choice is said across sentences, different items, no cue word other than a leading "Or".
+    const c = await read("Fit a chrome tap £80. Or fit a mixer £120.", [
+      L({ work: "chrome tap", work_words: "Fit a chrome tap", price_words: "£80", pence: 8000 }),
+      L({ work: "mixer", work_words: "fit a mixer", price_words: "£120", pence: 12000 })], { words: "£200", pence: 20000 });
+    expect(saved(c.proposal)).toEqual([null, null]);
+    expect(c.proposal.wholeJobPrice).toBeUndefined();
+    expect(qs(c.proposal).filter(q => q.includes("choice between options"))).toHaveLength(2);
+    // Open sibling, no "or": the first option has no price, the second is firm.
+    const d = await read("Basic shower, not priced yet. Thermostatic shower £450. Let me know which.", [
+      L({ work: "basic shower", work_words: "Basic shower" }),
+      L({ work: "thermostatic shower", work_words: "Thermostatic shower", price_words: "£450", pence: 45000 })]);
+    expect(saved(d.proposal)).toEqual([null, null]);
+    expect(qs(d.proposal).some(q => q.includes("choice between options"))).toBe(true);
+    // P2-2: a bare figure opened by the choice pass loses its "is that £…?" confirm question.
+    const e = await read("Chrome tap eighty fitted brass tap one twenty fitted let me know", [
+      L({ work: "chrome tap", work_words: "Chrome tap", price_words: "eighty", pence: 8000 }),
+      L({ work: "brass tap", work_words: "fitted brass tap", price_words: "one twenty", pence: 12000 })]);
+    expect(qs(e.proposal).some(q => /no pounds/u.test(q))).toBe(false);
+    expect(qs(e.proposal).filter(q => q.includes("choice between options"))).toHaveLength(2);
+  });
+
   it("keeps questions inside the 500-character limit", () => {
     expect(aiReadQuestion("x".repeat(900), "the price was not firm", "y".repeat(120)).length).toBeLessThanOrEqual(500);
   });
