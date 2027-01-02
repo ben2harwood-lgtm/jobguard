@@ -22,7 +22,7 @@ export const fridaySpec = "friday-update";
 // - the handover pair finish the seeded job on site, so they go last.
 export const shards = {
   1: ["work-stages.browser.test.mjs", "crew-briefs.browser.test.mjs", "afternoon-check.browser.test.mjs",
-    "customer-link.browser.test.mjs", "handover.browser.test.mjs", "handover-release.browser.test.mjs"],
+    "customer-link.browser.test.mjs", "nudges.browser.test.mjs", "handover.browser.test.mjs", "handover-release.browser.test.mjs"],
   2: ["walk.browser.test.mjs", "straight-quote.browser.test.mjs", "today-say-new-job.browser.test.mjs",
     "feature-menu.browser.test.mjs", "calendar-feed.browser.test.mjs", "suggest-days.browser.test.mjs",
     "money-at-risk.browser.test.mjs"],
