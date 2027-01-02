@@ -35,5 +35,11 @@ export function FeatureMenu({ workspace, practice = true }: { workspace: Workspa
         </ul>
       </Card>
     </div>)}
+    {/* ACCOUNT-DELETE: both app stores need this to be easy to find inside the app. V2 only, like the page it opens. */}
+    <div style={{ marginTop: 16 }}><Card title="Your account" id="your-account">
+      <ul className={`work-list ${styles.list}`} aria-label="Your account"><li className="work-item">
+        <a className={styles.link} href="/delete-account"><span className="work-text"><strong>Delete my account</strong><small>See what goes and what we have to keep first.</small></span><span aria-hidden="true">→</span></a>
+      </li></ul>
+    </Card></div>
   </Shell>;
 }

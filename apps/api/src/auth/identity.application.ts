@@ -12,6 +12,9 @@ import { resolveVerifiedTenantContext, type TenantRequestCredentials } from "./p
 export const identityRequestV1 = z.object({version:z.literal("identity-request.v1"),email:z.email({ error: "Invalid email" }).max(320),purpose:z.enum(["signup","signin","invitation"]),invitationId:z.guid({ error: "Invalid uuid" }).optional()}).strict();
 export const identityVerifyV1 = verifyCodeV1.extend({version:z.literal("identity-verify.v1")}).strict();
 export const identityInvitationV1 = z.object({version:z.literal("identity-invitation.v1"),requested_tenant_id:z.guid({ error: "Invalid uuid" }),email:z.email({ error: "Invalid email" }).max(320),role:z.enum(["admin","estimator","foreman","operative","finance","read_only"])}).strict();
+/** The person types the word, so a stray tap can't delete an account. */
+export const identityDeleteAccountV1 = z.object({version:z.literal("identity-delete-account.v1"),confirm:z.literal("DELETE")}).strict();
+export const identityAccountDeletedV1 = z.object({version:z.literal("identity-account-deleted.v1"),receipt:z.guid({ error: "Invalid uuid" })}).strict();
 export const identitySessionV1 = z.object({version:z.literal("identity-session.v1"),environment:z.literal("synthetic_demo"),principal:z.object({id:z.guid({ error: "Invalid uuid" }),sessionId:z.guid({ error: "Invalid uuid" })}),csrfToken:z.string().min(24),memberships:z.array(z.object({id:z.guid({ error: "Invalid uuid" }),tenantId:z.guid({ error: "Invalid uuid" }),role:z.enum(["owner","admin","estimator","foreman","operative","finance","read_only"]),name:z.string()}))}).strict();
 
 /** Same application service for Nest and the server-only Next adapter. */
@@ -38,6 +41,21 @@ export class IdentityApplication {
     await this.requireSessionCsrf(credentials);
     if(credentials.sessionToken)await this.provider.revokeSession(credentials.sessionToken);
     return {version:"identity-signed-out.v1" as const,environment:"synthetic_demo" as const};
+  }
+  /** V2 (2398): the signed-in person deletes their own account. SQL takes the person from the session, never from here. */
+  async deleteAccount(raw:unknown,credentials:TenantRequestCredentials) {
+    this.requireOrigin(credentials.origin);
+    identityDeleteAccountV1.parse(raw);
+    await this.principal(credentials.sessionToken);
+    await this.requireSessionCsrf(credentials);
+    try {
+      const result=await this.provider.repository.pool.query<{result:unknown}>("SELECT identity.v2_delete_own_account($1) result",[this.provider.digest(`session:${credentials.sessionToken}`)]);
+      return identityAccountDeletedV1.parse(result.rows[0]?.result);
+    }catch(error){
+      if((error as {code?:string})?.code==="28000")throw new AuthError("UNAUTHENTICATED");
+      if((error as Error)?.message==="ACCOUNT_DELETE_NEEDS_HELP")throw new AuthError("ACCOUNT_DELETE_NEEDS_HELP");
+      throw error;
+    }
   }
   async principal(token:string|undefined):Promise<AuthPrincipal> {
     const principal=token?await this.provider.authenticate(token):undefined;

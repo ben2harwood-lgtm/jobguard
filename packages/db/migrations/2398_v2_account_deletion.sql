@@ -1,0 +1,136 @@
+-- v2-after: 2274_v2_pilot_identity, 2275_v2_pilot_first_owner
+-- ACCOUNT-DELETE (RED, sign-in and personal data). A builder deletes their own account from the app or the web page.
+-- identity.v2_delete_own_account(session digest), called only by the identity login for the signed-in person:
+--  1. ends their membership of each firm; if they were a firm's last owner, every membership of that firm ends;
+--  2. ends every sign-in they have open;
+--  3. erases their email address: the sign-in record and its codes are deleted, and each invitation keeps its row
+--     with the address replaced by its own 'deleted-<invitation id>@deleted.invalid';
+--  4. writes one append-only row with ids only, so a restored backup can have the deletion applied again.
+-- Job, quote and accounting records are NOT deleted here. They keep the 8 December 2026 rule (docs/operations/v2-data-keeping.md).
+BEGIN;
+
+DO $v2$
+BEGIN
+  IF current_database() <> 'jobguard_v2_local' THEN RETURN; END IF;
+  SET LOCAL ROLE jobguard_migration;
+
+  CREATE TABLE IF NOT EXISTS control_plane.v2_account_deletion (
+    id uuid PRIMARY KEY,
+    identity_user_id uuid NOT NULL UNIQUE REFERENCES identity.identity_user(id),
+    -- The firms this left with no owner. Their records run out under the keep rule.
+    closed_tenant_ids uuid[] NOT NULL,
+    deleted_at timestamptz NOT NULL DEFAULT clock_timestamp()
+  );
+  ALTER TABLE control_plane.v2_account_deletion ENABLE ROW LEVEL SECURITY;
+  REVOKE ALL ON control_plane.v2_account_deletion FROM PUBLIC, jobguard_runtime, jobguard_identity, jobguard_infrastructure, jobguard_worker;
+  IF NOT EXISTS (SELECT FROM pg_trigger WHERE tgrelid = 'control_plane.v2_account_deletion'::regclass AND tgname = 'v2_account_deletion_append_only') THEN
+    CREATE TRIGGER v2_account_deletion_append_only BEFORE UPDATE OR DELETE OR TRUNCATE ON control_plane.v2_account_deletion
+      FOR EACH STATEMENT EXECUTE FUNCTION control_plane.v2_pilot_append_only();
+  END IF;
+
+  -- 0111's rule stays: an invitation is immutable except for its one acceptance. The one addition: its address may
+  -- be replaced by that invitation's own tombstone, with every other column unchanged. No login has UPDATE here.
+  CREATE OR REPLACE FUNCTION identity.guard_invitation() RETURNS trigger
+    LANGUAGE plpgsql SET search_path = pg_catalog, identity AS $fn$
+  BEGIN
+    IF TG_OP = 'UPDATE' AND NEW.email = 'deleted-' || OLD.id::text || '@deleted.invalid'
+      AND to_jsonb(NEW) - 'email' = to_jsonb(OLD) - 'email' THEN RETURN NEW; END IF;
+    IF TG_OP='DELETE' OR OLD.accepted_at IS NOT NULL OR NEW.accepted_at IS NULL OR
+     ROW(NEW.environment,NEW.id,NEW.email,NEW.tenant_id,NEW.account_id,NEW.role,NEW.expires_at,NEW.issuer_user_id)
+     IS DISTINCT FROM ROW(OLD.environment,OLD.id,OLD.email,OLD.tenant_id,OLD.account_id,OLD.role,OLD.expires_at,OLD.issuer_user_id)
+    THEN RAISE EXCEPTION 'invitation grant is immutable' USING ERRCODE='55000'; END IF;
+    RETURN NEW;
+  END $fn$;
+
+  CREATE OR REPLACE FUNCTION identity.v2_delete_own_account(p_session_digest char(64)) RETURNS jsonb
+    LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
+  DECLARE
+    s identity.session;
+    address text;
+    held record;
+    t uuid;
+    actor uuid;
+    last_owner boolean;
+    closed uuid[] := '{}';
+    gone uuid;
+    receipt uuid := gen_random_uuid();
+  BEGIN
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+      RAISE EXCEPTION 'ACCOUNT_DELETE_REFUSED' USING ERRCODE = '42501';
+    END IF;
+    SELECT * INTO s FROM identity.session x WHERE x.token_digest = p_session_digest;
+    IF NOT FOUND THEN RAISE EXCEPTION 'UNAUTHENTICATED' USING ERRCODE = '28000'; END IF;
+    SELECT e.email INTO address FROM identity.user_email e WHERE e.user_id = s.user_id;
+    IF address IS NULL THEN RAISE EXCEPTION 'UNAUTHENTICATED' USING ERRCODE = '28000'; END IF;
+    -- Same order as signing in: the address's key, then the firm's, then the rows. So no code or invitation for this
+    -- address can be redeemed while it is being deleted.
+    PERFORM pg_advisory_xact_lock(hashtextextended('identity-email:' || address, 0));
+    -- The app works with exactly one firm per sign-in. More than one needs a person to look at it.
+    IF (SELECT count(*) FROM identity.membership_locator l WHERE l.user_id = s.user_id) > 1 THEN
+      RAISE EXCEPTION 'ACCOUNT_DELETE_NEEDS_HELP' USING ERRCODE = '42501';
+    END IF;
+    SELECT l.tenant_id, l.membership_id INTO held FROM identity.membership_locator l WHERE l.user_id = s.user_id;
+    t := held.tenant_id;
+    IF t IS NOT NULL THEN PERFORM pg_advisory_xact_lock(hashtextextended(t::text, 54)); END IF;
+    -- Read again after every wait: a session ended meanwhile can't delete anything.
+    SELECT * INTO s FROM identity.session x WHERE x.token_digest = p_session_digest FOR UPDATE;
+    IF NOT FOUND OR s.revoked_at IS NOT NULL OR s.expires_at <= clock_timestamp()
+      OR s.environment <> (CASE WHEN app.v2_is_pilot() THEN 'pilot_no_charge' ELSE 'synthetic_demo' END) THEN
+      RAISE EXCEPTION 'UNAUTHENTICATED' USING ERRCODE = '28000';
+    END IF;
+    IF EXISTS (SELECT FROM identity.membership_locator l WHERE l.user_id = s.user_id
+      AND (l.tenant_id, l.membership_id) IS DISTINCT FROM (t, held.membership_id)) THEN
+      RAISE EXCEPTION 'ACCOUNT_DELETE_NEEDS_HELP' USING ERRCODE = '42501';
+    END IF;
+    -- A session narrowed by a company's single sign-on belongs to that company's administrator.
+    IF identity.sso_session_scope(s.id) IS NOT NULL THEN
+      RAISE EXCEPTION 'ACCOUNT_DELETE_NEEDS_HELP' USING ERRCODE = '42501';
+    END IF;
+
+    IF EXISTS (SELECT FROM identity.sso_session_memberships(s.user_id, s.id) m WHERE m.tenant_id = t AND m.id = held.membership_id) THEN
+      PERFORM app.bind_request('real', p_session_digest, t);
+      actor := app.current_actor();
+      IF actor IS DISTINCT FROM held.membership_id THEN RAISE EXCEPTION 'ACCOUNT_DELETE_REFUSED' USING ERRCODE = '42501'; END IF;
+      PERFORM set_config('app.tenant_id', t::text, true);
+      last_owner := EXISTS (SELECT FROM app.membership m WHERE m.tenant_id = t AND m.id = actor AND m.role = 'owner')
+        AND NOT EXISTS (SELECT FROM app.membership m WHERE m.tenant_id = t AND m.id <> actor AND m.role = 'owner'
+          AND m.revoked_at IS NULL AND (m.expires_at IS NULL OR m.expires_at > clock_timestamp())
+          AND NOT EXISTS (SELECT FROM app.contractor_membership_revocation r WHERE (r.tenant_id, r.membership_id) = (m.tenant_id, m.id)));
+      IF last_owner THEN closed := ARRAY[t]; END IF;
+      -- Every row is locked and every other change made before the one audit entry, whose lock is the firm's audit head.
+      -- The person's own membership ends last, so the entry is still written in their name.
+      PERFORM 1 FROM app.membership m WHERE m.tenant_id = t AND m.revoked_at IS NULL AND (m.id = actor OR last_owner) ORDER BY m.id FOR UPDATE;
+      INSERT INTO app.role_grant_revocation(tenant_id, id, grant_id)
+        SELECT t, gen_random_uuid(), g.id FROM app.role_grant g JOIN app.membership m ON (m.tenant_id, m.id) = (g.tenant_id, g.membership_id)
+          WHERE g.tenant_id = t AND m.revoked_at IS NULL AND (m.id = actor OR last_owner)
+          AND NOT EXISTS (SELECT FROM app.role_grant_revocation r WHERE r.tenant_id = t AND r.grant_id = g.id);
+      UPDATE app.membership m SET revoked_at = clock_timestamp()
+        WHERE m.tenant_id = t AND m.id <> actor AND last_owner AND m.revoked_at IS NULL;
+      PERFORM app.lp4_seal_audit(jsonb_build_array(jsonb_build_object(
+        'id', gen_random_uuid(), 'version', 'audit.v1', 'actorRef', 'membership:' || actor::text,
+        'eventType', 'membership.removed', 'subjectType', 'membership', 'subjectRef', actor::text,
+        'payload', jsonb_build_object('references', jsonb_build_object(
+            'disposition', CASE WHEN last_owner THEN 'account_deleted_firm_closed' ELSE 'account_deleted' END),
+          'classifications', jsonb_build_object('action', 'security')))), 'checked_operation');
+      IF app.current_actor() IS DISTINCT FROM actor OR app.current_tenant() IS DISTINCT FROM t THEN
+        RAISE EXCEPTION 'ACCOUNT_DELETE_REFUSED' USING ERRCODE = '42501';
+      END IF;
+      UPDATE app.membership SET revoked_at = clock_timestamp() WHERE tenant_id = t AND id = actor AND revoked_at IS NULL;
+      PERFORM set_config('app.tenant_id', '', true);
+    END IF;
+
+    -- Every sign-in this person has open, on every device.
+    FOR gone IN UPDATE identity.session SET revoked_at = clock_timestamp() WHERE user_id = s.user_id AND revoked_at IS NULL RETURNING id LOOP
+      INSERT INTO identity.security_event(id, event_type, subject_id) VALUES (gen_random_uuid(), 'session.revoked', gone);
+    END LOOP;
+    DELETE FROM identity.challenge WHERE email = address;
+    UPDATE identity.invitation SET email = 'deleted-' || id::text || '@deleted.invalid' WHERE email = address;
+    DELETE FROM identity.user_email WHERE user_id = s.user_id;
+    INSERT INTO control_plane.v2_account_deletion(id, identity_user_id, closed_tenant_ids) VALUES (receipt, s.user_id, closed);
+    RETURN jsonb_build_object('version', 'identity-account-deleted.v1', 'receipt', receipt);
+  END $fn$;
+  REVOKE ALL ON FUNCTION identity.v2_delete_own_account(char) FROM PUBLIC, jobguard_runtime, jobguard_infrastructure, jobguard_worker;
+  GRANT EXECUTE ON FUNCTION identity.v2_delete_own_account(char) TO jobguard_identity;
+END $v2$;
+
+COMMIT;
