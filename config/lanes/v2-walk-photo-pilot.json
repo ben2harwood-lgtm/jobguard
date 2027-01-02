@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-walk-photo-pilot": {
+      "branches": [
+        "claude/project-thread-qd5g8m-walk-photo-pilot"
+      ],
+      "note": "[RED] G1 walk 28 Dec (Opus): walk photos upload and show in the V2 pilot (the photo save and read open on a pilot-marked database, as every pilot write; #1672's pilot limits apply), and Walk order shows a readable UK time.",
+      "allow": [
+        "apps/web/app/(designed)/jobs/[id]/walk/walk-state.test.ts",
+        "apps/web/app/(designed)/jobs/[id]/walk/walk-state.ts",
+        "apps/web/app/(designed)/jobs/[id]/walk/walk.tsx",
+        "apps/web/app/api/jobs/[id]/walk-photos/[photoId]/route.test.ts",
+        "apps/web/app/api/jobs/[id]/walk-photos/[photoId]/route.ts",
+        "packages/db/src/v2-walk-photo.pilot.test.ts",
+        "packages/db/src/v2-walk-photo.ts"
+      ]
+    }
+  }
+}

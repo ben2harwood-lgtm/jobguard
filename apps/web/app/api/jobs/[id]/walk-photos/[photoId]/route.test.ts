@@ -12,7 +12,7 @@ vi.mock("../../../../contractor/origin", () => ({ isTrustedBrowserOrigin: () => 
 vi.mock("../../../../../lib/linked-practice-entry", () => ({ enforcePracticePair: async () => true }));
 vi.mock("../../../../../lib/page-session", () => ({ samePageSession: () => true, pageSessionRefusal: () => null }));
 vi.mock("../../../../../lib/synthetic-server", () => ({ syntheticPool: () => ({}) }));
-import { PUT } from "./route";
+import { GET, PUT } from "./route";
 
 const context = { params: Promise.resolve({ id: "job", photoId: "photo" }) };
 // A streamed body, so the declared length and what actually arrives can differ.
@@ -56,5 +56,24 @@ describe("WALK-PHOTO photo upload route", () => {
       expect(result.status).toBe(409);
       expect(await result.json()).toEqual({ code });
     }
+  });
+  it("G1 walk 28 Dec: the pilot takes and shows walk photos (the save and read check the pilot database)", async () => {
+    vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+    db.saveV2WalkPhoto.mockResolvedValue({ version: "walk-photo-saved.v1" });
+    db.readV2WalkPhoto.mockResolvedValue({ contentType: "image/jpeg", bytes: Buffer.from([1, 2]) });
+    expect((await PUT(put([4], 4), context)).status).toBe(200);
+    const read = await GET(new Request("http://127.0.0.1/api/jobs/job/walk-photos/photo"), context);
+    expect([read.status, read.headers.get("content-type")]).toEqual([200, "image/jpeg"]);
+  });
+  it("stays shut outside the V2 rehearsal and pilot, and touches nothing", async () => {
+    for (const env of ["production", "demo", ""]) {
+      vi.stubEnv("JOBGUARD_ENV", env);
+      expect((await PUT(put([4], 4), context)).status).toBe(404);
+      expect((await GET(new Request("http://127.0.0.1/api/jobs/job/walk-photos/photo"), context)).status).toBe(404);
+    }
+    vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge"); vi.stubEnv("JOBGUARD_LOCAL_V2", "0");
+    expect((await PUT(put([4], 4), context)).status).toBe(404);
+    expect(db.saveV2WalkPhoto).not.toHaveBeenCalled();
+    expect(db.readV2WalkPhoto).not.toHaveBeenCalled();
   });
 });

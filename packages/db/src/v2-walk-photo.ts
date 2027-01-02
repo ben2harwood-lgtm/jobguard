@@ -6,6 +6,7 @@ import { EvidenceError, hasCompleteImage } from "./evidence.js";
 import { authorizePracticeJob, PracticeAccessError } from "./practice-session.js";
 import { withTenant } from "./tenant-context.js";
 import { v2ProofEditor } from "./v2-proof-requirement.js";
+import { requireV2Features } from "./v2-feature-gate.js";
 
 const walkPhoto = z.strictObject({
   version: z.literal("walk-photo.v1"), jobId: z.uuid(), photoId: z.uuid(), capturedAt: z.iso.datetime(),
@@ -31,6 +32,13 @@ export class WalkPhotoLimitError extends Error {
   constructor(readonly code: WalkPhotoLimitCode) { super(code); this.name = "WalkPhotoLimitError"; }
 }
 
+/** Rehearsal, and (G1 walk 28 Dec) the V2 pilot on a pilot-marked database, as every pilot write. Shut everywhere else. */
+async function walkPhotosOpen(pool: Pool) {
+  if (process.env.JOBGUARD_LOCAL_V2 !== "1" || !["synthetic_demo", "pilot_no_charge"].includes(process.env.JOBGUARD_ENV ?? ""))
+    throw new PracticeAccessError("NOT_FOUND");
+  await requireV2Features(pool, "open");
+}
+
 export type WalkPhotoSaved = { version: "walk-photo-saved.v1"; jobId: string; photoId: string; sha256: string };
 
 /**
@@ -41,8 +49,7 @@ export type WalkPhotoSaved = { version: "walk-photo-saved.v1"; jobId: string; ph
  */
 export async function saveV2WalkPhoto(pool: Pool, session: string, raw: unknown,
   limits: WalkPhotoLimits = walkPhotoLimits()): Promise<WalkPhotoSaved> {
-  if (process.env.JOBGUARD_LOCAL_V2 !== "1" || process.env.JOBGUARD_ENV !== "synthetic_demo")
-    throw new PracticeAccessError("NOT_FOUND");
+  await walkPhotosOpen(pool);
   const { jobId, photoId, contentType, capturedAt, bytes: input } = walkPhoto.parse(raw);
   const bytes = Buffer.from(input);
   const { context } = await authorizePracticeJob(pool, session, jobId);
@@ -96,8 +103,7 @@ export async function saveV2WalkPhoto(pool: Pool, session: string, raw: unknown,
 
 /** The saved original of a walk photo on this job, for the walk screen's thumbnail. Null when it has none yet. */
 export async function readV2WalkPhoto(pool: Pool, session: string, jobId: string, photoId: string) {
-  if (process.env.JOBGUARD_LOCAL_V2 !== "1" || process.env.JOBGUARD_ENV !== "synthetic_demo")
-    throw new PracticeAccessError("NOT_FOUND");
+  await walkPhotosOpen(pool);
   if (!z.uuid().safeParse(photoId).success) throw new PracticeAccessError("NOT_FOUND");
   const { context } = await authorizePracticeJob(pool, session, jobId);
   return withTenant(pool, context, async db => {
