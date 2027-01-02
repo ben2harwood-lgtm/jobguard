@@ -1,0 +1,53 @@
+plugins { id "com.android.application" }
+
+// The one web address this app opens. Changing it means a new release, and the site must serve
+// /.well-known/assetlinks.json naming this package, or Android shows the browser's address bar.
+def appHost = (findProperty("cwHost") ?: "pilot.completeworkshq.co.uk").toString()
+if (!(appHost ==~ /[a-z0-9.-]+/)) throw new GradleException("cwHost must be a bare host name")
+
+android {
+    namespace "uk.co.completeworkshq.app"
+    compileSdk 36
+    defaultConfig {
+        // Permanent once uploaded to Google Play.
+        applicationId "uk.co.completeworkshq.app"
+        minSdk 24
+        targetSdk 36
+        versionCode((findProperty("cwVersionCode") ?: "1").toString().toInteger())
+        versionName((findProperty("cwVersionName") ?: "1.0.0").toString())
+        manifestPlaceholders = [appHost: appHost]
+        resValue "string", "app_host", appHost
+        resValue "string", "launch_url", "https://${appHost}/"
+        resValue "string", "asset_statements",
+            "[{ \\\"relation\\\": [\\\"delegate_permission/common.handle_all_urls\\\"], \\\"target\\\": { \\\"namespace\\\": \\\"web\\\", \\\"site\\\": \\\"https://${appHost}\\\" } }]"
+    }
+    signingConfigs {
+        upload {
+            // The upload key never lives in the repository. All four come from the environment.
+            def store = System.getenv("CW_UPLOAD_KEYSTORE")
+            if (store) {
+                storeFile file(store)
+                storePassword System.getenv("CW_UPLOAD_PASSWORD")
+                keyAlias System.getenv("CW_UPLOAD_ALIAS") ?: "upload"
+                keyPassword System.getenv("CW_UPLOAD_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt")
+            if (System.getenv("CW_UPLOAD_KEYSTORE")) signingConfig signingConfigs.upload
+        }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    testOptions { unitTests.includeAndroidResources = true }
+    lint { abortOnError true; warningsAsErrors false }
+}
+
+dependencies {
+    implementation "com.google.androidbrowserhelper:androidbrowserhelper:2.8.0"
+    testImplementation "junit:junit:4.13.2"
+    testImplementation "org.robolectric:robolectric:4.16"
+}

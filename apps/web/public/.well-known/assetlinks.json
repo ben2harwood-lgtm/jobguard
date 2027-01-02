@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "uk.co.completeworkshq.app",
+      "sha256_cert_fingerprints": [
+        "E8:D5:47:EA:5D:63:03:B5:56:91:B9:42:11:D1:C6:24:CD:AC:6B:75:6C:2E:DE:85:97:DF:43:22:63:30:83:58"
+      ]
+    }
+  }
+]
