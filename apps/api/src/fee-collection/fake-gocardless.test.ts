@@ -47,7 +47,7 @@ describe("M4-15 dark Direct Debit", () => {
     // Provider delivery continues even after the approving user's session expires.
     f.expireSession();
     const authenticate = vi.fn(async () => { throw new Error("USER_SESSION_NOT_AVAILABLE"); });
-    const provider = new DarkFeeCollectionExecutor(f.store, [f.rail], undefined,
+    const provider = new DarkFeeCollectionExecutor(f.store, [f.rail], f.clock,
       { ...f.sessions, authenticate });
     const routing = { tenantId: ctx.tenantId, environment: "synthetic_demo" as const };
     const body = JSON.stringify({ events: [f.event("paid_out")] });
@@ -220,7 +220,7 @@ describe("M4-15 dark Direct Debit", () => {
     await expect(f.rail.submit(ctx.tenantId, { ...a, amountPence: 599 })).rejects.toThrow("IDEMPOTENCY_CONFLICT");
     f.rail.crashAfterAcceptance = true;
     await expect(f.executor.execute(ctx, id(10))).rejects.toThrow("FAKE_CRASH_AFTER_ACCEPTANCE");
-    await expect(new DarkFeeCollectionExecutor(f.store, [f.rail], undefined, f.sessions).execute(ctx, id(10))).rejects.toThrow("RECONCILIATION_REQUIRED");
+    await expect(new DarkFeeCollectionExecutor(f.store, [f.rail], f.clock, f.sessions).execute(ctx, id(10))).rejects.toThrow("RECONCILIATION_REQUIRED");
     await expect(f.executor.reserve(ctx, { ...f.intent, commandId: id(11), rail: "stripe_card" })).rejects.toThrow();
   });
   it("refunds original settled DD once, blocks over-refunds, and stops an unsent refund after chargeback", async () => {
