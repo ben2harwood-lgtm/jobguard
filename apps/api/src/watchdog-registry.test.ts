@@ -75,7 +75,7 @@ function routeKeys(files: ReadonlyMap<string, string>): string[] {
   for (const file of files.keys()) {
     if (!/(?:^|\/)app\/api\/.*\/route\.ts$/u.test(file)) continue;
     const route = "/api/" + file.split("/app/api/")[1]!.replace(/\/route\.ts$/u, "");
-    if (!/^\/api\/(?:jobs|decisions|recovery-cases|customer-portal|contractor\/(?:jobs|work-order-imports|work-orders))(?:\/|$)/u.test(route)
+    if (!/^\/api\/(?:v2-backend\/jobs|jobs|decisions|recovery-cases|customer-portal|contractor\/(?:jobs|work-order-imports|work-orders))(?:\/|$)/u.test(route)
       && route !== "/api/accounting-exports/[sourceId]/route-change") continue;
     for (const verb of routeVerbs(file, read)) keys.push(routeKey(verb, route));
   }
@@ -257,6 +257,16 @@ describe("CH-2 command coverage and lock order", () => {
     expect(found).toEqual([route]);
     expect(() => assertClassified(found, {})).toThrow("Unclassified job mutation");
     expect(jobMutationRegistry[route]).toBe("post_live_billing");
+  });
+  it("requires V2 job POST and PATCH classification and ignores reads and non-job routes", () => {
+    const route = "/api/v2-backend/jobs/[id]/new-action";
+    const found = routeKeys(new Map([
+      [`/x/app${route}/route.ts`, "export async function POST() {} export const PATCH = handler;"],
+      ["/x/app/api/v2-backend/jobs/[id]/summary/route.ts", "export function GET() {}"],
+      ["/x/app/api/v2-backend/crew/new-action/route.ts", "export const PATCH = handler;"],
+    ]));
+    expect(found).toEqual([route, `PATCH ${route}`]);
+    expect(() => assertClassified(found, jobMutationRegistry)).toThrow(`Unclassified job mutation: ${route}, PATCH ${route}`);
   });
   it("fails when any job mutation route is unclassified", async () => {
     const found = routeKeys(await readTree(new URL("apps/web/app/api/", root), name => name === "route.ts"));

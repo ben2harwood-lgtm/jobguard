@@ -201,6 +201,23 @@ export const jobMutationRegistry: Readonly<Record<string, JobCommandPhase>> = {
   "/api/jobs/[id]/friday-update": "pre_live_allowed",
   // V2-K8: practice hire records; the repository has no live-job guard and sends, books or charges nothing.
   "/api/jobs/[id]/hires": "pre_live_allowed",
+  // V2 quoting, plan edits and practice brief deliveries can precede activation.
+  "/api/v2-backend/jobs/[id]/afternoon-check": "pre_live_allowed",
+  "/api/v2-backend/jobs/[id]/crew-briefs": "pre_live_allowed",
+  "/api/v2-backend/jobs/[id]/crew-briefs/translation": "pre_live_allowed",
+  "/api/v2-backend/jobs/[id]/crew-lists": "pre_live_allowed",
+  "/api/v2-backend/jobs/[id]/materials": "pre_live_allowed",
+  "/api/v2-backend/jobs/[id]/measurements": "pre_live_allowed",
+  "/api/v2-backend/jobs/[id]/quotes/activation": "pre_live_allowed",
+  "/api/v2-backend/jobs/[id]/quotes/lines": "pre_live_allowed",
+  "/api/v2-backend/jobs/[id]/swap-tell": "pre_live_allowed",
+  "/api/v2-backend/jobs/[id]/walk": "pre_live_allowed",
+  "/api/v2-backend/jobs/[id]/work-plan": "pre_live_allowed",
+  "/api/v2-backend/jobs/[id]/work-plan/make": "pre_live_allowed",
+  "/api/v2-backend/jobs/[id]/work-plan/suggest-days": "pre_live_allowed",
+  // CH-2: who was on site and what happened to a task are site facts.
+  "/api/v2-backend/jobs/[id]/attendance": "watchdog_live_only",
+  "/api/v2-backend/jobs/[id]/task-progress": "watchdog_live_only",
   "/api/jobs/[id]/quotes/acceptance/disposition": "pre_live_allowed",
   "/api/jobs/[id]/quotes/acceptance": "pre_live_allowed",
   "/api/jobs/[id]/quotes/activation": "pre_live_allowed",
