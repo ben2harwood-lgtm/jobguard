@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-jobs-list-speed": {
+      "note": "Opus, RED (reads that decide which firm sees what). The Jobs list reads each job's customer and site snapshot by its own binding (LATERAL ... LIMIT 1) instead of joining the snapshot view across the whole list. On a fresh database the joined plan scanned every customer and site revision once per job, each through 2106's v2_party_hidden RLS check, so GET /api/jobs took minutes (the CW-22 seed hang). Same view, same RLS, same rows.",
+      "branches": [
+        "claude/project-thread-trp08u-jobs-list-speed"
+      ],
+      "allow": [
+        "packages/db/src/job-parties-repository.ts"
+      ]
+    }
+  }
+}
