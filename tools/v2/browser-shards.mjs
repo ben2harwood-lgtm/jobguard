@@ -27,7 +27,9 @@ export const shards = {
     "feature-menu.browser.test.mjs", "calendar-feed.browser.test.mjs", "suggest-days.browser.test.mjs",
     "money-at-risk.browser.test.mjs"],
   3: ["payment-schedule.browser.test.mjs", "plan-clashes.browser.test.mjs", "task-progress.browser.test.mjs",
-    "snag-register.browser.test.mjs", "certificates.browser.test.mjs", "rams.browser.test.mjs", "price-check.browser.test.mjs"],
+    "snag-register.browser.test.mjs", "certificates.browser.test.mjs", "rams.browser.test.mjs", "price-check.browser.test.mjs",
+    // Last: it makes a draft job of its own.
+    "big-text.browser.test.mjs"],
   4: ["crew-lists.browser.test.mjs", "crew-brief-translation.browser.test.mjs", "fact-replies.browser.test.mjs",
     "hire.browser.test.mjs", "inbound-mail.browser.test.mjs", fridaySpec, "practice-job.browser.test.mjs", "finish-and-bill.browser.test.mjs"],
 };
