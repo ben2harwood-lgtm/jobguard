@@ -34,17 +34,17 @@ Each service gets an explicit allowlist of settings in `compose.yml`. No app con
 ## 3. Backups
 
 1. OVH's included daily backup (whole server, last 24 h).
-2. `deploy/pilot/backup.sh` nightly at 02:30 UK. It stops front, web, API, worker and the object store (about a minute), takes `pg_dump -Fc` (PG16 client) and a tar of the stopped MinIO volume (every object version and its metadata), starts them again, encrypts both with `age` and copies them to R2. R2 lifecycle: nightly kept 35 days, monthly kept 400 days.
+2. `deploy/pilot/backup.sh` nightly at 02:30 UK. It stops front, web, API, worker and the object store, takes `pg_dump -Fc` (PG16 client), the restore check list (`deploy/pilot/restore-check.sql`: each table's row count and row hash, each sequence, any foreign key not VALID; then `deploy/pilot/objects-list.sh`: each stored object file's sha256) and a tar of the stopped MinIO volume (every object version and its metadata), starts them again, encrypts all three with `age` and copies them to R2 as `db-<stamp>.dump.age`, `check-<stamp>.txt.age` and `objects-<stamp>.tar.age`. The apps are down for as long as those three steps take: about 20 s on an empty pilot, growing with the data (the backup log's timestamps show it). R2 lifecycle: nightly kept 35 days, monthly kept 400 days.
 3. Restore drill before go-live and monthly after: section 7.
 
-The `age` private key is made once, stored only in Ben's password manager, and never on the server. Without it the backups cannot be read.
+The `age` private key is made once and stored only in Ben's password manager. It is never saved on the server or the Mac; during a restore it passes through the server's memory while `age` decrypts. Without it the backups cannot be read.
 
 ## 4. Ben's hands (about 20 minutes)
 
 1. **OVH** (done 12 Dec): VPS-2, United Kingdom, Ubuntu 24.04, no commitment. First login and hardening: Mac-side script, Ben only saves the emailed login in a local file.
 2. **Cloudflare R2**: Dashboard, R2, enable (free tier), create bucket `jobguard-pilot-backups` (location hint Western Europe), then *Manage API tokens*, Object Read and Write, this bucket only. Paste the token to Claude.
 3. **Cloudflare Tunnel**: Zero Trust, Networks, Tunnels, *Create a tunnel*, Cloudflared, name `jobguard-pilot`, copy the token; public hostname e.g. `pilot.<domain>` to service `http://front:8080`.
-4. Save the age private key in the password manager when Claude shows it once.
+4. Save the backup key in the password manager. The Mac session runs `deploy/pilot/mac/make-backup-key.sh`: the key is made in the script's memory (never in a file) and shown in a dialog box for Ben to copy into his password manager, which goes through the clipboard. A hidden box then asks him to paste it back from the password manager; the script can only check the value matches, so he must paste it from the saved item. It then clears the clipboard (a clipboard history tool keeps its own copy: clear that too), prints only the public key and saves it to secrets.txt as `BACKUP_AGE_RECIPIENT`. The private key is never shown in, or pasted into, a Claude session or a terminal.
 
 ## 5. Claude's setup steps (on the server, through the Mac or an SSH-capable session)
 
@@ -79,17 +79,51 @@ Still open before real builders (each its own packet): P1b creates the first fir
 
 The settings each process parses at start-up: API and web need `IDENTITY_DATABASE_URL` as `jobguard_identity`, an `AUTH_CODE_SECRET` of 32+ characters, and `AUTH_ALLOWED_ORIGIN` (`packages/config/src/identity-environment.ts`). The worker needs `WORKER_`, `GRAPHILE_`, `RUNTIME_` and `SHADOW_DATABASE_URL` (`apps/api/src/worker.ts`).
 
-## 7. Restore (drill before go-live, then monthly)
+## 7. Restore (drill before go-live, then monthly; real recovery)
 
-The drill (before go-live, then monthly) is `docs/operations/pilot-restore-drill.md`: a second person follows it, and `tools/v2/pilot-restore-drill.mjs` restores, checks and reports. The steps below are the same path by hand, and the recovery.
+The monthly drill is `docs/operations/pilot-restore-drill.md`: a second person follows it, and `tools/v2/pilot-restore-drill.mjs` restores, checks and reports. The steps below are the same path by hand, and the real recovery.
 
-Run on the server against a scratch copy, never over the live volumes, with outbound mail/text/payment off (no `front` or `tunnel` for the scratch stack).
+One sequence for the drill and a real recovery. Steps 1 to 9 restore into a separate scratch project, `jobguard-restore`, and never touch the live `jobguard-pilot` volumes. Only step 10, after every check has passed on the scratch copy, replaces live data: `deploy/pilot/restore-cutover.sh` keeps checked copies of the old volumes first and puts them back itself if any later part fails. The scratch stack never runs `front` or `tunnel`, so nothing in it is reachable or sends. The drill has a second person (Tommy) who checks steps 7 and 8.
 
-1. Fetch the pair: `rclone copy r2:jobguard-pilot-backups/nightly/ /root/restore/ --include "*-<stamp>.*"` (same `RCLONE_CONFIG_R2_*` settings as `backup.sh`).
-2. Decrypt with the age key from Ben's password manager, typed into the terminal only: `age -d -i - db-<stamp>.dump.age > db.dump`, same for `objects-<stamp>.tar.age > objects.tar`. Delete the key from the shell history afterwards.
-3. Start a scratch project: `docker compose -p jobguard-restore -f deploy/pilot/compose.yml --env-file deploy/pilot/.env up -d postgres`. Run the pilot bootstrap on it (section 5 step 3, with the scratch server's identifier). Roles are cluster-wide and not in the dump, and the bootstrap creates them with the same passwords. Then, inside that container, drop the database and restore with `--create`, which also brings back the database-level grants: `dropdb -U jobguard_v2_admin jobguard_v2_local && pg_restore --create --exit-on-error -U jobguard_v2_admin -d postgres db.dump`.
-4. Objects: `docker compose -p jobguard-restore ... run --rm --no-deps -T --entrypoint tar objects -C /bitnami/minio/data -xf - < objects.tar`, then start `objects` and check with `mc ls --versions` that object versions match the source.
-5. Check: every foreign key is VALID (`SELECT conname FROM pg_constraint WHERE NOT convalidated` returns nothing), row counts for jobs, quotes and invoices match the live database at the backup time, and a sample of photo/proof hashes match their database records.
-6. `docker compose -p jobguard-restore ... down -v`, delete `/root/restore`, and note the date and result in this file's history.
+Run on the server from `/srv/jobguard`, with the night's stamp (from the backup log or `rclone lsf`). These lines set what every step below uses (`pipefail`, so a failed command inside a pipe stops the step):
 
-For a real recovery, do steps 1-4 into the `jobguard-pilot` project after `down -v`, then `up -d`. Once jobguard #1407 lands, its H2 backup-restore test covers the same dump/restore path on the synthetic seed; real data must bring every FK back VALID with no hold-outs.
+```bash
+set -o pipefail
+S=20261231T0230Z   # the night's stamp
+r() { docker compose -p jobguard-restore -f deploy/pilot/compose.yml --env-file deploy/pilot/.env "$@"; }
+```
+
+Everything that reads the decrypted files runs as root through `deploy/pilot/restore-verify.sh` (they are root's, mode 600), so the checks and the load read them the same way. Both scripts stop at the first failure, put a time limit on every docker step and print what failed.
+
+1. Fetch the night's three files and check they are all there: `sudo install -d -m 700 /srv/restore`, `sudo rclone copy r2:jobguard-pilot-backups/nightly/ /srv/restore/ --include "*-$S.*"` (same `RCLONE_CONFIG_R2_*` settings as `backup.sh`), then `sudo ls -l /srv/restore/db-$S.dump.age /srv/restore/check-$S.txt.age /srv/restore/objects-$S.tar.age`. Stop if one is missing.
+2. Decrypt: the Mac session runs `deploy/pilot/mac/restore-decrypt.sh <stamp>` with the same stamp typed out in full (the Mac has its own shell, so `$S` from the server is not set there), for example `deploy/pilot/mac/restore-decrypt.sh 20261231T0230Z`. It checks the three `.age` files are there first, then Ben pastes the key from his password manager into a hidden box on the Mac; the script checks it against `BACKUP_AGE_RECIPIENT` and passes it over SSH stdin (to `PILOT_SSH_HOST` from secrets.txt; the server address is never in the repo) to `age -d -i -` on the server. It writes exactly `/srv/restore/db-$S.dump`, `/srv/restore/objects-$S.tar` and `/srv/restore/check-$S.txt` (root's, mode 600), and stops if any fails. The key never goes into a terminal, a file, a log or a Claude session.
+3. Start the scratch database only, and check nothing else of it exists (a worker left from an earlier drill would run restored jobs): `r up -d --wait postgres`, then `r ps --all --format '{{.Service}}'` must print only `postgres`. If it lists more, `r down -v` and start this step again.
+4. Check all three inputs read back whole, before anything is loaded: `sudo deploy/pilot/restore-verify.sh inputs $S`.
+5. Roles: run only the pilot bootstrap on the scratch server (roles are cluster-wide and not in the dump; it creates them with the same passwords). Do not run `up -d` here:
+   `r --profile bootstrap run --rm bootstrap node tools/v2/pilot-bootstrap.mjs "$(r exec -T postgres psql -U jobguard_v2_admin -d jobguard_v2_local -tAc 'SELECT system_identifier FROM pg_control_system()')"`
+6. Database and objects: `sudo deploy/pilot/restore-verify.sh load $S`. It replaces the scratch database with the dump (`pg_restore --create`, which also brings back the database-level grants and keeps the name `jobguard_v2_local`), then unpacks the object files as root keeping each file's owner from the backup.
+7. Check the copy is the backup, whole, before MinIO starts (it rewrites its own metadata when it runs): `sudo deploy/pilot/restore-verify.sh check $S` must end with "the copy is the backup". It compares every table's row count and row hash, every sequence and every stored object file's sha256 with what `backup.sh` recorded at backup time, checks both halves of each list ran to their count line, and separately requires that no foreign key is left not VALID. Then `r up -d --wait objects`, and: `r exec -T postgres psql -U jobguard_v2_admin -d jobguard_v2_local -tAc "SELECT has_function_privilege('jobguard_runtime', 'app.v2_pilot_linked_credential_allowed(text)', 'EXECUTE')"` returns `t` (migration 2347 grants the pilot sign-in check only in a database named `jobguard_v2_local`). Proof photos (`app.synthetic_evidence_original.bytes`) and invoice PDFs (`app.customer_invoice.pdf_bytes`) live in those tables today, so their bytes are in the row hashes.
+8. Hold the worker until the queue is checked (it has never started in this project: step 3). Anything the worker did after the backup comes back queued. As `jobguard_v2_admin` (`r exec -T postgres psql -U jobguard_v2_admin -d jobguard_v2_local`):
+   ```sql
+   SELECT j.id, t.identifier, j.key, j.run_at, j.attempts, j.locked_at, j.locked_by
+   FROM graphile_worker._private_jobs j JOIN graphile_worker._private_tasks t ON t.id = j.task_id ORDER BY j.run_at;
+   SELECT id, tenant_id, adapter, action_type, status FROM app.action_outbox
+   WHERE status IN ('pending', 'retryable', 'executing') ORDER BY id;
+   SELECT count(*) FROM pg_constraint WHERE conrelid = 'app.action_outbox'::regclass
+     AND conname = 'action_outbox_adapter_check' AND contype = 'c' AND convalidated
+     AND pg_get_constraintdef(oid) = $$CHECK (((adapter)::text ~~ 'fake_%'::text))$$;
+   SELECT count(*) FROM app.action_outbox WHERE adapter NOT LIKE 'fake\_%';
+   ```
+   Unlock jobs left locked: `SELECT graphile_worker.force_unlock_workers(ARRAY['<locked_by>', ...]);`. Any job whose task reaches outside the server is not run: `SELECT graphile_worker.permanently_fail_jobs(ARRAY[<id>, ...], 'held after restore <stamp>');`, then ask the builder whether the customer already has it. Today no worker task reaches outside: the outbox table only accepts adapters named `fake_*`, which the third query proves by finding that exact, validated CHECK constraint (it must return exactly 1; any other wording, or 0, means the rule changed), and the fourth must return 0 (no row with any other adapter). Brevo sends (sign-in, invite, customer links) run inside the API request with a claim token and are never retried. If either count is not as stated, stop: do not start the worker, and ask for a reviewed procedure. Re-check this step whenever a send moves to the worker. Save the four outputs with the drill result.
+9. Find emails sent after the backup. The deploy session lists Brevo's transactional sends from the server with the key from `.env` (never printed): `GET https://api.brevo.com/v3/smtp/statistics/events?event=requests&startDate=<backup day>&endDate=<today>&limit=2500&offset=0`, repeating with `offset` raised by 2500 until a page has fewer than 2500 events, and keeping only events whose `date` is after the backup time in `$S` (UTC). Every quote, invite, extra or Friday link in that list is dead after a restore: the builder sends those again by hand. Record the list. In a real recovery the live stack is still sending until step 10 stops it, so step 10 runs this listing once more, through the time the live stack stopped.
+   - Drill: start `r up -d api web`, then `r up -d worker` (front and tunnel never start here), check the logs are clean, then `r down -v`, `sudo rm -rf /srv/restore`, and note the date and result in this file's history.
+10. Real recovery only: cut over, keeping the old data. With steps 1 to 9 passed on the scratch copy: `sudo deploy/pilot/restore-cutover.sh $S`. In order, stopping at the first failure:
+    - it finds each volume by its compose labels and by the mount of that project's own container, and both must agree (a volume is never named by hand, so a wrong name can't make Docker create an empty one); scratch and live must be different volumes; the `_before_$S` names must not exist yet;
+    - both scratch and live database volumes must hold a Postgres data directory and both object volumes MinIO's metadata, or nothing is touched;
+    - it stops both stacks and checks no container still uses any of the four volumes;
+    - it copies BOTH live volumes to `jobguard-pilot_pgdata_before_$S` and `jobguard-pilot_objects_before_$S` and checks each copy file for file (paths, owners, modes, sha256) before either live volume is changed; a failed or short copy (a full disk) stops here with live data unchanged;
+    - it replaces each live volume from the scratch copy and checks it the same way; if anything fails from here on it puts both live volumes back from the checked copies and leaves the apps stopped;
+    - only then it starts postgres and objects, api and web, the worker, then front and tunnel, each with a time limit.
+    Then run step 9's listing again for sends between the first listing and the time the live stack stopped (the script prints when it stopped it), and add any to the list. Check sign-in and one job through the pilot address, then `r down -v` and `sudo rm -rf /srv/restore`. To go back to the old data at any point: `sudo deploy/pilot/restore-cutover.sh --rollback $S` (it stops live, copies the kept volumes back, checks them and starts the apps). Delete the `_before_` volumes by hand only once the pilot has run on the restored data for a week.
+
+Once jobguard #1407 lands, its H2 backup-restore test covers the same dump/restore path on the synthetic seed; real data must bring every FK back VALID with no hold-outs.
