@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-f13-handover-ticks": {
+      "branches": ["claude/project-thread-pu6cq8-f13"],
+      "note": "F-13 (rebuild of #1121): a handover section header ticks its items, and a ticked section with nothing in it says none. No money, sign-in, migration or firm-separation change.",
+      "allow": [
+        "apps/web/app/ui/v2-handover.tsx",
+        "apps/web/app/ui/v2-handover-ticks.test.tsx",
+        "packages/core/src/v2-handover-pack.ts",
+        "packages/core/src/v2-handover-pack.test.ts"
+      ]
+    }
+  }
+}
