@@ -1,0 +1,28 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-browser-built-site": {
+      "branches": [
+        "claude/project-thread-aeihfi"
+      ],
+      "note": "The report-only V2 browser tests run on a built web app, as the pilot serves it; out-of-date tests corrected; Money holds the invoices card in view while the cards above it load. Opus 5.6. Changes the test setup, so it needs Ben's go.",
+      "allow": [
+        ".github/workflows/v2-browser.yml",
+        "apps/web/app/(designed)/hold-in-view.test.ts",
+        "apps/web/app/(designed)/hold-in-view.ts",
+        "apps/web/app/(designed)/job-invoices.tsx",
+        "apps/web/v2-browser/friday-update.browser.ts",
+        "tools/v2-browser-shards.test.mjs",
+        "tools/v2/afternoon-check.browser.test.mjs",
+        "tools/v2/certificates.browser.test.mjs",
+        "tools/v2/crew-brief-translation.browser.test.mjs",
+        "tools/v2/finish-and-bill.browser.test.mjs",
+        "tools/v2/handover.browser.test.mjs",
+        "tools/v2/plan-clashes.browser.test.mjs",
+        "tools/v2/start.mjs",
+        "tools/v2/walk.browser.test.mjs",
+        "tools/v2/work-stages.browser.test.mjs"
+      ]
+    }
+  }
+}

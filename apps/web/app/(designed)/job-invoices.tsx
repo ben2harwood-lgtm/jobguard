@@ -1,5 +1,6 @@
 "use client";
 
+import { holdInView } from "./hold-in-view";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { finalAccountResponseV1, type FinalAccountResponse } from "@jobguard/api/final-account-contracts";
 import { CustomerInvoices } from "../ui/customer-invoices";
@@ -71,7 +72,9 @@ export function JobInvoices({ jobId }: { jobId: string }) {
   useEffect(() => {
     const root = panel.current;
     if (!root) return;
-    if (location.hash === "#customer-invoices") root.closest("#customer-invoices")?.scrollIntoView({ block: "start" });
+    // The cards above (job profit, payment schedule) are still loading: hold the invoices in place while they grow.
+    const card = location.hash === "#customer-invoices" ? root.closest("#customer-invoices") : null;
+    const letGo = card ? holdInView(card) : undefined;
     let focusedFragment = "";
     const focusInvoice = () => {
       const fragment = location.hash;
@@ -89,6 +92,7 @@ export function JobInvoices({ jobId }: { jobId: string }) {
     window.addEventListener("hashchange", onHash);
     focusInvoice();
     return () => {
+      letGo?.();
       observer.disconnect();
       window.removeEventListener("hashchange", onHash);
     };

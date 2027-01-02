@@ -23,7 +23,7 @@ jobs:
         shard: ["1", "2", "3", "4"]
     # ubuntu-24.04, like v2-seed: Playwright has no Chromium build for newer hosted images yet.
     runs-on: ubuntu-24.04
-    # About 5 minutes to start, up to seven files of up to 20 minutes each and a minute's sign-in gap between files: the
+    # About 7 minutes to build and start, up to seven files of up to 20 minutes each and a minute's sign-in gap between files: the
     # worst case is about 152 minutes, so the job limit sits above it and the summary table is always written.
     timeout-minutes: 160
     env:
@@ -45,12 +45,14 @@ jobs:
       - name: Run this shard's browser tests against the embedded local stack
         # As v2-seed: the launcher refuses inherited endpoints and proxies, so it and the tests get a cleared
         # environment, over plain-HTTP loopback (a secure context for Chromium).
+        # The web app is built first and served with next start, as the pilot serves it (JOBGUARD_V2_WEB=built): on next
+        # dev the job pages were still loading when most tests gave up (2 Jan 2027).
         run: |
           store_dir=$(pnpm store path --silent)
           clean=(env -i "PATH=$PATH" "HOME=$HOME" "LANG=C.UTF-8" "npm_config_store_dir=$store_dir"
             "COREPACK_ENABLE_DOWNLOAD_PROMPT=0" "JOBGUARD_V2_BACKEND=embedded")
           log="$RUNNER_TEMP/v2-launcher.log"
-          "${clean[@]}" setsid node tools/v2/start.mjs >"$log" 2>&1 &
+          "${clean[@]}" JOBGUARD_V2_WEB=built setsid node tools/v2/start.mjs >"$log" 2>&1 &
           launcher=$!
           stop() { kill -TERM -- "-$launcher" 2>/dev/null || true; wait "$launcher" 2>/dev/null || true; }
           trap stop EXIT
@@ -65,7 +67,7 @@ jobs:
             sleep 5
           done
           tail -n 20 "$log"
-          # next dev compiles each page on first use; open the common pages once so the first test meets built pages.
+          # Open the common pages once so the first test meets a warm server.
           for path in /sign-in /jobs/new /jobs/00000000-0000-4000-8000-000000000000/work \
             /jobs/00000000-0000-4000-8000-000000000000/money /jobs/00000000-0000-4000-8000-000000000000/overview \
             /jobs/00000000-0000-4000-8000-000000000000/records /jobs/00000000-0000-4000-8000-000000000000/handover \

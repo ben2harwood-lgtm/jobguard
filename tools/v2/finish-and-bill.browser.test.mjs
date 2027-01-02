@@ -93,7 +93,7 @@ test("CW-28 at 360px: Next step opens Finish and bill, and the invoice shows wit
     await expect(account).toHaveAttribute("open", "", slow);
     await expect(account.getByTestId("final-gross")).toHaveText(pounds(agreed), slow);
     // Check the lines: each accepted line gets its outcome, then the terms and the completion, as the Work tab does.
-    const outcomes = account.getByRole("combobox", { name: /^Disposition / });
+    const outcomes = account.getByRole("combobox", { name: /^Status / });
     await expect(outcomes.first()).toBeVisible(slow);
     for (let index = 0; index < await outcomes.count(); index++) {
       await outcomes.nth(index).selectOption("done");
