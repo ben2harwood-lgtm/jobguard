@@ -33,6 +33,8 @@ export * from "../capture/capture.application.js";
 export * from "../quote/contracts.js";
 export * from "../quote/quote.application.js";
 export * from "../quote/pilot-quote-send.application.js";
+export * from "../quote/pilot-extra-send.application.js";
+export * from "../quote/pilot-friday-send.application.js";
 
 export * from "./recovery.contracts.js";
 export * from "./recovery.application.js";

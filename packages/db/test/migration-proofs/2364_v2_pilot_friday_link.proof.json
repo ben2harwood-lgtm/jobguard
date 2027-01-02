@@ -1,0 +1,6 @@
+{
+  "migration": "2364_v2_pilot_friday_link.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

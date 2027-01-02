@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -44,4 +46,12 @@ it("after an unknown outcome only that action's button stays open, and it replay
   expect(fridayCommandToSend(prepare, freshPrepare)).toBe(prepare);
   expect(fridayCommandToSend(prepare, send)).toBe(send);
   expect(fridayCommandToSend(null, send)).toBe(send);
+});
+
+it("the pilot Send stays open after its own unknown outcome, like the practice Send", () => {
+  // Catch-up review P2: a pilot send that hit a 5xx or a lost connection must be pressable again to replay it.
+  const source = readFileSync(join(process.cwd(), "app/(designed)/jobs/[id]/friday-update/screen.tsx"), "utf8");
+  const pilotSend = source.slice(source.indexOf("<PilotFridaySend"), source.indexOf("/>}", source.indexOf("<PilotFridaySend")));
+  expect(pilotSend).toContain('otherPending("send")');
+  expect(pilotSend).not.toContain("!!pending.current");
 });

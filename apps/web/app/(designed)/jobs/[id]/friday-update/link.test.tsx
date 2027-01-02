@@ -8,7 +8,9 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 it("CW-05: the link is open exactly where the Friday update page is", () => {
   vi.stubEnv("JOBGUARD_LOCAL_V2", "1"); vi.stubEnv("JOBGUARD_ENV", "synthetic_demo");
   expect(fridayUpdateOpen()).toBe(true);
-  vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+  vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge"); // CW-47: the pilot opens the page, so the link shows too.
+  expect(fridayUpdateOpen()).toBe(true);
+  vi.stubEnv("JOBGUARD_ENV", "production");
   expect(fridayUpdateOpen()).toBe(false);
   vi.stubEnv("JOBGUARD_ENV", "synthetic_demo"); vi.stubEnv("JOBGUARD_LOCAL_V2", "");
   expect(fridayUpdateOpen()).toBe(false);

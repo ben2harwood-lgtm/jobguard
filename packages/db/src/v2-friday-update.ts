@@ -16,7 +16,9 @@ const fields = { schema: z.literal("friday-command.v1"), commandId: z.uuid(), we
 export const fridayCommandV1 = z.discriminatedUnion("action", [
   z.strictObject({ ...fields, action: z.literal("prepare") }),
   z.strictObject({ ...fields, action: z.literal("edit"), content: fridayContentV1 }),
-  z.strictObject({ ...fields, action: z.literal("send"), contentHash: z.string().regex(/^[a-f0-9]{64}$/u) }),
+  // Outside review BA13-1: the address the builder confirmed (required in the pilot, where the update goes to a real customer).
+  z.strictObject({ ...fields, action: z.literal("send"), contentHash: z.string().regex(/^[a-f0-9]{64}$/u),
+    expectedRecipient: z.string().trim().min(3).max(320).optional() }),
 ]);
 export type FridayContent = z.infer<typeof fridayContentV1>;
 export type FridayCommand = z.infer<typeof fridayCommandV1>;
@@ -101,9 +103,10 @@ export function fridayWeekLabel(week: string) {
   return new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
     .format(new Date(week + "T00:00:00Z")).replace(",", "");
 }
-export function fridayMessage(snapshot: Pick<FridaySnapshot, "content" | "week">) {
+/** CW-47: in the pilot the update goes to the builder's real customer, so it carries no practice line. */
+export function fridayMessage(snapshot: Pick<FridaySnapshot, "content" | "week">, pilot = false) {
   const content = fridayContentV1.parse(snapshot.content);
-  return ["Practice sandbox — synthetic data; nothing is sent or charged", `Your Friday update · week of ${fridayWeekLabel(snapshot.week)}`,
+  return [...(pilot ? [] : ["Practice sandbox — synthetic data; nothing is sent or charged"]), `Your Friday update · week of ${fridayWeekLabel(snapshot.week)}`,
     "This week", ...(content.thisWeek.length ? content.thisWeek : [fridayEmpty.thisWeek]),
     "Photos", fridayEmpty.photos, "Next week", ...(content.nextWeek.length ? content.nextWeek : [fridayEmpty.nextWeek])].join("\n");
 }

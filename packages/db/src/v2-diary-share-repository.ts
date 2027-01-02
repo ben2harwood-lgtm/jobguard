@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool } from "pg";
 import { z } from "zod";
+import { v2FeatureMode } from "@jobguard/core";
 import { appendAuditBatch } from "./audit.js";
 import { withTenant, type VerifiedTenantContext } from "./tenant-context.js";
 import type { DiaryShareState } from "./v2-friday-update.js";
@@ -18,8 +19,9 @@ const columns = `diary_entry_id AS "diaryEntryId", shared, sequence, command_id 
 
 export class DiaryShareRepository {
   constructor(private readonly pool: Pool) {}
+  /** Rehearsal, or (CW-47 Friday update send) the V2 pilot: the marks choose which of the builder's own notes the update offers. */
   private mode() {
-    if (process.env.JOBGUARD_LOCAL_V2 !== "1" || process.env.JOBGUARD_ENV !== "synthetic_demo") throw new DiaryShareError("SYNTHETIC_MODE_REQUIRED");
+    if (process.env.JOBGUARD_LOCAL_V2 !== "1" || v2FeatureMode(process.env) === null) throw new DiaryShareError("SYNTHETIC_MODE_REQUIRED");
   }
   /** The latest mark per diary note on the job. */
   async read(context: VerifiedTenantContext, jobId: string): Promise<DiaryShare[]> {

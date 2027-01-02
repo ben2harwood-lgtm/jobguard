@@ -3,6 +3,8 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import type { FridayCommand, FridayContent, FridaySnapshot } from "@jobguard/api/workspace";
 import { Card, Head, Note, Shell, Tag } from "../../../designed-ui";
 import { FridayDiaryList, diaryCardTitle, type FridayDiaryRow } from "../../../../ui/v2-friday-diary";
+import { usePilotMode } from "../../../../ui/pilot-mode";
+import { PilotFridaySend } from "../../../../ui/pilot-friday-send";
 
 const notice = "Practice sandbox — synthetic data; nothing is sent or charged";
 // Page check (22 Dec): what the builder sees when the update can't load or a press can't be confirmed. Plain words,
@@ -46,6 +48,8 @@ function thisMonday() {
   return date.toISOString().slice(0, 10);
 }
 export function FridayUpdateScreen({ jobId }: { jobId: string }) {
+  // CW-47: in the pilot the update goes to the job's real saved customer, as one emailed link, on the builder's tap.
+  const pilot = usePilotMode();
   const [week, setWeek] = useState(thisMonday);
   const [snapshot, setSnapshot] = useState<FridaySnapshot | null>(null);
   const [message, setMessage] = useState("");
@@ -78,7 +82,10 @@ export function FridayUpdateScreen({ jobId }: { jobId: string }) {
     // DV1: the week's diary notes and the builder's marks. A failed read leaves the card empty, never the update.
     setDiary([]); setMarksChanged(false);
     fetch(`${url}/diary?week=${week}`, { cache: "no-store" }).then(async response => {
-      if (response.ok && current) setDiary((await response.json()).entries);
+      // Always finish the body (a refused read is cancelled), even after the week changed: an unread body keeps the request open.
+      if (!response.ok) { void response.body?.cancel(); return; }
+      const entries = (await response.json()).entries;
+      if (current) setDiary(entries);
     }).catch(() => undefined);
     return () => { current = false; };
   }, [url, week, attempt]);
@@ -91,18 +98,18 @@ export function FridayUpdateScreen({ jobId }: { jobId: string }) {
     try {
       const response = await fetch(`${url}/diary`, { method: "POST", headers: { "content-type": "application/json", "x-csrf-token": csrf },
         body: JSON.stringify({ version: "v2-diary-share-command.v1", ...input }) });
-      if (!response.ok) { pendingShare.current = null; throw new Error("Mark refused. Reload to see the current notes."); }
+      if (!response.ok) { pendingShare.current = null; void response.body?.cancel(); throw new Error("Mark refused. Reload to see the current notes."); }
       pendingShare.current = null;
       setDiary(rows => rows.map(row => row.id === entry.id ? { ...row, shared } : row)); setMarksChanged(true);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Mark unavailable. Retry the same switch."); }
     finally { setBusy(false); }
   }
-  async function run(action: "prepare" | "edit" | "send") {
+  async function run(action: "prepare" | "edit" | "send", expectedRecipient?: string): Promise<FridaySnapshot | null> {
     setBusy(true); setError("");
     const base = { schema: "friday-command.v1" as const, commandId: crypto.randomUUID(), week,
       expectedVersion: snapshot?.sequence ?? 0, clientCreatedAt: new Date().toISOString() };
     const command: FridayCommand = action === "edit" ? { ...base, action, content: draft }
-      : action === "send" ? { ...base, action, contentHash: snapshot!.contentHash } : { ...base, action };
+      : action === "send" ? { ...base, action, contentHash: snapshot!.contentHash, ...(expectedRecipient ? { expectedRecipient } : {}) } : { ...base, action };
     // Keep the same identity after a transport error, including an unknown outcome.
     const input = fridayCommandToSend(pending.current, command);
     pending.current = input;
@@ -122,9 +129,11 @@ export function FridayUpdateScreen({ jobId }: { jobId: string }) {
       const data = await response.json();
       setSnapshot(data.snapshot); setMessage(data.message); setWeekLabel(data.weekLabel); setEditing(false); pending.current = null;
       if (action === "prepare") setMarksChanged(false);
+      return data.snapshot as FridaySnapshot;
     } catch (cause) {
       // A lost connection (fetch rejects with its own wording) is an unknown outcome too.
       setError(cause instanceof Error && cause.name !== "TypeError" ? cause.message : FRIDAY_OUTCOME_UNKNOWN);
+      return null;
     }
     finally { setBusy(false); }
   }
@@ -144,7 +153,7 @@ export function FridayUpdateScreen({ jobId }: { jobId: string }) {
       <style jsx>{`
         [data-testid="friday-update"] button { min-height: 44px; }
       `}</style>
-      <Note>{notice}</Note>
+      {!pilot && <Note>{notice}</Note>}
       <a className="btn" href={`/jobs/${jobId}/overview`}>Back to job</a>
       <label>Week starting Monday<input type="date" value={week} disabled={busy || !!pending.current} onChange={event => setWeek(event.target.value)}/></label>
       {error && <div ref={errorRef} tabIndex={-1} role="alert"><Note tone="warning">{error}</Note></div>}
@@ -153,9 +162,9 @@ export function FridayUpdateScreen({ jobId }: { jobId: string }) {
         <pre data-testid="customer-message" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", font: "inherit", margin: 0 }}>{message}</pre>
         <button className="btn" onClick={() => setPreview(false)}>Back to editing</button>
       </div></Card> : <Card title="Friday update" sub={snapshot ? `Week of ${weekLabel} · to ${snapshot.recipient}` : weekLabel ? `Week of ${weekLabel}` : ""}
-        action={<Tag tone={snapshot?.sentAt ? "green" : "amber"}>{snapshot?.sentAt ? "Sent to practice inbox" : "Not sent"}</Tag>}>
+        action={<Tag tone={snapshot?.sentAt ? "green" : "amber"}>{snapshot?.sentAt ? (pilot ? "Sent" : "Sent to practice inbox") : "Not sent"}</Tag>}>
         <div className="card-body form">
-          <p>Nothing is sent until you press Send. Practice inbox only.</p>
+          <p>{pilot ? "Nothing is sent until you press Send. Then your customer gets one email with a link to this update." : "Nothing is sent until you press Send. Practice inbox only."}</p>
           <p>The plan shows scheduled work, not completion. Check and edit the wording before sending.</p>
           <p>Only diary notes you mark "Customer can see this" are offered, and only when you prepare the update.</p>
           {!snapshot && <button className="btn primary" disabled={busy} onClick={() => void run("prepare")}>Prepare update</button>}
@@ -164,10 +173,12 @@ export function FridayUpdateScreen({ jobId }: { jobId: string }) {
             <div className="form-actions">
               <button className="btn" disabled={busy || editing || !!pending.current} onClick={() => setPreview(value => !value)}>{preview ? "Back to editing" : "Preview as the customer sees it"}</button>
               <button className="btn" disabled={busy || editing || !!pending.current} onClick={beginEdit}>Edit text</button>
-              <button className="btn primary" disabled={busy || editing || marksChanged || !!snapshot.sentAt || otherPending("send")} onClick={() => void run("send")}>Send update</button>
+              {!pilot && <button className="btn primary" disabled={busy || editing || marksChanged || !!snapshot.sentAt || otherPending("send")} onClick={() => void run("send")}>Send update</button>}
             </div>
             {marksChanged && !snapshot.sentAt && <p role="status">Prepare again to apply your diary marks before sending.</p>}
-            {snapshot.sentAt && <p role="status">Version {snapshot.contentVersion} sent to the practice inbox. Sending this version again adds nothing.</p>}
+            {pilot && <PilotFridaySend jobId={jobId} week={week} sent={snapshot.sentAt ? { commandId: snapshot.commandId, sentAt: snapshot.sentAt } : null}
+              disabled={busy || editing || marksChanged || otherPending("send")} send={async to => (await run("send", to))?.commandId ?? null}/>}
+            {snapshot.sentAt && !pilot && <p role="status">Version {snapshot.contentVersion} sent to the practice inbox. Sending this version again adds nothing.</p>}
           </>}
         </div>
       </Card>}
