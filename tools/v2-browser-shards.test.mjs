@@ -69,6 +69,18 @@ test("no test, a todo, or a Playwright skip also fail", () => {
   assert.equal(reportProblem(fridaySpec, "Error: no tests found\n"), "no test ran");
 });
 
+test("the browser tests run against a built web app, as the pilot serves it, not next dev", () => {
+  assert.match(workflow, /"\$\{clean\[@\]\}" JOBGUARD_V2_WEB=built setsid node tools\/v2\/start\.mjs/u);
+  const launcher = readFileSync(new URL("./v2/start.mjs", import.meta.url), "utf8");
+  assert.match(launcher, /builtWeb \? "start" : "dev"/u);
+  for (const value of ["dev", "1"]) {
+    const refused = spawnSync(process.execPath, ["tools/v2/start.mjs"],
+      { cwd: new URL("../", import.meta.url), encoding: "utf8", env: { PATH: "/missing", JOBGUARD_V2_WEB: value } });
+    assert.equal(refused.status, 1);
+    assert.match(refused.stderr, /JOBGUARD_V2_WEB must be built/u);
+  }
+});
+
 test("the RAMS printed-PDF check can run: the workflow installs pdftotext", () => {
   assert.match(workflow, /apt-get install -y --no-install-recommends poppler-utils/u);
 });

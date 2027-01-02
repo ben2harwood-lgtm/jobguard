@@ -54,7 +54,8 @@ async function tomorrowJob(title) {
   const plan0 = await read();
   const hall = plan0.tasks.find(task => task.key === "decorating-prepare");
   const shelfItem = scope.find(line => line.description === "Fit a shelf").scopeItemId;
-  await edit({ scopeItemId: shelfItem, key: "custom-scope-item" }, { position: 5, trade: "joiner", durationMinutes: 120 });
+  // The new custom task goes last: a position past the end of the plan is refused.
+  await edit({ scopeItemId: shelfItem, key: "custom-scope-item" }, { position: plan0.tasks.length + 1, trade: "joiner", durationMinutes: 120 });
   const shelf = (await read()).tasks.find(task => task.scopeItemId === shelfItem);
   const crew = await crewContacts.record({ version: "crew-contact.v1", commandId: randomUUID(), crewId: randomUUID(),
     expectedRevision: 0, displayName: "Tia Fictional", trade: "decorator", phone: "07700 900321", email: null });

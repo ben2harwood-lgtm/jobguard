@@ -59,7 +59,8 @@ test("V2-G2 handover at 360px: tick, preview, save, then version 1 in the histor
     await expect(preview).toContainText("Still needed: Electrical certificate. Your builder will supply it separately.");
     assert.doesNotMatch(await preview.innerText(), /£|pence/u);
     await screen.getByRole("button", { name: "Save this version" }).click();
-    await expect(screen.getByRole("status")).toContainText(`Version ${before + 1} saved.`);
+    // The screen has other status lines too (Undo, release), so name the one this save shows.
+    await expect(screen.getByRole("status").filter({ hasText: `Version ${before + 1} saved.` })).toBeVisible();
     await page.reload();
     const history = page.getByTestId("handover");
     await expect(history).toContainText(`Version ${before + 1} · saved`);

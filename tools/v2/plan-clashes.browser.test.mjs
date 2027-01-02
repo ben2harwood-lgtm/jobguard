@@ -134,7 +134,8 @@ for (const [width, day, moved] of [[360, "2027-04-06", "2027-04-07"], [1280, "20
       // After a reload the kitchen's own check reads no clash, and its card shows no warning.
       const kitchenCheck = page.waitForResponse(response => response.url().endsWith(`/jobs/${kitchen.jobId}/plan-clashes`),
         { timeout: 60_000 });
-      await page.goto(`${origin}/jobs/${kitchen.jobId}/work#work-plan`);
+      // reload(), not goto(): the page is already at this exact address, and goto to the same #section loads nothing.
+      await page.reload();
       assert.deepEqual((await (await kitchenCheck).json()).tasks, []);
       await expect(plan.getByRole("heading", { level: 3 }).first()).toBeVisible({ timeout: 30_000 });
       await expect(warning).toHaveCount(0);

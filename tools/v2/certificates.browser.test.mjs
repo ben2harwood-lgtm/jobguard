@@ -140,7 +140,7 @@ for (const width of [360, 1280]) {
       await page.reload();
       await expect(panel.getByRole("alert")).toContainText("could not be read");
       await selects.first().selectOption("got_it");
-      await expect(panel.getByRole("alert")).toContainText("could not be saved");
+      await expect(panel.getByRole("alert")).toContainText("this change isn't saved");
     } finally { await context.close(); }
   });
 }

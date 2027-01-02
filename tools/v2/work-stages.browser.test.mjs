@@ -49,6 +49,9 @@ test("CW-09 Work at 360px: one stage open, the rest one-line headers, every sect
     await page.locator("summary").filter({ hasText: "Plan and crew" }).click();
     await page.getByRole("navigation", { name: "Next step" }).getByRole("link", { name: /Plan the work/u }).click();
     await expect(page.locator("#work-plan")).toBeVisible({ timeout: 30_000 });
+    // Progress on site only shows once there is a plan (V2-C9: reading never makes one), so make it first.
+    await page.locator("#work-plan").getByRole("button", { name: "Make the plan", exact: true }).click();
+    await expect(page.locator("#work-plan").getByRole("button", { name: "Make the plan", exact: true })).toHaveCount(0, { timeout: 60_000 });
     // A tap on a header opens that stage.
     await page.locator("summary").filter({ hasText: "On site" }).click();
     await expect(page.locator("#task-progress")).toBeVisible({ timeout: 60_000 });

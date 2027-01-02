@@ -88,7 +88,8 @@ before(async () => {
   try {
     // F6T #928: disable Next's dev indicator before opening any pages.
     const disabled = await setup.request.post(`${origin}/__nextjs_disable_dev_indicator`);
-    assert.equal(disabled.status(), 204, "The test stack must disable the Next.js dev indicator");
+    // 404: a built site (next start, as the pilot runs) has no dev indicator to turn off.
+    assert.ok([204, 404].includes(disabled.status()), "The test stack must disable the Next.js dev indicator");
   } finally { await setup.close(); }
   ({ storageState, jobId } = await signInOnce(browser));
   // next dev compiles each route on first use, which can outlast an assertion's 5 s wait on a fresh stack (the first

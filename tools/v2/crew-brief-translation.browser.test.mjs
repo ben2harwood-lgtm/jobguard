@@ -70,7 +70,7 @@ for (const width of [360, 1280]) {
       assert.ok((await make.boundingBox()).height >= 48);
       await make.click();
       await expect(card.getByRole("status")).toContainText("Brief saved");
-      const language = card.getByLabel("Language", { exact: true });
+      const language = card.getByRole("combobox", { name: "Language", exact: true });
       await language.selectOption("pl");
       await expect(card.getByText(`[pl] ${original}`, { exact: false })).toBeVisible();
       await expect(card.getByRole("button", { name: "Show the English original", exact: true })).toBeVisible();
@@ -124,11 +124,11 @@ for (const width of [360, 1280]) {
       await page.goto(`${origin}/jobs/${jobId}/work`);
       const card = page.getByRole("main").getByRole("region", { name: "Crew briefs", exact: true }).getByRole("article", { name: "tiler brief", exact: true });
       await expect(card).toContainText("Out of date");
-      await expect(card.getByLabel("Language", { exact: true })).toHaveCount(0);
+      await expect(card.getByRole("combobox", { name: "Language", exact: true })).toHaveCount(0);
       current = true;
       await page.route(`**${path}/translation*`, route => route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ code: "CREW_BRIEF_TRANSLATION_UNAVAILABLE" }) }));
       await page.reload();
-      await card.getByLabel("Language", { exact: true }).selectOption("pl");
+      await card.getByRole("combobox", { name: "Language", exact: true }).selectOption("pl");
       await expect(card.getByRole("alert")).toContainText("You can still read the brief in English.");
       await expect(card).toContainText(source.content.accessWindow);
       await expect(card.getByRole("button", { name: "Show the English original", exact: true })).toHaveCount(0);

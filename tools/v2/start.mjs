@@ -45,12 +45,23 @@ async function waitForPort(address, port, signal) {
   if (!signal.aborted) throw new Error(`V2 did not start listening on ${address}:${port}`);
 }
 
+// JOBGUARD_V2_WEB=built serves a production web build (next start), as the pilot does, instead of next dev, which
+// compiles each page on first use and can keep a screen loading for 20-30 s. Used by the v2-browser workflow.
+const builtWeb = process.env.JOBGUARD_V2_WEB === "built";
+if (process.env.JOBGUARD_V2_WEB && !builtWeb) throw new Error("JOBGUARD_V2_WEB must be built, or unset for next dev");
+
 async function serve(env, phone, onReady) {
-  const webArgs = ["apps/web/node_modules/next/dist/bin/next", "dev", "--hostname", phone?.address ?? host,
+  if (builtWeb && phone) throw new Error("JOBGUARD_V2_WEB=built serves plain HTTP on this computer only, not the phone address");
+  const webArgs = ["apps/web/node_modules/next/dist/bin/next", builtWeb ? "start" : "dev", "--hostname", phone?.address ?? host,
     "--port", String(ports.web)];
   if (phone) webArgs.push("--experimental-https", "--experimental-https-cert", phone.certFile,
     "--experimental-https-key", phone.keyFile);
 
+  const webEnv = builtWeb ? { ...env, NODE_ENV: "production" } : env;
+  if (builtWeb) {
+    run(process.execPath, [webArgs[0], "build", "apps/web"],
+      { ...webEnv, NODE_OPTIONS: `${env.NODE_OPTIONS ?? ""} --max-old-space-size=6144`.trim() });
+  }
   const children = [
     ["API", ["apps/api/dist/main.js"]],
     ["worker", ["apps/api/dist/worker.js"]],
@@ -59,7 +70,7 @@ async function serve(env, phone, onReady) {
     if (cwd) args[0] = fileURLToPath(new URL(`../../${args[0]}`, import.meta.url));
     // V2-PAIR-1: only the web process preloads the linked-practice gate its proxy calls.
     const childEnv = name === "web"
-      ? { ...env, NODE_OPTIONS: `${env.NODE_OPTIONS ?? ""} --import=${new URL("./practice-gate.mjs", import.meta.url).href}`.trim() } : env;
+      ? { ...webEnv, NODE_OPTIONS: `${env.NODE_OPTIONS ?? ""} --import=${new URL("./practice-gate.mjs", import.meta.url).href}`.trim() } : env;
     const child = spawn(process.execPath, args, { cwd, env: childEnv, stdio: "inherit", detached: true });
     return { name, child };
   });
