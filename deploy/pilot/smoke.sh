@@ -12,6 +12,8 @@
 #   3b. a path Next owns (next-routes.caddy, e.g. jobs/:id/task-progress) is answered by Next, not Nest;
 #   4. the api, web and worker run in pilot feature mode (v2FeatureMode = "pilot");
 #   5. no service publishes a port on the host (the tunnel is the only way in);
+#   5b. the front door serves only the pilot pages (deploy/pilot/front-door-check.mjs: open pages work, closed and
+#       unsafe paths get the front's marked 404, every request has a deadline);
 #   6. every started service is still running (none restarting or exited).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -99,6 +101,13 @@ echo "ok 4 api, web and worker in pilot feature mode"
 published=$(docker ps --filter "label=com.docker.compose.project=$project" --format '{{.Names}} {{.Ports}}' | grep -E -- '->' || true)
 [[ -z "$published" ]] || fail "a service publishes a host port: $published"
 echo "ok 5 nothing published on the host"
+# PILOT-EDGE-3: the front door refuses every page path not on its open list, marking each refusal with
+# "X-Pilot-Front: refused"; open pages must really work (or, for the few still dark in pilot, be Next's own 404,
+# never a server error). deploy/pilot/front-door-check.mjs runs inside the api container; every request has a deadline.
+edge=$(timeout 300 docker compose -p "$project" -f deploy/pilot/compose.yml --env-file "$env_file" exec -T api \
+  node --input-type=module - < deploy/pilot/front-door-check.mjs 2>&1 || true)
+[[ "$edge" == ok ]] || fail "front door page list: $edge"
+echo "ok 5b the front door serves only the pilot pages"
 sleep 10  # a service that fails at start restarts within this
 for service in postgres objects api worker web front; do
   state=$(compose ps --all --format '{{.State}} {{.Status}}' "$service")
