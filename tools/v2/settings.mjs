@@ -93,7 +93,7 @@ export function validateSettings(env, interfaces = networkInterfaces()) {
   const settings = { ...defaults, AUTH_ALLOWED_ORIGIN: webOrigin, JOBGUARD_ALLOWED_ORIGINS: webOrigin,
     ...(phone ? { NEXT_PUBLIC_API_URL: "/api/v2-backend" } : {}) };
   for (const [name, value] of Object.entries(env)) {
-    if (!value || ["JOBGUARD_V2_PHONE_HOST", "JOBGUARD_V2_PHONE_SELF_SIGNED", "JOBGUARD_V2_BACKEND",
+    if (!value || ["JOBGUARD_V2_PHONE_HOST", "JOBGUARD_V2_PHONE_SELF_SIGNED", "JOBGUARD_V2_BACKEND", "JOBGUARD_V2_WEB",
       "JOBGUARD_V2_STORAGE_DIR", "NO_PROXY", "no_proxy", "__CFBundleIdentifier"].includes(name)) continue;
     if (Object.hasOwn(settings, name)) {
       if (value !== settings[name]) throw new Error(`${name} must match the V2 local settings`);

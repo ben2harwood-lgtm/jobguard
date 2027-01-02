@@ -126,8 +126,8 @@ test("v2-seed runs the V2 seed suite for every V2 pull request and v2/main push 
   assert.match(body, /^    timeout-minutes: 120$/m);
   // The four seed parts and the Q104B journey run side by side, each on its own fresh stack.
   assert.match(body, /^      fail-fast: false$/m);
-  assert.ok(body.includes('        part: ["1", "2", "3", "4", "journey"]\n'));
-  assert.ok(body.includes("        if: ${{ matrix.part == 'journey' || matrix.part == '1' }}\n"), "only browser parts install Chromium");
+  assert.ok(body.includes('        part: ["1", "2", "3", "4", "journey", "speed"]\n'));
+  assert.ok(body.includes("        if: ${{ matrix.part == 'journey' || matrix.part == 'speed' || matrix.part == '1' }}\n"), "only browser parts install Chromium");
   assert.ok(body.includes("      SEED_PART: ${{ matrix.part }}\n"));
   assert.ok(body.includes(`    if: \${{ needs.plan.outputs.run_seed == 'true' && (${v2Scope}) }}\n`));
   assert.ok(jobs.checks.includes(`          V2_SEED_REQUIRED: \${{ ${v2Scope} }}\n`));
@@ -148,6 +148,9 @@ test("v2-seed runs the V2 seed suite for every V2 pull request and v2/main push 
   // The journey part exits early unless it is a v2/main push or a full-ci PR; it never runs the seed suite.
   assert.ok(script.includes('if [ "$SEED_PART" = "journey" ] && [ "$RUN_JOURNEY" != "true" ]; then'));
   assert.ok(script.includes("node --test tools/v2/quote-to-paid.browser.test.mjs"));
+  // CW-30: the speed part serves a production build (next start) and runs the speed check against it.
+  assert.ok(script.includes('if [ "$SEED_PART" = "speed" ]; then web_mode=("JOBGUARD_V2_WEB=production"); fi'));
+  assert.ok(script.includes('"${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/speed.browser.test.mjs'));
   assert.ok(script.includes("clean=(env -i "));
   assert.ok(script.includes('"${clean[@]}" V2_TEST_ORIGIN=http://127.0.0.1:3400 V2_TEST_LOOPBACK=1 node --test tools/v2/prices.browser.test.mjs'));
   assert.doesNotMatch(script, /\$\{\{|DATABASE_URL|JOBGUARD_V2_BACKEND=docker|continue-on-error/);

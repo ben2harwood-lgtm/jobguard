@@ -1,0 +1,54 @@
+{
+  "note": "CW-30: temporary allowances for screens over the limits on 20 Dec 2026 (2 s usable on a 4G mid-range phone; layout shift 0.1). Each is today's local measurement plus 40% (ms) or 25% (shift) for slower CI runners. Each screen gets a fix PR; delete a line when its fix lands (the check fails until you do).",
+  "measured20Dec": {
+    "Today": {
+      "usableMs": 4081,
+      "shift": 0.064
+    },
+    "Job overview": {
+      "usableMs": 4448,
+      "shift": 0.885
+    },
+    "Work": {
+      "usableMs": 6536,
+      "shift": 1.264
+    },
+    "Money": {
+      "usableMs": 4842,
+      "shift": 0.893
+    },
+    "Check my draft": {
+      "usableMs": 6621,
+      "shift": 2.936
+    },
+    "Quote preview": {
+      "usableMs": 6479,
+      "shift": 1.264
+    }
+  },
+  "allowances": {
+    "Today": {
+      "ms": 5800
+    },
+    "Job overview": {
+      "ms": 6300,
+      "shift": 1.2
+    },
+    "Work": {
+      "ms": 9200,
+      "shift": 1.6
+    },
+    "Money": {
+      "ms": 6800,
+      "shift": 1.2
+    },
+    "Check my draft": {
+      "ms": 9300,
+      "shift": 3.7
+    },
+    "Quote preview": {
+      "ms": 9100,
+      "shift": 1.6
+    }
+  }
+}
