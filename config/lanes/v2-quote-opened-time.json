@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "lanes": {
+    "v2-quote-opened-time": {
+      "branches": [
+        "codex/sandbox/cdx-pm6-quote-opened"
+      ],
+      "allow": [
+        "apps/web/app/ui/quote-acceptance-read.ts",
+        "apps/web/app/ui/quote-acceptance-recovery.test.tsx",
+        "apps/web/app/ui/quote-editor.tsx",
+        "packages/db/migration-notes/2395_v2_quote_opened_time.md",
+        "packages/db/migrations/2395_v2_quote_opened_time.sql",
+        "packages/db/src/acceptance-repository.ts",
+        "packages/db/src/quote-opened-pilot.test.ts",
+        "packages/db/test/migration-proofs/2395_v2_quote_opened_time.proof.json",
+        "tools/v2/customer-link.browser.test.mjs",
+        "tools/v2/p4-pilot-linked-practice.integration.test.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ],
+      "note": "RED cdx-pm6-quote-opened. Firm-scoped quote link opening and London acceptance time."
+    }
+  }
+}

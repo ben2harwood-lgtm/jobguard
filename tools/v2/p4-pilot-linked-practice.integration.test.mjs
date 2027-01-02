@@ -2,6 +2,10 @@
 // app.v2_pilot_linked_practice_allowed admits (P1b fills it in; 2343 creates it closed).
 // Uses an isolated real PostgreSQL cluster; it never touches the launcher's rehearsal database.
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { authenticatePracticeSession, enterLinkedPracticeCompany, IdentityRepository, withTenant } from "../../packages/db/dist/index.js";
+import { PersistedAuthProvider } from "../../apps/api/dist/auth/index.js";
+import { inviteFirstOwner } from "./pilot-operator.mjs";
 import { chmod, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -150,6 +154,54 @@ test("P4 2343 real PostgreSQL: pilot linked practice only for an admitted member
         assert.deepEqual(await lp6Catalog(), before, "2276 then 2343 again leaves the narrowed guard exactly once");
         assert.equal((await client.query("SELECT app.v2_pilot_linked_practice_allowed($1,$2) AS ok", [IDENTITY_TENANT, MEMBERSHIP])).rows[0].ok, true);
       } finally { await client.query("ROLLBACK"); }
+    });
+
+    await t.test("2395: only the signed-in pilot firm sees its quote opening", async () => {
+      const identity = new Pool({ ...connection, database: "jobguard_v2_local", user: "jobguard_identity", password: targets.logins.identity });
+      const runtime = new Pool({ ...connection, database: "jobguard_v2_local", user: "jobguard_runtime", password: targets.runtimePassword });
+      const local = process.env.JOBGUARD_LOCAL_V2;
+      process.env.JOBGUARD_LOCAL_V2 = "1";
+      try {
+        const secret = randomUUID();
+        const codes = new Map();
+        const provider = new PersistedAuthProvider(new IdentityRepository(identity), secret, {
+          assertRecipient(_address, mode) { assert.equal(mode, "pilot_no_charge"); },
+          async deliver(message) { codes.set(message.email, message.code); return { environment: message.environment, externalActions: 1 }; },
+        }, "pilot_no_charge", () => Date.now());
+        const owner = async n => {
+          const email = `owner@quote${n}.example`;
+          const { invitationId } = await inviteFirstOwner(client, `Quote Builders ${n}`, email);
+          await provider.requestCode({ email, purpose: "invitation", invitationId, ip: `198.51.100.${n}` });
+          const session = await provider.verifyCode(email, "invitation", codes.get(email), invitationId);
+          const token = await enterLinkedPracticeCompany(identity, session.sessionToken, secret,
+            { version: "linked-practice-company.v1", action: "enter" });
+          return authenticatePracticeSession(runtime, token);
+        };
+        const a = await owner(1), b = await owner(2);
+        assert.notEqual(a.digest, b.digest);
+        assert.equal(a.context.tenantId, b.context.tenantId);
+        const job = randomUUID(), doc = randomUUID(), grant = randomUUID(), customer = randomUUID();
+        // Bare quote fixtures only. Both pilot credentials, request bindings and the runtime read are real.
+        await client.query("BEGIN");
+        await client.query("SET LOCAL session_replication_role = replica");
+        await client.query(`INSERT INTO app.job(id,tenant_id,title,practice_session_digest,practice_scenario)
+          VALUES ($1,$2,'Pilot quote',$3,'capture')`, [job, a.context.tenantId, a.digest]);
+        await client.query(`INSERT INTO app.customer_portal_grant(tenant_id,id,company_id,job_id,customer_id,party_binding_id,
+          customer_revision_id,token_digest,issuer_membership_id,outbox_id,issued_at,expires_at,quote_document_id,quote_document_version,quote_document_hash)
+          VALUES ($1,$2,$3,$4,$3,$3,$3,repeat('a',64),$5,$3,now(),now()+interval '30 days',$6,1,repeat('c',64))`,
+        [a.context.tenantId, grant, customer, job, a.membershipId, doc]);
+        const { rows: [session] } = await client.query(`INSERT INTO app.customer_portal_session(tenant_id,id,job_id,customer_id,
+          grant_id,token_digest,issued_at,expires_at) VALUES ($1,$2,$3,$4,$5,repeat('b',64),now(),now()+interval '1 hour') RETURNING issued_at`,
+        [a.context.tenantId, randomUUID(), job, customer, grant]);
+        await client.query("COMMIT");
+        const opened = firm => withTenant(runtime, firm.context, async db =>
+          (await db.$client.query("SELECT app.v2_quote_opened_at($1,$2) AS opened", [job, doc])).rows[0].opened);
+        assert.deepEqual(await opened(a), session.issued_at);
+        assert.equal(await opened(b), null);
+      } finally {
+        if (local === undefined) delete process.env.JOBGUARD_LOCAL_V2; else process.env.JOBGUARD_LOCAL_V2 = local;
+        await endPools(identity, runtime);
+      }
     });
   } finally {
     if (savedMode === undefined) delete process.env.JOBGUARD_ENV; else process.env.JOBGUARD_ENV = savedMode;

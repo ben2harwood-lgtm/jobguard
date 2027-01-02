@@ -1,5 +1,7 @@
 import * as React from "react";
 import { afterEach, beforeEach, expect, it, vi, type Mock } from "vitest";
+import { v2FeatureMode } from "@jobguard/core";
+import { PilotModeProvider } from "./pilot-mode";
 import { QuoteEditor } from "./quote-editor";
 import type { PendingAcceptance, QuoteAcceptanceRead } from "./quote-acceptance-read";
 
@@ -246,4 +248,40 @@ it("a quote becoming read-only keeps saved reads available but blocks even a sta
   oldRetry(); await settle(); expect(posts()).toHaveLength(1);
   click(tree, "Load the saved acceptance"); await settle();
   expect(text(render(jobId, { readOnly: true }))).toContain("do not yet confirm"); expect(posts()).toHaveLength(1);
+});
+
+it.each([["12", "Dec", "09"], ["06", "Jun", "10"]])("shows London link and acceptance times in month %s", async (month, label, hour) => {
+  const stamp = `2026-${month}-28T09:`;
+  const openedAt = stamp + "27:00.000Z", acceptedAt = stamp + "28:37.290Z";
+  read = async () => response({ ...empty(), openedAt });
+  render(); await settle();
+  expect(text(render())).toContain(`Opened 28 ${label}, ${hour}:27`);
+  const view = commit({ documentId, documentHash: hash, documentVersion: 2, acceptedAt,
+    statedCustomerName: "Customer", statedMethod: "email", commandId: crypto.randomUUID(), version: "quote-acceptance-command.v1" });
+  read = async () => response({ ...view, openedAt, activeAcceptance: { ...view.activeAcceptance, method: "customer_portal" } });
+  window.dispatchEvent(new Event("focus")); await settle();
+  const panel = text(render());
+  expect(panel).toContain(`Opened 28 ${label}, ${hour}:27`);
+  expect(panel).toContain(`Accepted 28 ${label}, ${hour}:28`);
+  expect(panel).not.toContain(acceptedAt);
+  expect(panel).toContain("Accepted document v2");
+});
+
+it("shows both London times on the pilot quote panel", async () => {
+  vi.stubEnv("JOBGUARD_LOCAL_V2", "1");
+  vi.stubEnv("JOBGUARD_ENV", "pilot_no_charge");
+  try {
+    PilotModeProvider({ pilot: v2FeatureMode(process.env) === "pilot", children: null });
+    const view = commit({ documentId, documentHash: hash, documentVersion: 1, acceptedAt: "2026-12-28T09:28:37.290Z",
+      statedCustomerName: "Customer", statedMethod: "customer_portal", commandId: crypto.randomUUID(), version: "quote-acceptance-command.v1" });
+    read = async () => response({ ...view, openedAt: "2026-12-28T09:27:00Z" });
+    render(); await settle();
+    const panel = text(render());
+    expect(panel).toContain("Accepted by your customer through the link you sent");
+    expect(panel).toContain("Opened 28 Dec, 09:27");
+    expect(panel).toContain("Accepted 28 Dec, 09:28");
+  } finally {
+    PilotModeProvider({ pilot: false, children: null });
+    vi.unstubAllEnvs();
+  }
 });

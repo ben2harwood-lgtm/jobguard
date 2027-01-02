@@ -1,0 +1,6 @@
+{
+  "migration": "2395_v2_quote_opened_time.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}
