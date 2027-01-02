@@ -123,17 +123,27 @@ describe("V2-E4 afternoon check", () => {
     expect(afternoonCheck(input({ today: "2026-12-24" })).workday).toBe("2026-12-29");
   });
   describe("crew booked on another job (V2-E5)", () => {
+    it.each([false, true])("CL-03: says unknown without a crew record (free-text name: %s)", crewNamed => {
+      const row = only(afternoonCheck(input({
+        tasks: [task(A, "tile", "2026-12-11", { crewRef: null, crewNamed })],
+        bookedElsewhere: [`${crew}/2026-12-11`],
+      })));
+      expect(row.crewClash).toBe("unknown");
+      expect(row.state).toBe(crewNamed ? "ready" : "blocked");
+      expect(row.reasons).toEqual(crewNamed ? [] : ["No crew assigned"]);
+      expect(row.swap).toBeUndefined();
+    });
     it("says clash and blocks when the task's crew record is booked elsewhere on the workday, and nothing else", () => {
       const row = only(afternoonCheck(input({ bookedElsewhere: [`${crew}/2026-12-11`] })));
       expect(row).toEqual({ scopeItemId: A, taskKey: "tile", title: "tile title", state: "blocked",
         reasons: ["Crew booked on another job that day"], crewClash: "clash" });
       expect(JSON.stringify(row)).not.toMatch(/job_|jobId/u);
     });
-    it("says no clash for another day, another crew record, or free-text crew", () => {
+    it("says no clash for another day or another crew record, and unknown for free-text crew", () => {
       expect(only(afternoonCheck(input({ bookedElsewhere: [`${crew}/2026-12-14`, `${other}/2026-12-11`] }))))
         .toMatchObject({ state: "ready", crewClash: "no clash" });
       expect(only(afternoonCheck(input({ tasks: [task(A, "tile", "2026-12-11", { crewRef: null, crewNamed: true })],
-        bookedElsewhere: [`${crew}/2026-12-11`] })))).toMatchObject({ state: "ready", crewClash: "no clash" });
+        bookedElsewhere: [`${crew}/2026-12-11`] })))).toMatchObject({ state: "ready", crewClash: "unknown" });
     });
     // H1 CL-08: another job's plan couldn't be read. Only its crew records' tasks say "unknown"; nothing is blocked.
     it("says unknown, not no clash, only for a crew record whose other bookings couldn't be read", () => {
@@ -143,7 +153,7 @@ describe("V2-E4 afternoon check", () => {
       expect(only(afternoonCheck(input({ uncheckedCrew: [crew], bookedElsewhere: [`${crew}/2026-12-11`] }))))
         .toMatchObject({ state: "blocked", crewClash: "clash" });
       expect(only(afternoonCheck(input({ tasks: [task(A, "tile", "2026-12-11", { crewRef: null, crewNamed: true })],
-        uncheckedCrew: [crew] })))).toMatchObject({ crewClash: "no clash" });
+        uncheckedCrew: [crew] })))).toMatchObject({ crewClash: "unknown" });
     });
     it("offers no swap that would move the task onto a day its crew is booked elsewhere", () => {
       const shortfall = [{ scopeItemId: A, product: "Fictional tile", requiredPacks: "6", availablePacks: "0" }];

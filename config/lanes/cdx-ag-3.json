@@ -1,0 +1,15 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-ag-3": {
+      "branches": ["codex/sandbox/cdx-ag-3"],
+      "note": "T1 W4-5 AG-3b repair1, CL-03 only: no clear crew-clash claim without a crew record. No writes or migration.",
+      "allow": [
+        "packages/core/src/afternoon-check.ts",
+        "packages/core/src/afternoon-check.test.ts",
+        "tools/v2/afternoon-check.browser.test.mjs",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

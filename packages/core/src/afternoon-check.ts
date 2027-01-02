@@ -56,7 +56,7 @@ export type AfternoonCheckSwap = Readonly<{ withScopeItemId: string; withTaskKey
 export type AfternoonCheckState = "ready" | "blocked" | "waiting" | "done";
 export type AfternoonCheckRow = Readonly<{ scopeItemId: string; taskKey: string; title: string; room?: string;
   state: AfternoonCheckState; reasons: readonly string[]; swap?: AfternoonCheckSwap;
-  /** Whether the task's crew record is booked on another of the firm's jobs that day. Free-text crew never clashes. */
+  /** Whether the task's crew record is booked elsewhere that day. Without a crew record the check is unknown. */
   crewClash: "clash" | "no clash" | "unknown" }>;
 export type AfternoonCheck = Readonly<{ version: "v2-afternoon-check.v1"; jobId: string; planVersion: number;
   workday: string; calendar: "known" | "unknown"; calendarName: string | null; tasks: readonly AfternoonCheckRow[] }>;
@@ -220,7 +220,7 @@ export function afternoonCheck(input: AfternoonCheckInput): AfternoonCheck {
       reasons: done ? [RECORDED_DONE_REASON] : [...known ? [] : ["Workday calendar unknown"], ...result.blocked, ...result.waiting],
       ...(swap && { swap }),
       crewClash: bookedOn(input, task.crewRef, day) ? "clash" as const
-        : task.crewRef !== null && input.uncheckedCrew?.includes(task.crewRef) ? "unknown" as const : "no clash" as const };
+        : task.crewRef === null || input.uncheckedCrew?.includes(task.crewRef) ? "unknown" as const : "no clash" as const };
   });
   return { ...base, workday: day, calendar: known ? "known" : "unknown",
     calendarName: known && calendar.state === "known" ? CALENDAR_NAMES[calendar.jurisdiction] : null, tasks: rows };

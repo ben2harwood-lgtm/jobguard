@@ -68,7 +68,7 @@ async function tomorrowJob(title) {
     scopeItemId: hall.scopeItemId, planTask: { quoteRevisionId: plan0.quoteRevisionId, taskKey: "decorating-prepare" },
     owner: { kind: "merchant", name: "Fictional Paint Merchant" }, neededBy: workday,
     detail: { kind: "merchant_delivery_date", item: "Fictional hall paint" } });
-  return { jobId, hall, shelf, workday, later, read };
+  return { jobId, hall, shelf, workday, later, read, edit };
 }
 
 before(async () => {
@@ -82,6 +82,40 @@ before(async () => {
 after(async () => Promise.all([browser?.close(), runtime.end()]));
 
 for (const width of [360, 1280]) {
+  test(`CL-03: free-text and unassigned tasks never show No crew clash, at ${width}px`, { timeout: 240_000 }, async () => {
+    const job = await tomorrowJob(`CL-03 hall ${width}`);
+    await job.edit(job.hall, { assignee: "Tia Fictional" });
+    await job.edit(job.shelf, { assigneeRef: null, scheduledDate: job.workday });
+    const context = await v2Context(browser, storageState, width);
+    try {
+      const page = await context.newPage();
+      page.setDefaultNavigationTimeout(60_000);
+      const foreign = [];
+      page.on("request", request => { if (new URL(request.url()).origin !== origin) foreign.push(request.url()); });
+      const card = page.getByRole("main").locator("#afternoon-check");
+      const rows = card.getByTestId("afternoon-check-task");
+      // Tap count: 0 after opening Work; the check appears without a command.
+      await page.goto(`${origin}/jobs/${job.jobId}/work`);
+      for (let read = 0; read < 2; read++) {
+        await expect(rows).toHaveCount(2, { timeout: 30_000 });
+        for (const row of await rows.all()) {
+          await expect(row).toContainText("Clash check unavailable");
+          await expect(row).not.toContainText("No crew clash");
+        }
+        await expect(rows.filter({ hasText: job.shelf.title })).toContainText("No crew assigned");
+        await expect(card.getByRole("button", { name: /Swap/u })).toHaveCount(0);
+        assert.ok(await page.getByRole("main").evaluate(element => element.scrollWidth <= element.clientWidth));
+        if (read === 0) await page.reload();
+      }
+      if (process.env.V2_TEST_SCREENSHOTS) {
+        await mkdir(process.env.V2_TEST_SCREENSHOTS, { recursive: true });
+        await card.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: join(process.env.V2_TEST_SCREENSHOTS, `cl-03-crew-check-${width}.png`) });
+      }
+      assert.deepEqual(foreign, []);
+    } finally { await context.close(); }
+  });
+
   test(`E4 Tomorrow card shows waiting with its reason, and Swap moves both tasks and asks about access, at ${width}px`, { timeout: 240_000 }, async () => {
     const job = await tomorrowJob(`E4 hall ${width}`);
     const context = await v2Context(browser, storageState, width);
