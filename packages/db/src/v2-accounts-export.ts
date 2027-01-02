@@ -239,6 +239,23 @@ const reads: Record<AccountsExportKind, string> = {
     ORDER BY d.created_at, d.id LIMIT $3`,
 };
 
+// Compare one character at a time in plain order, except for complete runs of digits.
+function compareDocumentNumbers(left: string, right: string) {
+  const a = left.match(/\d+|./gsu) ?? [];
+  const b = right.match(/\d+|./gsu) ?? [];
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    const x = a[i]!, y = b[i]!;
+    if (x === y) continue;
+    if (/^\d/u.test(x) && /^\d/u.test(y)) {
+      const difference = BigInt(x) - BigInt(y);
+      if (difference === 0n) continue;
+      return difference < 0n ? -1 : 1;
+    }
+    return x < y ? -1 : 1;
+  }
+  return a.length - b.length;
+}
+
 export class AccountsExportRepository {
   constructor(private readonly pool: Pool) {}
 
@@ -273,6 +290,11 @@ export class AccountsExportRepository {
     // H1 EX-01: the read stops one past the largest limit, so check that before QuickBooks' credits are taken out;
     // otherwise a period full of credits could hide the invoices or bills after the read stopped.
     if (all.length > accountsExportLimit("payments", "xero")) throw new AccountsExportError("ACCOUNTS_EXPORT_TOO_MANY_ROWS", limit);
+    // Keep issue day first. Within a day compare document numbers naturally (INV-99 before INV-100)
+    // before QuickBooks separates the credits. Equal numbers retain the query's byte order.
+    if (query.kind === "invoices") {
+      (all as InvoiceRow[]).sort((a, b) => a.date.localeCompare(b.date) || compareDocumentNumbers(a.number, b.number));
+    }
     const { rows, leftOut } = splitForFormat(query.format, all);
     if (rows.length > limit) throw new AccountsExportError("ACCOUNTS_EXPORT_TOO_MANY_ROWS", limit);
     if (leftOut.length > ACCOUNTS_EXPORT_LEFT_OUT_LIMIT) {

@@ -18366,11 +18366,11 @@ test("Q154B a closed job takes no new Final Check answer or catch on the close-o
 
 // V2-DF-11 (Q142, no migration): the accounts CSV export. Each firm's builder downloads only their own firm's issued
 // invoices, recorded payments (and reversals) and confirmed supplier bills, for the dates asked, formula-safe.
-async function df11Money(job, { invoiceDay, paidDay, billDay, creditDay, hostile }) {
+async function df11Money(job, { invoiceDay, paidDay, billDay, creditDay, hostile, sequence }) {
   const client = await admin.connect();
   const ids = { invoice: randomUUID(), payment: randomUUID(), reversal: randomUUID(), bill: randomUUID(), held: randomUUID(),
     unconfirmed: randomUUID(), replaced: randomUUID(), credit: randomUUID() };
-  const number = `DF11-${ids.invoice.slice(0, 8)}`, creditNumber = `DF11C-${ids.credit.slice(0, 8)}`;
+  const number = `DF11-${sequence ?? ids.invoice.slice(0, 8)}`, creditNumber = `DF11C-${sequence ?? ids.credit.slice(0, 8)}`;
   try {
     await client.query("BEGIN");
     await client.query("SELECT set_config('app.tenant_id', $1, true)", [DEMO_TENANT_ID]);
@@ -18508,6 +18508,48 @@ test("V2-DF-11 accounts export: each builder downloads only their own firm's mon
     { version: "accounts-export-query.v1", kind: "invoices", format: "xero", from: "2026-11-01", to: "2026-11-30" }),
   { code: "ACCOUNTS_EXPORT_BUILDER_REQUIRED" });
   assert.deepEqual(await writes(), before, "an export writes, queues and sends nothing");
+});
+
+// cdx-q2-export-number-order
+// accountsCsv quotes every field. Only a CRLF after the closing quote ends a record.
+function accountsCsvRows(csv) {
+  const cell = /"((?:[^"]|"")*)"(,|\r\n)/uy;
+  const rows = [];
+  let row = [];
+  while (cell.lastIndex < csv.length) {
+    const match = cell.exec(csv);
+    assert.ok(match, "expected a quoted accounts CSV field and delimiter");
+    row.push(match[1].replaceAll('""', '"'));
+    if (match[2] === "\r\n") {
+      rows.push(row);
+      row = [];
+    }
+  }
+  assert.equal(row.length, 0, "incomplete accounts CSV record");
+  return rows;
+}
+
+test("accounts export orders one firm's same-day invoices and credits across 99", async () => {
+  const day = "2027-03-17";
+  const title = 'Kitchen, "West"\r\nSecond floor';
+  for (const sequence of [101, 98, 100, 99]) {
+    const { jobId } = await pxLiveJob();
+    if (sequence === 99) {
+      await admin.query("UPDATE app.job SET title = $3 WHERE tenant_id = $1 AND id = $2", [DEMO_TENANT_ID, jobId, title]);
+    }
+    await df11Money(jobId, { invoiceDay: day, paidDay: day, billDay: day, creditDay: day, hostile: "Fictional", sequence });
+  }
+  const { cookies } = await signIn("builder");
+  const response = await request(`/api/v2-backend/accounts/export?kind=invoices&format=xero&from=${day}&to=${day}`, { cookies });
+  assert.equal(response.status, 200);
+  const [header, ...rows] = accountsCsvRows(await response.text());
+  assert.deepEqual(header.slice(0, 3), ["*ContactName", "*InvoiceNumber", "Reference"]);
+  for (const row of rows) assert.equal(row.length, header.length);
+  assert.equal(rows.find(row => row[1] === "DF11-99")?.[2], title);
+  assert.equal(rows.find(row => row[1] === "DF11C-99")?.[2], title);
+  const numbers = rows.map(row => row[1]).filter(number => /^DF11C?-\d+$/u.test(number));
+  assert.deepEqual(numbers, ["DF11-98", "DF11-99", "DF11-100", "DF11-101",
+    "DF11C-98", "DF11C-99", "DF11C-100", "DF11C-101"]);
 });
 
 // Q104A (Ben's step 3, January): one V2 practice job from typed quote towards Paid, through the API and repository
