@@ -177,6 +177,8 @@ export class CrewBriefRepository {
   // connection (D4B translation, desktop Codex P1 at e73d5b9).
   async readOn($client: PoolClient, tenantId: string, jobId: string, trade: string | null) {
     await this.requireJob($client, tenantId, jobId);
+    // B-06: generation takes FOR UPDATE on this draft. Keep it from replacing the selected brief during rebuild.
+    await $client.query("SELECT 1 FROM app.quote_draft WHERE (tenant_id, job_id) = ($1, $2) FOR SHARE", [tenantId, jobId]);
     const { rows } = await $client.query<BriefRow>(`
       SELECT DISTINCT ON (trade) ${briefColumns} FROM app.v2_crew_brief b
       WHERE (tenant_id, job_id) = ($1, $2) AND ($3::text IS NULL OR trade = $3)

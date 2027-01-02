@@ -1,0 +1,13 @@
+{
+  "version": 2,
+  "lanes": {
+    "cdx-d7b-hardening": {
+      "branches": ["codex/sandbox/cdx-d7b-hardening"],
+      "allow": [
+        "packages/db/src/v2-crew-brief-repository.ts",
+        "packages/db/src/v2-crew-brief-repository.test.ts",
+        "tools/v2/seed.integration.test.mjs"
+      ]
+    }
+  }
+}

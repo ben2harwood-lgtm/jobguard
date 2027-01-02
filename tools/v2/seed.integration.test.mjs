@@ -3309,6 +3309,30 @@ const translationEvents = async commandId => (await admin.query(`SELECT actor_re
 const translationCount = async commandId => (await admin.query(`SELECT count(*)::int AS count
   FROM app.v2_crew_brief_translation WHERE job_id = $1 AND command_id = $2`, [jobId, commandId])).rows[0].count;
 
+test("B-06: a brief cannot be replaced between selection and the freshness check", async () => {
+  const { owner, brief } = await translationSetup();
+  const { context } = await authenticatePracticeSession(runtime, owner.sessionId);
+  // Probe the same draft lock as generation from a second connection, without a timer.
+  const tryWriter = () => admin.query(
+    "SELECT 1 FROM app.quote_draft WHERE (tenant_id, job_id) = ($1, $2) FOR UPDATE NOWAIT",
+    [context.tenantId, jobId]);
+  let probed = false;
+  await withTenant(runtime, context, async ({ $client }) => {
+    const reader = { async query(sql, ...args) {
+      const result = await $client.query(sql, ...args);
+      if (sql.includes("FROM app.v2_crew_brief b")) {
+        await assert.rejects(tryWriter(), { code: "55P03" });
+        probed = true;
+      }
+      return result;
+    } };
+    const [shown] = await new CrewBriefRepository(runtime).readOn(reader, context.tenantId, jobId, brief.trade);
+    assert.ok(probed);
+    assert.deepEqual([shown.version, shown.current], [brief.version, true]);
+  });
+  assert.equal((await tryWriter()).rowCount, 1, "generation can take the lock after the read commits");
+});
+
 test("D4B translates and reloads offline, audits once, replays without writes and refuses changed commands and versions", async () => {
   const { owner, brief, crewBriefs, translations, translationCommand: command, translationQuery: query } = await translationSetup();
   await assert.rejects(translations.read(jobId, query), { code: "NOT_FOUND" });
