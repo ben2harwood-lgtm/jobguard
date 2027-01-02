@@ -9,7 +9,7 @@ const evidence = () => ({ version: "enterprise-pilot-evidence.v1", tenantId, agr
   signedDpaHash: "b".repeat(64), contractSetHash: "a".repeat(64), solicitorReview: approval, founderPilotApproval: approval,
   g1EvidenceHash: "c".repeat(64),
   d12: { id: "D12", policyVersion: "third_party_data_protection_policy_v4", status: "approved", approval },
-  d16: { id: "D16", policyVersion: "enterprise_site_capture_policy_v1", status: "approved", approval },
+  d16: { id: "D16", policyVersion: "enterprise_site_capture_policy_v2", status: "approved", approval },
 });
 describe("ENT-14 enterprise gate", () => {
   it.each(["enterprise_real_data", "enterprise_fee_posting", "enterprise_fee_collection", "enterprise_ai_prompts"] satisfies EnterpriseGate[])(
@@ -32,6 +32,8 @@ describe("ENT-14 enterprise gate", () => {
     expect(enterprisePilotEvidenceV1.safeParse(changed).success).toBe(false);
     const oldPolicy = evidence(); oldPolicy.d12.policyVersion = "third_party_data_protection_policy_v3";
     expect(enterprisePilotEvidenceV1.safeParse(oldPolicy).success).toBe(false);
+    const oldTerms = evidence(); oldTerms.d16.policyVersion = "enterprise_site_capture_policy_v1";
+    expect(enterprisePilotEvidenceV1.safeParse(oldTerms).success).toBe(false);
     const oldVersion = evidence(); oldVersion.agreementVersionId = "10000000-0000-4000-8000-000000000002";
     expect(enterprisePilotEvidenceV1.safeParse(oldVersion).success).toBe(false);
   });
