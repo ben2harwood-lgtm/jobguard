@@ -1,0 +1,6 @@
+{
+  "migration": "2376_v2_pilot_final_check_terms_wording.sql",
+  "lp0": [],
+  "upgrade": [],
+  "tenancy": []
+}

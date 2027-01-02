@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
     FINAL_ACCOUNT_DECLARATION, FINAL_ACCOUNT_DECLARATION_VERSION, FINAL_ACCOUNT_REVIEW_PROMPT,
-    FINAL_CHECK_TERMS_VERSION, FINAL_CHECK_TERMS_STATEMENTS, FINAL_CHECK_RUNNING_TEXT,
+    FINAL_CHECK_TERMS_VERSION, FINAL_CHECK_TERMS_STATEMENTS, PILOT_FINAL_CHECK_TERMS, PILOT_FINAL_CHECK_TERMS_WORDING_VERSION, FINAL_CHECK_RUNNING_TEXT,
     finalAccountLockCommandV1, finalAccountDispositionCommandV1, finalCheckTermsAcceptanceCommandV1,
     FinalAccountLockError, parseFinalAccountLockCommand, createFinalAccountLockSnapshot,
     verifyFinalAccountLockSnapshot, captureRegisterNetPence, assertFinalAccountInvoiceGuard,
@@ -86,5 +86,10 @@ describe("SV-4 final-account lock", () => {
             expect(() => assertFinalAccountInvoiceGuard(kind, lock, completed)).not.toThrow();
         }
         expect(() => assertFinalAccountInvoiceGuard("interim", null, null)).not.toThrow();
+    });
+    it("PILOT-FC-TERMS: the pilot wording is Ben's approved text, word for word, and the accepted terms id is unchanged", () => {
+        expect(PILOT_FINAL_CHECK_TERMS).toBe("Pilot: Final Check looks through this job's records for work you did but didn't bill. It compares them with your completed final account. Nothing is charged for it during the pilot.");
+        expect(PILOT_FINAL_CHECK_TERMS_WORDING_VERSION).toBe("pilot_final_check_terms.v1");
+        expect(FINAL_CHECK_TERMS_VERSION).toBe("synthetic_final_check_terms.v1");
     });
 });
