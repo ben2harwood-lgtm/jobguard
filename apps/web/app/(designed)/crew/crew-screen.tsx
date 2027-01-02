@@ -49,7 +49,7 @@ export function CrewList({ pageSession }: { pageSession?: string | undefined } =
 export function CrewScreen() {
   return <Screen title="Your crew." active="more">{workspace =>
     <Shell workspace={workspace} title="Your crew." subtitle="Add the people who work with you, then give them tasks on a job's plan." active="more">
-      <CrewProvider><CrewList pageSession={workspace.session.pageSession}/></CrewProvider>
+      <CrewProvider pageSession={workspace.session.pageSession}><CrewList pageSession={workspace.session.pageSession}/></CrewProvider>
     </Shell>}
   </Screen>;
 }

@@ -16,7 +16,7 @@ const request = vi.fn<typeof fetch>();
 let store: CrewStore;
 const show = (node: React.ReactNode) => renderToStaticMarkup(<CrewContext.Provider value={store}>{node}</CrewContext.Provider>);
 
-beforeEach(() => { request.mockReset(); vi.stubGlobal("fetch", request); vi.stubGlobal("React", React); store = new CrewStore(request); });
+beforeEach(() => { request.mockReset(); vi.stubGlobal("fetch", request); vi.stubGlobal("React", React); store = new CrewStore(request, "page-1"); });
 afterEach(() => vi.unstubAllGlobals());
 
 describe("V2-DF-3 crew working days and days off", () => {
@@ -68,7 +68,7 @@ describe("V2-DF-3 crew working days and days off", () => {
     store.availabilitySaved([{ ...weekdays, revision: 2, daysOff: [] }]);
     store.availabilitySaved([weekdays]);
     expect(store.snapshot().availability).toEqual([{ ...weekdays, revision: 2, daysOff: [] }]);
-    expect(request).toHaveBeenCalledWith(CREW_PATH, { cache: "no-store" });
+    expect(request).toHaveBeenCalledWith(CREW_PATH, { cache: "no-store", headers: { "x-jobguard-page-session": "page-1" } });
     // An older server without availability still loads the crew.
     request.mockResolvedValueOnce(Response.json({ crew: [jordan] }));
     await store.load();
